@@ -365,7 +365,7 @@ Core application assets — UI templates, static web assets, fonts, icons, theme
 | Item | Rule |
 |---|---|
 | License | MIT (see PART 1 § License & Attribution) |
-| GPL/AGPL/LGPL | Denied by default; requires an explicit `IDEA.md` exception |
+| GPL/AGPL/LGPL code dependencies | Denied by default; use requires the license-specific review and documented exception in PART 11. This does not automatically prohibit separate manuals, datasets, or assets distributed under their own terms |
 | Premium features / paywalls / activation gates | Forbidden — the shipped binary is fully functional, first-run, zero-config |
 
 ## Full Web Application Architecture
@@ -571,7 +571,7 @@ fi
 
 **Migration procedure (NEVER overwrite without confirmation):**
 1. **Detect** — run the check above; if all three sections exist exactly once, no migration needed
-2. **Backup** — copy it into the project's temp directory, never the repository root (`mkdir -p "${TMPDIR:-/tmp}/{project_org}" && BAK=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")`, then `cp IDEA.md "$BAK/IDEA.md.preMigration.bak"`); tell the user the backup path
+2. **Backup** — copy it into the project's temp directory, never the repository root (`mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs" && BAK=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")`, then `cp IDEA.md "$BAK/IDEA.md.preMigration.bak"`); tell the user the backup path
 3. **Read the whole file** before proposing anything — do NOT skim
 4. **Map old content to the new sections** — pitch/overview → `## Project description`; variables/config keys → `## Project variables`; features/data models/endpoints/business rules → `## Business logic`
 5. **Inject required variables** if missing — `project_name` from `basename "$PWD"` (confirm with user); `project_org` from `basename "$(dirname "$PWD")"` (confirm with user); `internal_name` initial value MUST equal `project_name` (stable after this)
@@ -1093,7 +1093,7 @@ Loader files point at `AI.md` as the actual specification; they do not duplicate
 
 ### Project License
 
-MIT is required for `{project_name}` unless `IDEA.md` explicitly records a different choice. GPL/AGPL/LGPL are denied by default (see PART 0).
+MIT is the default license for project-authored code unless `IDEA.md` records a different choice. GPL/AGPL/LGPL code dependencies are denied by default under PART 11. Separately licensed independent content may be bundled only when its license permits the exact distribution and its notices and conditions are preserved; it is not relicensed as MIT.
 
 ### LICENSE.md Structure
 
@@ -1109,7 +1109,7 @@ Full MIT license text with `{year}` and `{project_org}` placeholders, followed b
 | ISC | Yes |
 | MPL | Yes |
 | Public Domain / Unlicense | Optional |
-| GPL / AGPL / LGPL | Avoid entirely (PART 0) |
+| GPL / AGPL / LGPL code dependency | Denied by default under PART 11; review separately licensed independent content under its own terms |
 
 Identify dependency licenses with `go-licenses` (run in-container). Use a compact attribution format (dependency name, license, one-line notice) when there are 10+ attributed dependencies; use full license text per dependency when there are fewer than 10. BSD-3-Clause dependencies with a non-endorsement clause must reproduce that clause verbatim.
 
@@ -1123,8 +1123,8 @@ Update `LICENSE.md` attribution whenever a dependency is added, removed, or chan
 
 | Required | Rule |
 |----------|------|
-| **Source** | The exact origin: URL or publisher, version, and retrieval date |
-| **Terms** | The license or terms of use. They MUST allow redistribution inside a project released under the project's license, checked against the project license and its dependencies' licenses |
+| **Source and item-level license** | Record origin, author or publisher, version, license identifier and text/reference, retrieval date, and modifications for each independently licensed item (including each page in a multi-source corpus) |
+| **Terms** | Verify the license permits this exact copying, modification, packaging, and redistribution. Independent content may keep its own license when distributed separately; attribution alone does not grant permission |
 | **Attribution** | The notice the terms require (author, license, link, changes made) |
 | **Record** | In the project's third-party notices (`LICENSE.md`, "Third-Party Licenses") and on the attribution surface (`/server/about`, or the README when the project has no web page) |
 | **Per-record provenance** | When records come from several sources, every record or file carries a `source` key that names its entry in the third-party notices |
@@ -1147,11 +1147,11 @@ OCI image annotation `org.opencontainers.image.licenses=MIT` set via `docker bui
 
 ### Common Mistakes
 
-Forgetting to update attribution after adding a dependency; using a GPL-licensed dependency without an explicit `IDEA.md` exception; omitting a required non-endorsement clause from a BSD-3-Clause attribution.
+Forgetting to update third-party license records; treating attribution as permission; integrating copyleft code without the documented exception; omitting a required non-endorsement clause from a BSD-3-Clause attribution.
 
 ## License Compatibility Matrix
 
-MIT projects may depend on: MIT, Apache-2.0, BSD, ISC, Public Domain. MIT projects may NOT depend on: GPL, AGPL, LGPL (without an explicit, documented `IDEA.md` exception).
+For linked or copied code dependencies, use the allowlist and denylist in PART 11; GPL-family integrations require license-specific review and the documented exception path. Independent manuals, datasets, and assets may accompany MIT project code under their own licenses when the exact redistribution is permitted and every condition is met. Never assume attribution alone is sufficient or that a bundled item is relicensed as MIT.
 
 ---
 
@@ -1543,8 +1543,7 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 │   ├── config/             # Config volumes per service
 │   ├── data/               # Data volumes per service
 │   └── db/                 # Database volumes per type
-├── binaries/               # Built binaries (gitignored) - ALL binaries here
-├── releases/               # Release binaries (gitignored)
+# Local binaries and releases: $PROJECT_TMP_DIR/go/{bin,release}/ (outside checkout)
 ├── README.md               # Production first, dev last
 ├── LICENSE.md              # MIT + embedded licenses
 ├── AI.md                   # Project specification
@@ -1563,8 +1562,8 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 **`assets/` (repo, build-time only):** holds source files — fonts, icons, default themes, schemas, locales, default config — embedded into the binary at compile time via `//go:embed`. This directory is **never** shipped or installed alongside the binary on a user's machine. Do not confuse it with `src/server/static/` (also embedded, but served over HTTP by the web frontend) or the runtime `{data_dir}`/`{config_dir}` (written at runtime, never committed).
 
 **Gitignored directories:**
-- `binaries/` - All build output (local + all platforms)
-- `releases/` - Release output
+- Local build output: `$PROJECT_TMP_DIR/go/bin/` (outside the checkout)
+- Local release output: `$PROJECT_TMP_DIR/go/release/` (outside checkout)
 - `volumes/` - Runtime volume data (if created locally)
 
 **Note:** `docker/rootfs/` (build-time container overlay) is COMMITTED, never gitignored.
@@ -1772,7 +1771,7 @@ Makefile
 | **Git** | `.git/`, `.gitignore`, `.gitattributes` | Not needed, adds size |
 | **CI/CD** | `.github/`, `.gitea/`, `.forgejo/`, `.gitlab-ci.yml`, `Jenkinsfile` | CI files not needed in container |
 | **Runtime** | `volumes/` | Runtime volumes, not build-time |
-| **Build output** | `binaries/`, `releases/` | Container builds from source |
+| **Build output** | `$PROJECT_TMP_DIR/go/bin/`, `$PROJECT_TMP_DIR/go/release/` | Container builds from source; no output in checkout |
 | **Tests** | `tests/` | Test scripts not needed in production |
 | **Docs** | `docs/`, `*.md`, then re-include `!README.md` | Documentation is not needed in the container, but the root README stays: builds and embedded tests may read it |
 | **Build files** | `Makefile` | Build happens inside Docker, not needed |
@@ -1816,7 +1815,7 @@ Makefile
 | Path | Means | NOT |
 |------|-------|-----|
 | `docker/` | `{project_root}/docker/` | `{cwd}/docker/` |
-| `binaries/` | `{project_root}/binaries/` | `{cwd}/binaries/` |
+| `$PROJECT_TMP_DIR/go/bin/` | Outside project checkout | Outside working directory |
 | `src/` | `{project_root}/src/` | `{cwd}/src/` |
 
 **Rules:**
@@ -2743,7 +2742,7 @@ restore [file]                        - Restore from backup file (no file: the n
 update [cmd]                          - Manage updates
   check                               - Check for available updates
   yes                                 - Download and install update
-  branch <name>                       - Switch update branch (stable|beta|devel)
+  branch <name>                       - Switch server update branch (server mode only; stable|beta|devel)
 
 mode <mode>                           - Set application mode
   production                          - Normal operation (default)
@@ -2802,7 +2801,7 @@ check                                 - Check for available updates
 yes                                   - Download and install update
                                         Downloads latest release, replaces binary, restarts
 
-branch <name>                         - Switch update branch
+branch <name>                         - Switch server update branch (server mode only)
   stable                              - Stable releases (default)
   beta                                - Beta/preview releases
   devel                               - Devel builds (development)
@@ -2810,7 +2809,7 @@ branch <name>                         - Switch update branch
 Examples:
   {project_name} --update check
   {project_name} --update yes
-  {project_name} --update branch beta
+  {project_name} --update branch beta  # server mode only; clients follow their connected server
 
 Current:
   Version:  {project_version}
@@ -3790,51 +3789,30 @@ Self-Healing Successful?                        │
     │        Resume Normal Operation
     │
     └─► NO: Continue in Maintenance Mode
-            Retry every 30 seconds (the configured `maintenance.self_healing.retry_interval`, 30 seconds by default, until max_attempts is reached; 0 = forever)
+            Retry every 30 seconds (the configured `server.maintenance.self_healing.retry_interval`, 30 seconds by default, until max_attempts is reached; 0 = forever)
             Log fix instructions to server log
 ```
 
 ### Operator Guidance in Maintenance Mode
 
-**The server logs and the health endpoint (`/api/{api_version}/server/healthz`, whose `maintenance` object carries the self-healing guidance; there is no separate `/api/{api_version}/status`) remain accessible and provide guidance for fixing issues.**
+**The server logs and health endpoint (`/api/{api_version}/server/healthz`) remain available and provide operator guidance. The admin maintenance page requires the normal admin session while `users.db` is available. If `users.db` itself prevents session verification, the page is a narrowly scoped unauthenticated, read-only exception showing only the public health `maintenance` object fields (`reason`, `message`, `since`, self-healing state and attempts) plus general fix guidance; it exposes no configuration values, host paths, secrets, logs, detailed diagnostics or mutations. Recovery uses local CLI maintenance commands or self-healing.**
 
 #### Maintenance Status
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
-│  ⚠️  MAINTENANCE MODE                                        │
+│  MAINTENANCE MODE                                            │
 │                                                             │
-│  The application is running in read-only maintenance mode   │
-│  due to a critical error. Self-healing is in progress.      │
+│  The service is in read-only maintenance mode.              │
+│  Reason: database_connection                                │
+│  Message: Database connection is unavailable.               │
+│  Since: 2026-01-01T12:00:00Z                                │
+│  Recovery: retrying (attempt 15)                            │
 │                                                             │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  Error: Database Open Failed                                │
-│  ─────────────────────────────────────────                  │
-│  Path: /var/lib/{internal_org}/{internal_name}/db/server.db │
-│  Error: unable to open database file                        │
-│  Last successful access: 5 minutes ago                      │
-│                                                             │
-│  Self-Healing Status: Retrying... (attempt 15)              │
-│                                                             │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  📋 Suggested Actions:                                      │
-│                                                             │
-│  1. Check database status                                   │
-│     └─ {project_name} db status                             │
-│                                                             │
-│  2. Verify network connectivity (libsql/Turso only)         │
-│     └─ ping your-db.turso.io                                │
-│                                                             │
-│  3. Check database credentials                              │
-│     └─ Verify TURSO_AUTH_TOKEN in server.yml or environment │
-│                                                             │
-│  4. Check database logs                                     │
-│     └─ {project_name} db logs                               │
-│                                                             │
-│  [Test Connection]  [View Full Diagnostics]                 │
-│                                                             │
+│  Follow the operator guidance below or use the local CLI.   │
+│  No configuration values, host paths, secrets, logs,        │
+│  diagnostics beyond the health maintenance object, or       │
+│  mutating controls are shown on this page.                  │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -4083,7 +4061,7 @@ This applies to:
 - Case-insensitive: `YES`, `yes`, `Yes` all → `true`
 - Internally convert all to `true` or `false`
 - Empty string or unset → use default value
-- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and uses the default, so startup never stops (PART 5 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`400`), never a silent default
+- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and uses the default, so startup never stops (PART 5 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`400`), never a silent default, except `POST /server/preferences` and `POST /server/preferences/sync`: their web forms drop invalid boolean fields and return `303` by the explicit preferences contract; their JSON API counterparts remain strict and return `400`
 
 **Go Implementation (`src/config/bool.go`):**
 
@@ -4228,7 +4206,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | Variable | Description |
 |----------|-------------|
 | `NO_COLOR` | Disable ANSI color output when set and non-empty (see PART 8) |
-| `TERM` | Terminal type; `TERM=dumb` disables ALL ANSI escapes and forces CLI mode (see PART 4) |
+| `TERM` | Terminal type; `TERM=dumb` disables ALL ANSI escapes and forces CLI mode (see PART 4); only explicit CLI `--color=yes` re-enables color sequences (config `output.color: yes` does not override `TERM=dumb`) |
 | `DOMAIN` | FQDN override (highest priority for hostname resolution) |
 | `PORT` | Listen port, read at EVERY startup (same format as `--port`): precedence is the `--port` flag, then `PORT`, then the early config peek of `server.port`, then the context default. In a container this is the one listener override |
 | `LISTEN` | Listen address, read at EVERY startup: precedence is the `--address` flag, then `LISTEN`, then the early config peek of `server.address`, then `[::]` |
@@ -4398,7 +4376,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | `server.security.installation_secret`, `.installation_secret_previous`, `.installation_secret_previous_expires`, `.encryption_key_previous`, `.encryption_key_previous_expires` | imported into the database `app_secrets` row of the same name when that row is missing (the legacy `..._previous_expires` keys become the canonical `{name}_previous_until` rows), then removed from the file (PART 11 → "Rotation contract") |
 | Settings that no longer exist | removed: `web.llms.enabled`, `server.privacy.content.*`, `server.mcp`, `server.rate_limit.enabled`, `server.rate_limit.requests`, `server.rate_limit.window`, `server.scheduler.enabled`, `server.maintenance_mode`, `server.i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `server.geoip.dir`, `.databases`, `.country_mode`, `server.database.sqlite`, `server.metrics.endpoint`, `server.notifications.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
 
-**Scheduler tasks.** A task under `server.scheduler.tasks` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`, the run limit that the lock lease is derived from) (backup retention is NOT a task key: it lives only in `server.backup.retention`, PART 20). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
+**Scheduler tasks.** A task under `server.scheduler.tasks` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`; the lock lease is twice the configured timeout with a 10-minute minimum) (backup retention is NOT a task key: it lives only in `server.backup.retention`, PART 20). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
 
 **Layout.** Sections and keys are written in the order this specification lists them, so a rewrite never reshuffles a file and diffs stay small.
 
@@ -4459,7 +4437,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | `require` | TLS, certificate NOT verified. This is what any TLS request in a connection string means, unless verification is asked for below | `tls: true`, `tls_skip_verify: true` (the default whenever `tls` is on) |
 | `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `tls_skip_verify: false`, or by setting `tls_ca` (a private CA only makes sense when it is checked) | `tls: true`, `tls_skip_verify: false` |
 
-`tls_cert` and `tls_key` add a client certificate. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
+An explicit disable (`sslmode: disable` or `tls: false`) together with its CA file (`ssl_ca` or `tls_ca`) is a configuration error and stops startup; a CA has no effect when verification is disabled. `tls_cert` and `tls_key` add a client certificate. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
 
 | Driver | URL option that sets the mode |
 |--------|-------------------------------|
@@ -4677,8 +4655,7 @@ ENTRYPOINT [ "tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh" ]
    // +build windows
 
    import (
-       "golang.org/x/sys/windows"
-       "unsafe"
+          "unsafe"
    )
 
    // isElevated returns true if running as Administrator (Windows)
@@ -5375,6 +5352,10 @@ server:
       # failed authentication (invalid, revoked or expired token), per IP; at the limit the IP is locked out until the window passes
       requests: 5
       window: 900
+    file_upload:
+      # per hour per IP (per authenticated principal and client IP)
+      requests: 10
+      window: 3600
     # per minute per IP (per token when authenticated) (absolute ceiling across all endpoint types)
     global_burst: 240
 
@@ -5632,7 +5613,7 @@ $(GO_DOCKER) go test ./...
 $(GO_DOCKER) \
   sh -c "GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath \
     -ldflags=\"-s -w -X main.Version=$(VERSION)\" \
-    -o binaries/{project_name}-linux-amd64 ./src"
+    -o $PROJECT_TMP_DIR/go/bin/{project_name}-linux-amd64 ./src"
 
 # Run with display forwarding via the `gui` compose service, which mounts
 # the X11 / Wayland sockets and exports DISPLAY / WAYLAND_DISPLAY (see
@@ -5691,7 +5672,7 @@ The project produces two possible binaries, both single static Go binaries built
 ### Binary Output Directory Structure
 
 ```
-binaries/
+$PROJECT_TMP_DIR/go/bin/
 ├── {project_name}                      # Local HYBRID binary (GUI/TUI/CLI + server)
 ├── {project_name}-cli                  # Local client binary (if src/client/ exists)
 ├── {project_name}-linux-amd64          # HYBRID distributions
@@ -5711,7 +5692,7 @@ binaries/
 
 | Context | Path |
 |---------|------|
-| Temp build | `$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")` |
+| Temp build | `$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")` |
 
 **If built with musl → strip binary before release. Final name has NO `-musl` suffix.**
 
@@ -5726,15 +5707,15 @@ binaries/
 
 ## Makefile
 
-**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` removes `binaries/` and `releases/`; `help` lists the targets (the default goal); neither builds anything. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none.
+**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` removes only `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/`; `help` lists the targets (the default goal); neither builds anything. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none.
 
 | Target | Purpose | Output Location | When to Use |
 |--------|---------|-----------------|-------------|
-| `build` | Debug binaries, all 8 platforms (symbols kept, no optimization) | `binaries/` | Active coding, debugging, cross-platform verification |
+| `build` | Debug binaries, all 8 platforms (symbols kept, no optimization) | `$PROJECT_TMP_DIR/go/bin/` | Active coding, debugging, cross-platform verification |
 | `test` | Lints, vulnerability scan, unit tests with coverage, then the binary checks (start, `--help`, `--version`, CLI) | Coverage report | Before every commit |
-| `release` | Production binaries, all 8 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `releases/` | Checking the production artifacts locally |
+| `release` | Production binaries, all 8 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `$PROJECT_TMP_DIR/go/release/` | Checking the production artifacts locally |
 | `docker` | Build the host-platform container image locally (no push: CI/CD publishes) | `$REGISTRY` tags | Container deployment |
-| `clean` | Remove `binaries/` and `releases/` | none | Fresh start |
+| `clean` | Remove `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` | none | Fresh start |
 | `help` | List the targets (the default goal) | Terminal | Finding the right target |
 
 Every target that builds a binary builds **both** the HYBRID binary (`./src`) and, when `src/client/` exists, the companion thin client (`./src/client`) — see PART 8 → "Client".
@@ -5794,14 +5775,16 @@ DEBUG_LDFLAGS := \
 DEBUG_GCFLAGS := all=-N -l
 
 # Directories
-BINDIR := binaries
-RELDIR := releases
+BINDIR = $(PROJECT_TMP_DIR)/go/bin
+RELDIR = $(PROJECT_TMP_DIR)/go/release
 
 # Go directories (persistent across builds)
 # GO_CACHE: module download cache — safe to share across concurrent builds (Go file-locks writes)
 # GO_BUILD: compile cache — scoped per project to prevent corruption when multiple projects build concurrently
-GO_CACHE  ?= $(HOME)/go/pkg/mod
-GO_BUILD  ?= $(HOME)/.cache/go-build/$(PROJECT_NAME)
+TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
+PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECT_ORG)/$(INTERNAL_NAME)
+GO_CACHE  ?= $(PROJECT_TMP_DIR)/go/mod
+GO_BUILD  ?= $(PROJECT_TMP_DIR)/go/build
 
 # Build targets - all 8 platforms
 PLATFORMS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64,freebsd/amd64,freebsd/arm64
@@ -5826,9 +5809,13 @@ GO_DOCKER_RUN := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthchec
 	--name $(PROJECT_NAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
+	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
 	-v $(GO_CACHE):/usr/local/share/go/pkg/mod \
 	-v $(GO_BUILD):/usr/local/share/go/cache \
 	-w /app \
+	-e PROJECT_TMP_DIR=$(PROJECT_TMP_DIR) \
+	-e GOMODCACHE=/usr/local/share/go/pkg/mod \
+	-e GOCACHE=/usr/local/share/go/cache \
 	-e CGO_ENABLED=0 \
 	-e GOFLAGS=-buildvcs=false
 GO_DOCKER := $(GO_DOCKER_RUN) casjaysdev/go:latest
@@ -5949,8 +5936,8 @@ test:
 	@mkdir -p $(GO_CACHE) $(GO_BUILD)
 	@echo "Running tests with coverage..."
 	@$(GO_DOCKER) sh -c " \
-		mkdir -p \"\$${TMPDIR:-/tmp}/$(PROJECT_ORG)\" && \
-		COVDIR=\$$(mktemp -d \"\$${TMPDIR:-/tmp}/$(PROJECT_ORG)/$(INTERNAL_NAME)-XXXXXX\") && \
+		mkdir -p \"\$${TMPDIR:-$(HOME)/.local/tmp}/$(PROJECT_ORG)/$(INTERNAL_NAME)/runs\" && \
+		COVDIR=\$$(mktemp -d \"\$${TMPDIR:-$(HOME)/.local/tmp}/$(PROJECT_ORG)/$(INTERNAL_NAME)/runs/$(INTERNAL_NAME)-XXXXXX\") && \
 		go mod download && \
 		go vet ./... && \
 		staticcheck ./... && \
@@ -5974,7 +5961,7 @@ test:
 #   - Override upward in IDEA.md (## Project variables -> coverage_minimum: 80)
 #     when higher coverage is appropriate. Never override downward.
 #   - CLI tools and libraries: same 60% floor.
-# Coverage runs in CI on every push and in `make test` locally.
+# Coverage runs in CI on eligible code-changing pushes (documentation-only pushes start no workflow) and in `make test` locally.
 # Never skip with -short or -count=0. No //go:coverage ignore workarounds.
 # =============================================================================
 
@@ -6004,19 +5991,19 @@ help:
 1. **Runs `clean` first** (removes previous build artifacts)
 2. Creates cache directories if needed
 3. Downloads Go modules (cached)
-4. Builds the DEBUG binaries: the local platform (`binaries/{project_name}`, plus `-cli` and `-agent` when they exist) and every platform (`binaries/{project_name}-{os}-{arch}`, 8 platforms)
+4. Builds the DEBUG binaries: the local platform (`$PROJECT_TMP_DIR/go/bin/{project_name}`, plus `-cli` and `-agent` when they exist) and every platform (`$PROJECT_TMP_DIR/go/bin/{project_name}-{os}-{arch}`, 8 platforms)
 5. Debug build: symbols and DWARF are kept (no `-s -w`), the optimizer and inlining are off (`-gcflags "all=-N -l"`) and `-trimpath` is not used, so a debugger or a stack trace shows real source lines; version info is still embedded via `-ldflags`
 6. All builds via Docker (`casjaysdev/go:latest`), in ONE container for the whole target (dependencies, the local binary and every platform in a single `sh -c` run, never a container per platform)
 7. Debug binaries are for development, debugging and the binary checks of `make test`; they are never published
 
 **`make release`**
 
-1. Empties `releases/` first and does not run `clean`
-2. Builds the PRODUCTION binaries for every platform into `releases/{project_name}-{os}-{arch}` (8 platforms; the CLI and agent binaries too when they exist)
+1. Empties `$PROJECT_TMP_DIR/go/release/` first and does not run `clean`
+2. Builds the PRODUCTION binaries for every platform into `$PROJECT_TMP_DIR/go/release/{project_name}-{os}-{arch}` (8 platforms; the CLI and agent binaries too when they exist)
 3. Production build: `-s -w` (symbols stripped), `-trimpath`, optimized, `CGO_ENABLED=0` static binaries, Version, CommitID, BuildEpoch and OfficialSite embedded via `-ldflags`
-4. Writes `releases/version.txt` with the current version (unprefixed)
-5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `binaries/`, `releases/`) and `sha256.txt` / `sha512.txt` for every file
-6. **Builds only: it never tags, pushes or creates a release.** CI/CD tags, builds and publishes (`v{version}` for a stable release), so `releases/` is for checking the production artifacts locally
+4. Writes `$PROJECT_TMP_DIR/go/release/version.txt` with the current version (unprefixed)
+5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `binaries/`, `releases/`) and generates `sha256.txt` / `sha512.txt` for every other staged release asset; neither manifest includes itself or the other manifest
+6. **Builds only: it never tags, pushes or creates a release.** CI/CD tags, builds and publishes (`v{version}` for a stable release), so `$PROJECT_TMP_DIR/go/release/` is for checking the production artifacts locally
 7. All builds via Docker (`casjaysdev/go:latest`), in ONE container
 
 **`make docker`**
@@ -6044,28 +6031,28 @@ help:
 
 | Command | Purpose | Output | When to Use |
 |---------|---------|--------|-------------|
-| `make build` | **Debug binaries** | `binaries/` (all 8 platforms) | Active coding, debugging, cross-platform verification |
+| `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/go/bin/` (all 8 platforms) | Active coding, debugging, cross-platform verification |
 | `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Before commits; after code changes |
-| `make release` | **Production binaries** | `releases/` (all 8 platforms, source archive, checksums) | Checking the production artifacts locally |
+| `make release` | **Production binaries** | `$PROJECT_TMP_DIR/go/release/` (all 8 platforms, source archive, checksums) | Checking the production artifacts locally |
 | `make docker` | **Container image** | Local image store | Container deployment |
-| `make clean` | **Housekeeping** | removes `binaries/` and `releases/` | Fresh start |
+| `make clean` | **Housekeeping** | removes `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` | Fresh start |
 | `make help` | **Target list** | Terminal | Finding the right target |
 
 **Local Development Workflow:**
 
 | Stage | Command | Purpose |
 |-------|---------|---------|
-| **1. Coding** | `make build` | Debug binaries to `binaries/` |
+| **1. Coding** | `make build` | Debug binaries to `$PROJECT_TMP_DIR/go/bin/` |
 | **2. Quick Test** | Run binary in Docker | Debug with curl, file, bash tools |
 | **3. Phase 1 + Phase 2 basic tier** | `make test` | Lints, vulnerability scan, unit tests, then `./tests/run_tests.sh` (start, `--help`, `--version`, CLI) |
 | **4. Full OS testing** | `./tests/incus.sh` | Real init systems (PREFERRED) |
-| **5. Production check** | `make release` | Production binaries to `releases/` |
+| **5. Production check** | `make release` | Production binaries to `$PROJECT_TMP_DIR/go/release/` |
 
 **Debugging in Docker (Local Development):**
 
 ```bash
 # After make build, test in Docker with debug tools
-BUILD_DIR="$PWD/binaries"
+BUILD_DIR="$PROJECT_TMP_DIR/go/bin"
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v "$BUILD_DIR:/app" \
@@ -6089,9 +6076,9 @@ docker run --rm \
 **Typical workflow:**
 ```bash
 # Active development
-# Debug binaries (symbols kept) to binaries/
+# Debug binaries (symbols kept) to $PROJECT_TMP_DIR/go/bin/
 make build
-# Output: binaries/{project_name}, binaries/{project_name}-cli (debug)
+# Output: $PROJECT_TMP_DIR/go/bin/{project_name}, $PROJECT_TMP_DIR/go/bin/{project_name}-cli (debug)
 # Unit tests
 make test
 
@@ -6099,9 +6086,9 @@ make test
 ./tests/run_tests.sh
 
 # Before release
-# Production binaries (stripped) to releases/
+# Production binaries (stripped) to $PROJECT_TMP_DIR/go/release/
 make release
-# Output: releases/{project_name}-{os}-{arch}, checksums and the source archive
+# Output: $PROJECT_TMP_DIR/go/release/{project_name}-{os}-{arch}, checksums and the source archive
 # Full systemd testing (PREFERRED)
 ./tests/incus.sh
 ```
@@ -6110,27 +6097,27 @@ make release
 
 | Rule | Description |
 |------|-------------|
-| **binaries/** | Build output only — temporary, gitignored |
-| **releases/** | Release artifacts only — packaged for distribution |
+| **go/bin/** | Local build output, outside the source checkout |
+| **go/release/** | Release artifacts only — packaged for distribution |
 | **version.txt** | Every release includes `version.txt` with current version |
 
 ### NEVER Copy or Symlink Binaries
 
-**Binaries are NEVER copied or symlinked. They stay in `binaries/` until explicitly moved for release.**
+**Local binaries stay under `$PROJECT_TMP_DIR/go/bin/`; release builds write fresh outputs under `$PROJECT_TMP_DIR/go/release/`.**
 
 | Action | Example | Why Prohibited |
 |--------|---------|----------------|
-| **Symlink to PATH** | `ln -s binaries/app /usr/local/bin/app` | Creates maintenance nightmare |
-| **Copy to system dirs** | `cp binaries/app /usr/local/bin/` | Stale binaries, version confusion |
-| **Symlink for testing** | `ln -s ../binaries/app test/app` | Use full path instead |
-| **Copy between dirs** | `cp binaries/app releases/app` | Use the CI/CD release process (or the `make release` build below) |
-| **Install locally** | Any form of "installing" the binary on the development machine | Run from `binaries/` directly |
+| **Symlink to PATH** | `ln -s "$PROJECT_TMP_DIR/go/bin/app" /usr/local/bin/app` | Creates maintenance nightmare |
+| **Copy to system dirs** | `cp "$PROJECT_TMP_DIR/go/bin/app" /usr/local/bin/` | Stale binaries, version confusion |
+| **Symlink for testing** | `ln -s "$PROJECT_TMP_DIR/go/bin/app" test/app` | Use the test container directly |
+| **Copy between dirs** | `cp "$PROJECT_TMP_DIR/go/bin/app" "$PROJECT_TMP_DIR/go/release/app"` | Use the CI/CD release process (or the `make release` build below) |
+| **Run locally in a container** | Any local binary verification | Mount `$PROJECT_TMP_DIR/go/bin/` into the test container and run it there |
 
 | Task | WRONG | CORRECT |
 |------|-------|---------|
-| **Run binary** | `ln -s binaries/app ~/bin/app && app` | `./binaries/app` or `binaries/app` |
-| **Test binary** | `cp binaries/app /tmp/ && /tmp/app` | `./binaries/app --test` |
-| **Release** | `cp binaries/* releases/` by hand | CI/CD handles release artifacts; `make release` builds production binaries fresh into `releases/` for a local check |
+| **Run binary** | `ln -s "$PROJECT_TMP_DIR/go/bin/app" ~/bin/app && app` | Run it inside Docker/Incus with `$PROJECT_TMP_DIR/go/bin/app` mounted read-only |
+| **Test binary** | `cp "$PROJECT_TMP_DIR/go/bin/app" "$RUN_DIR/app" && "$RUN_DIR/app"` | Run it inside its test container from `$PROJECT_TMP_DIR/go/bin/app` |
+| **Release** | `cp $PROJECT_TMP_DIR/go/bin/* $PROJECT_TMP_DIR/go/release/` by hand | CI/CD handles release artifacts; `make release` builds production binaries fresh into `$PROJECT_TMP_DIR/go/release/` for a local check |
 | **Deploy** | Copy binary to server | Use container or package manager |
 
 | Problem | Description |
@@ -6151,7 +6138,7 @@ make release
 - Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-windows-arm64.exe`, `{project_name}-freebsd-amd64`, `{project_name}-freebsd-arm64` (subset acceptable only when IDEA.md narrows platform scope); CLI client artifacts (`{project_name}-cli-*`) are published for the same platform matrix when `src/client/` exists
 - A static-linkage verification step is part of release: `ldd` / `otool -L` / `dumpbin /dependents` output is captured and checked against an allowlist (kernel vDSO, Apple system frameworks, Windows kernel32/user32 etc.) — anything outside the allowlist fails the release
 - No companion files (no `.so`, `.dylib`, `.dll`, no asset bundles, no font directories) ship next to the binary
-- Include two aggregate checksum manifests covering every release asset — `sha256.txt` (SHA-256) and `sha512.txt` (SHA-512), standard `{hash}  {filename}` format — uploaded as release assets, never per-artifact sidecar files; computed LAST, after `version.txt`/source-archive/SBOM are added to the binaries directory, over the full and identical file list (`FILES="$(ls)"` captured once, reused for both manifests) so the two manifests always cover the same asset set and never hash each other
+- Include two aggregate checksum manifests covering every release asset except the two manifests themselves — `sha256.txt` (SHA-256) and `sha512.txt` (SHA-512), standard `{hash}  {filename}` format — uploaded as release assets, never per-artifact sidecar files; computed LAST, after `version.txt`/source archive/SBOM are added to the binaries directory, over the same pre-captured file list for both manifests
 - Include release notes that describe actual changes
 - Include an SBOM (always — generated via `cyclonedx-gomod`; see PART 24 for the invocation). Include provenance/attestation via `actions/attest-build-provenance` when the release platform supports it; always set `provenance: false` on `docker/build-push-action` steps
 - If GUI packaging exists (MSI, DMG, AppImage, deb, rpm, etc.), the package wraps the same single static binary plus desktop integration metadata; package metadata lives in `packaging/`
@@ -6208,8 +6195,8 @@ make release
 | Git tag | `v1.2.3`, `v0.2.0`, or `1.2.3` (numeric versions) |
 | Release name | `v{version}` (always with v: `v1.2.3`, `v0.2.0`) |
 | version.txt | `{version}` (without `v`: `1.2.3`, `0.2.0`) |
-| sha256.txt | SHA-256 checksums of every uploaded binary (`{hash}  {filename}` lines) |
-| sha512.txt | SHA-512 checksums of every uploaded binary (`{hash}  {filename}` lines) |
+| sha256.txt | SHA-256 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
+| sha512.txt | SHA-512 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
 | GitHub release | Yes, marked as latest |
 
 **Examples:** Git tag `v1.2.3` → Release `v1.2.3`, version.txt `1.2.3`. Git tag `0.2.0` → Release `v0.2.0`, version.txt `0.2.0`.
@@ -6222,21 +6209,21 @@ make release
 | Version format | `{YYYYMMDDHHMMSS}-beta` — TEXT, NO `v` prefix |
 | Release name | `{YYYYMMDDHHMMSS}-beta` (e.g., `20251205143022-beta`) |
 | version.txt | `{YYYYMMDDHHMMSS}-beta` |
-| sha256.txt | SHA-256 checksums of every uploaded binary (`{hash}  {filename}` lines) |
-| sha512.txt | SHA-512 checksums of every uploaded binary (`{hash}  {filename}` lines) |
+| sha256.txt | SHA-256 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
+| sha512.txt | SHA-512 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
 | GitHub release | Yes, marked as pre-release |
 
 ### Devel Build
 
 | Property | Value |
 |----------|-------|
-| Trigger | Daily schedule (3am UTC) + push to main |
+| Trigger | Daily schedule (3am UTC) + eligible code-changing push to main (documentation-only pushes filtered) |
 | Git tag | `devel` (single rolling tag, NOT a timestamp) |
 | Version format | Short commit id (`git rev-parse --short=7 HEAD`) — NO `v` prefix |
 | Release name | `Devel Build {VERSION}` |
 | version.txt | Same as version format (e.g., `a1b2c3d`) |
-| sha256.txt | SHA-256 checksums of every uploaded binary (`{hash}  {filename}` lines) |
-| sha512.txt | SHA-512 checksums of every uploaded binary (`{hash}  {filename}` lines) |
+| sha256.txt | SHA-256 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
+| sha512.txt | SHA-512 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
 | GitHub release | Yes, **replaces previous devel** |
 | Max releases | **1** (always overwrites previous devel) |
 
@@ -6307,7 +6294,7 @@ format_version_tag() {
 | File | Purpose | When Updated |
 |------|---------|--------------|
 | `release.txt` | Local-build version (Makefile only) | Manual |
-| `releases/version.txt` | Included in release archive | During release build |
+| `$PROJECT_TMP_DIR/go/release/version.txt` | Included in release archive | During release build |
 
 ### Version Priority
 
@@ -6979,8 +6966,8 @@ networks:
 
 **Run:**
 ```bash
-mkdir -p "${TMPDIR:-/tmp}/{project_org}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 cp docker/docker-compose.yml "$TEMP_DIR/"
 cd "$TEMP_DIR" && docker compose up -d
@@ -7038,8 +7025,8 @@ networks:
 
 **Run:**
 ```bash
-mkdir -p "${TMPDIR:-/tmp}/{project_org}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 cp docker/docker-compose.dev.yml "$TEMP_DIR/docker-compose.yml"
 cd "$TEMP_DIR" && docker compose up -d
@@ -7116,8 +7103,8 @@ networks:
 
 **AI/Automated Testing Workflow (REQUIRED — prefer `tests/` scripts; this is the fallback):**
 ```bash
-mkdir -p "${TMPDIR:-/tmp}/{project_org}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 cp docker/docker-compose.test.yml "$TEMP_DIR/docker-compose.yml"
 cd "$TEMP_DIR" && docker compose up --abort-on-container-exit
@@ -7192,7 +7179,7 @@ $TEMP_DIR/
     └── data/
 ```
 
-**Why this works:** The `./volumes/` path in `docker run`/`docker-compose.yml` is relative to where the container command runs from, not where it lives in the repo. Dockerfile's `COPY docker/rootfs/ /` uses build context (`.` project root).
+**Why this works:** A relative host path in `docker run` is resolved from the CLI's current working directory. In Docker Compose, relative paths are resolved from the parent directory of the first Compose file (`-f`), or from the selected project directory; therefore, copy the Compose file into `$TEMP_DIR` and keep its `./volumes/` tree beside it there. Dockerfile's `COPY docker/rootfs/ /` uses the build context (`.` project root).
 
 ### Volume Paths (Local Side)
 
@@ -7238,8 +7225,8 @@ $TEMP_DIR/
 
 ```bash
 PROJECT_ROOT="$(git rev-parse --show-toplevel)"
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 
 cp "$PROJECT_ROOT/docker/docker-compose.test.yml" "$TEMP_DIR/docker-compose.yml"
@@ -7252,9 +7239,9 @@ rm -rf "$TEMP_DIR"
 
 **Example paths:**
 ```text
-/tmp/netutils/pastebin-aB3xY9/      # Example: pastebin project
-/tmp/apimgr/jokes-k9mN2p/           # Example: jokes project
-/tmp/casapps/linktree-Qw5rT1/       # Example: different org
+${TMPDIR:-$HOME/.local/tmp}/netutils/pastebin/
+${TMPDIR:-$HOME/.local/tmp}/apimgr/jokes/
+${TMPDIR:-$HOME/.local/tmp}/casapps/linktree/
 ```
 
 **Why temp dir:** project directory stays clean; data isolated from source code; multiple instances possible; safe cleanup.
@@ -7342,7 +7329,7 @@ See PART 27 for the full Tor hidden-service specification.
 |-------------|----------|
 | Release | Platform container registry (ghcr.io, registry.gitlab.com, etc.) |
 | Local development (`:dev`, `:test`) | Local Docker daemon only |
-| Rolling devel image (`:devel`) | Platform container registry; published only from `main` and the daily schedule by the `build-devel` job |
+| Rolling devel image (`:devel`) | Platform container registry; published by the `build-devel` job on eligible code-changing pushes to `main` and on the daily schedule; documentation-only pushes are skipped |
 
 **Tag Rules:**
 1. **Release builds** MUST push to `{PLATFORM_CONTAINER_REGISTRY}/{project_org}/{internal_name}`
@@ -7470,7 +7457,7 @@ go build \
     -X main.CommitID=$(git rev-parse --short=7 HEAD) \
     -X main.BuildEpoch=$(date -u +%s) \
     -X main.OfficialSite=$(cat site.txt 2>/dev/null || true)" \
-  -o binaries/{project_name}-linux-amd64 ./src
+  -o $PROJECT_TMP_DIR/go/bin/{project_name}-linux-amd64 ./src
 ```
 
 ## Embedded Build Info
@@ -7495,10 +7482,10 @@ All Docker builds use persistent Go module caching to avoid re-downloading depen
 
 | Cache | Local Path (`?=` default) | Container Path |
 |-------|---------------------------|-----------------|
-| Module cache (`GO_CACHE`) | `~/go/pkg/mod` | `/usr/local/share/go/pkg/mod` |
-| Build cache (`GO_BUILD`) | `~/.cache/go-build/{project_name}` | `/usr/local/share/go/cache` |
+| Module cache (`GO_CACHE`) | `$PROJECT_TMP_DIR/go/mod` | `/usr/local/share/go/pkg/mod` |
+| Build cache (`GO_BUILD`) | `$PROJECT_TMP_DIR/go/build` | `/usr/local/share/go/cache` |
 
-**Benefits:** first build downloads modules once; subsequent builds use cached modules; shared across all projects on the same machine; significantly faster builds after first run.
+**Benefits:** the first build downloads modules once; later builds and tests in this project reuse its single module and build caches; other projects have separate roots.
 
 ---
 
@@ -7636,8 +7623,8 @@ The client binary applies the same pre-scan to its own command flags (PART 32). 
 | **Errors go to stderr** | `Error: ...`, `ERROR: ...`, `FAILED: ...`, `SKIP: ...` and `Warning: ...` are written to stderr, never stdout. A shell script writes them with `>&2` |
 | **Clean machine output** | With `--output json` (or any non-text format) stdout holds ONLY the document; errors stay on stderr, so `command \| jq` never reads a diagnostic |
 | **A non-zero exit has a reason** | Every non-zero exit is preceded by one line on stderr saying what failed (`Error: {what failed}` for the CLI, `{program}: {what failed}` for the server binary, `ERROR: {what failed}` for a script). User-facing binaries localize it (i18n); a script prints English |
-| **Help and usage** | `--help` and `--version` asked for explicitly: stdout, exit `0`. A usage error (bad flag, missing argument, unknown subcommand; where bare arguments are a search term, the first word is a subcommand only when it names one, otherwise all arguments are the term) prints the one-line problem and a usage hint to stderr and exits `2` |
-| **Color only on a terminal** | ANSI color and emoji are written to a stream only when that stream is a terminal and `NO_COLOR` is unset (see "NO_COLOR Support"); an explicit `output.emoji` governs emojis here too (`true` writes them even with `NO_COLOR`, `false` never) and `TERM=dumb` always wins; a pipe or a file always receives plain text |
+| **Help and usage** | `--help` and `--version` asked for explicitly: stdout, exit `0`. A usage error (bad flag, missing argument, or unknown child command after a recognized parent command) prints the one-line problem and a usage hint to stderr and exits `2`. In a CLI that supports bare search terms, a recognized command takes precedence; an unmatched first word is search input, and `-- <term>` explicitly searches for a term that matches a command name |
+| **Color and emoji output** | Automatic color and emoji output requires stdout to be a TTY. Explicit `--color=yes` or `output.color: yes` may emit color to redirected stdout; only the CLI flag overrides `TERM=dumb`. Explicit `output.emoji: true` may emit emojis to redirected stdout, but never overrides `TERM=dumb`. `NO_COLOR` disables automatic color/emojis; explicit color settings override it, as does explicit `output.emoji` for emojis. `--color=no` and `output.emoji: false` force them off |
 | **Logging is separate** | Log files, console log lines and their levels follow the logging PART; this section governs what a command prints as its own output. A fatal startup failure is printed to stderr before the process exits AND logged |
 | **`--status`** | Healthy: the result on stdout, exit `0`. Unhealthy: the reason on stderr, exit `1` |
 
@@ -7649,7 +7636,7 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 |------|------|---------|----------|
 | `0` | success | The command did what was asked, including `--help`, `--version`, "no update available", a healthy `--status`, and a graceful shutdown on `SIGTERM`, `SIGINT` or `SIGRTMIN+3` | |
 | `1` | general error | Any runtime failure not covered below: a failed check or test, an unhealthy `--status`, a recovered panic | |
-| `2` | usage | Bad flag, missing argument, unknown subcommand (the code Go's `flag`, Rust's `clap` and Python's `argparse` use on their own) | `--port abc`, unknown `--maintenance` verb |
+| `2` | usage | Bad flag, missing argument, or unknown child command after a recognized parent command (the code Go's `flag`, Rust's `clap` and Python's `argparse` use on their own) | `--port abc`, unknown `--maintenance` verb |
 | `65` | `EX_DATAERR` | Input data is malformed or fails validation | invalid JSON or YAML import, `VALIDATION_FAILED` |
 | `66` | `EX_NOINPUT` | A requested input or resource does not exist or cannot be read | CLI `get` of a missing id, a missing input file |
 | `69` | `EX_UNAVAILABLE` | A service or capability the command needs is unavailable | server unreachable, a port that cannot be bound, a required tool or hypervisor that is missing |
@@ -7672,9 +7659,9 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 
 **All binaries (server, client) MUST respect the [NO_COLOR](https://no-color.org/) standard.**
 
-When the `NO_COLOR` environment variable is set and not empty (value doesn't matter), disable ANSI color codes and emojis in terminal output (an explicit `output.emoji` setting wins for emojis).
+When `NO_COLOR` is set and non-empty, automatic ANSI color and emoji output is disabled regardless of TTY. Explicit CLI `--color=yes` or `output.color: yes` overrides `NO_COLOR` for color, and explicit `output.emoji` overrides it for emojis; `TERM=dumb` still disables emojis and blocks configured color, while explicit CLI `--color=yes` is the sole TERM=dumb override.
 
-| Condition | Colors | Emojis |
+| Condition on an interactive stdout with automatic settings | Colors | Emojis |
 |-----------|--------|--------|
 | `NO_COLOR` unset | Enabled | Enabled |
 | `NO_COLOR=""` (empty) | Enabled | Enabled |
@@ -7686,10 +7673,11 @@ When the `NO_COLOR` environment variable is set and not empty (value doesn't mat
 | Priority | Source | Example |
 |----------|--------|---------|
 | 1 | CLI flag | `--color=yes`, `--color=no` (`--color=yes` also overrides `TERM=dumb`, for color sequences only; every other `TERM=dumb` restriction stays) |
-| 2 | Project environment variable (CLI binaries) | `{PROJECT_NAME}_OUTPUT_COLOR=no` (applied by the loader as the value of `output.color`, so `ColorEnabled` keeps its signature) |
-| 3 | Config file | `output.color: no` (the string enum `auto`, `yes` or `no`, default `auto`, the same values as `--color`; `ColorEnabled` receives `yes` as true, `no` as false and `auto` as nil) |
-| 4 | `NO_COLOR` env var | `NO_COLOR=1` (a standard, not a project variable: it ranks after the explicit project settings) |
-| 5 | Auto-detect | TTY check, `TERM` variable |
+| 2 | `TERM=dumb` guard | Disables configured color and all emojis; only the CLI `--color=yes` override is allowed |
+| 3 | Project environment variable (CLI binaries) | `{PROJECT_NAME}_OUTPUT_COLOR=no` (applied by the loader as the value of `output.color`, so `ColorEnabled` keeps its signature) |
+| 4 | Config file | `output.color: no` (the string enum `auto`, `yes` or `no`, default `auto`, the same values as `--color`; `ColorEnabled` receives `yes` as true, `no` as false and `auto` as nil) |
+| 5 | `NO_COLOR` env var | `NO_COLOR=1` (a standard, not a project variable: it ranks after explicit color settings) |
+| 6 | Auto-detect | stdout TTY check and terminal type |
 
 **Implementation (ALL binaries):**
 
@@ -7701,17 +7689,22 @@ func ColorEnabled(forceColor *bool) bool {
         return *forceColor
     }
 
-    // 2. Config file (if applicable)
+    // 2. TERM=dumb blocks configured color; only the explicit CLI flag above can override it
+    if os.Getenv("TERM") == "dumb" {
+        return false
+    }
+
+    // 3. Config file (if applicable)
     if cfg := GetConfig(); cfg != nil && cfg.Output.ColorSet {
         return cfg.Output.Color
     }
 
-    // 3. NO_COLOR env var (non-empty = disable)
+    // 4. NO_COLOR env var (non-empty = disable)
     if os.Getenv("NO_COLOR") != "" {
         return false
     }
 
-    // 4. Auto-detect: TTY + TERM support
+    // 5. Auto-detect: TTY + TERM support
     if !term.IsTerminal(int(os.Stdout.Fd())) {
         return false
     }
@@ -7739,7 +7732,11 @@ func EmojiEnabled() bool {
         return false
     }
 
-    // 4. Default: enabled
+    // 4. Automatic emoji output requires an interactive stdout
+    if !term.IsTerminal(int(os.Stdout.Fd())) {
+        return false
+    }
+
     return true
 }
 ```
@@ -7832,7 +7829,7 @@ NO_COLOR=1 {project_name} --status | grep -E '✅|❌|⚠️|🚀'
 --lang {code}
 --maintenance {backup,restore,update,mode,setup,pgp,security,secret,token,data,compliance,scheduler,email,tor,--help} [optional-file-or-setting-or-action]
 # Check/perform updates
---update [check|yes|branch {stable|beta|devel}|--help]
+--update [check|yes|branch {stable|beta|devel}|--help]  # branch selection is server-mode only; clients follow the connected server
 # Shell integration
 --shell {completions,init,--help} [SHELL]
 ```
@@ -7876,7 +7873,7 @@ Server Configuration:
 Service Management:
 --service CMD                          - Service management (run --service --help for details)
 --maintenance CMD                      - Maintenance operations (run --maintenance --help for details)
---update [CMD]                         - Check/perform updates (run --update --help for details)
+--update [CMD]                         - Check/perform updates; branch changes the server channel, while clients follow the connected server
 
 Run '{project_name} <flag> --help' (for example `--service --help`) for detailed help on any command flag.
 ```
@@ -8206,7 +8203,7 @@ PHASE 4: Handle update commands (NO startup)
 5. Handle --update subcommands → execute and EXIT:
    ├─ --update check        → check for updates, exit
    ├─ --update yes          → download/install update, exit
-   └─ --update branch <name> → switch branch, exit
+   └─ --update branch <name> → set server channel (server mode only), exit
 
 PHASE 5: Server startup (actual server start)
 ─────────────────────────────────────────────
@@ -8224,7 +8221,7 @@ PHASE 5: Server startup (actual server start)
    ├─ {backup_dir}  (see PART 8 GetBackupDir - /mnt/Backups/... if writable, else {data_dir}/backup/ in system mode)
    └─ Never resolve ~/$HOME again after step 8h — the service account's HOME is {data_dir}
 
-7b. IF ROOT AND {data_dir}/update/ holds a staged update: verify and apply it NOW, before any other root-phase work, then re-execute the new binary (see "Update Privileges")
+7b. IF ROOT: unless this process carries the matching internal update-attempt marker, first finalize or roll back `{current_binary}.update-pending.json`; then, if `{data_dir}/update/` holds a staged update, verify and apply it NOW before any other root-phase work, then re-execute the new binary (see "Update Privileges" and "Rollback After an Unhealthy Update")
 
 8. IF RUNNING AS ROOT - setup system resources BEFORE dropping privileges:
    a. Check/create system user:
@@ -9419,7 +9416,7 @@ CREATE INDEX IF NOT EXISTS idx_learned_origins_observed ON learned_origins(obser
 -- ----------------------------------------------------------------------------
 -- SQLite names; in a remote database the same tables are srv_scheduler_tasks and srv_scheduler_history (PART 10 "Table names")
 CREATE TABLE IF NOT EXISTS scheduler_tasks (
-    -- Task name: "backup_daily", "backup_hourly", "geoip_update", "cleanup"
+    -- Scheduler row id: global tasks use the task name; local tasks use `<task_name>@<node_id>` (for example `backup_daily@node-1`)
     id          TEXT PRIMARY KEY,
     -- Human-readable: "Daily Backup", "Hourly Incremental"
     name        TEXT NOT NULL,
@@ -10816,7 +10813,7 @@ userAgent := fmt.Sprintf("%s-cli/%s", projectName, version)
 |------|--------|
 | 1. Discover | CLI's `/api/autodiscover` response includes `cli_versions: { "linux-amd64": {"version": "1.2.3", "sha256": "..."}, ... }` and `cli_min_version` (the value of `server.update.cli_min_version`; omitted or empty means no minimum is enforced). CLI checks on every start (it's short-lived; no separate poll loop needed) and additionally on `{project_name}-cli --update check`. |
 | 2. Decide | If `current_version < cli_versions[os-arch].version`: prompt the user (interactive) OR auto-update silently (when `update.auto: true` AND the run is non-interactive; `update.auto` is the consent and nothing earlier is required). If `current_version < cli_min_version`: refuse to make further requests until updated; print "this CLI is too old; the server requires {min_version} — run '{project_name}-cli --update yes' to upgrade." |
-| 3. Download | Fetch `/api/{api_version}/cli/binaries/{filename}` (`{filename}` is `{project_name}-cli-{os}-{arch}[.exe]`) over HTTPS. Save to a tmp path (`/tmp/{project_org}/{internal_name}-XXXXXX/cli.update.tmp` per the spec's tmp-dir rules). |
+| 3. Download | Fetch `/api/{api_version}/cli/binaries/{filename}` (`{filename}` is `{project_name}-cli-{os}-{arch}[.exe]`) over HTTPS. Save to a tmp path (`${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}/cli.update.tmp` per the spec's tmp-dir rules). |
 | 4. Verify SHA-256 | Same `verifyChecksum()` from PART 21 — match against the `sha256` from autodiscover. Mismatch → delete temp, abort with stderr error. |
 | 5. Atomic swap | Same platform-specific `replaceBinary()` from PART 21. The CLI is user-installed (typically `/usr/local/bin/` or `~/bin/`) — if the user lacks write permission to the install path, CLI prints "you do not have permission to update {binary_path}; ask your admin or move the binary to a writable path" and exits cleanly. |
 | 6. Re-exec | After successful replace, CLI `exec`s the new binary with the original argv to continue the in-progress command. (Server restarts via service manager; CLI just re-execs since it's foreground.) |
@@ -11266,7 +11263,6 @@ package display
 
 import (
     "os"
-    "golang.org/x/sys/windows"
 )
 
 // detectPlatformDisplay - Windows display detection
@@ -13715,13 +13711,13 @@ func detectInput(args []string) (content string, source string) {
 #### Local Development (Makefile + Docker)
 
 ```bash
-# Debug binaries (symbols kept) to binaries/
+# Debug binaries (symbols kept) to $PROJECT_TMP_DIR/go/bin/
 make build
-# Output: binaries/{project_name}, binaries/{project_name}-cli (debug)
+# Output: $PROJECT_TMP_DIR/go/bin/{project_name}, $PROJECT_TMP_DIR/go/bin/{project_name}-cli (debug)
 
-# Production binaries (stripped) to releases/
+# Production binaries (stripped) to $PROJECT_TMP_DIR/go/release/
 make release
-# Output: releases/{project_name}-{os}-{arch}, checksums and the source archive
+# Output: $PROJECT_TMP_DIR/go/release/{project_name}-{os}-{arch}, checksums and the source archive
 ```
 
 #### CI/CD (Direct go build - NOT Makefile)
@@ -14091,7 +14087,7 @@ Server: https://{project_name}.example.com
 Server Version: {project_version} (compatible)
 ```
 
-**Version compatibility check:** CLI reads the `version` field of the server's `/api/autodiscover` response and warns if versions differ significantly.
+**Version compatibility check:** CLI reads the `version` field of the server's `/api/autodiscover` response and warns when the CLI and server major versions differ. Minor and patch differences do not trigger a warning.
 
 ### Determining If Project Needs CLI
 
@@ -14848,7 +14844,7 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 |------|--------|
 | Journal and sync | `journal_mode=WAL` and `synchronous=NORMAL`, set on open. The result of the `journal_mode` pragma is checked: anything other than `wal` (a network file system, a read-only volume) logs an ERROR naming the path and refuses to start |
 | Busy wait | `busy_timeout=10000` (10 s) on EVERY connection, set through the DSN so the pool applies it to each new connection |
-| Two handles | `writeDB`: `SetMaxOpenConns(1)`, `SetMaxIdleConns(1)`, no connection lifetime, `_txlock=immediate` (every transaction starts with `BEGIN IMMEDIATE`, so the write lock is taken up front and a busy wait is honored). `readDB`: `SetMaxOpenConns(pool.max_open)`, `query_only(1)`. Only the store layer sees the handles; it exposes `Write(ctx, fn)` and `Read(ctx)`, so a handler cannot pick the wrong one |
+| Two handles | `writeDB`: `SetMaxOpenConns(1)`, `SetMaxIdleConns(1)`, no connection lifetime, `_txlock=immediate` (every transaction starts with `BEGIN IMMEDIATE`, so the write lock is taken up front and a busy wait is honored). `readDB`: `SetMaxOpenConns(pool.max_open)`, `query_only(1)`. Only the store layer sees the handles; it exposes `Write(ctx, fn)` and `Read(ctx, fn func(ReadQuerier) error)`, where `ReadQuerier` exposes query methods but never the raw `*sql.DB`, so consumers cannot pick the wrong handle |
 | Writes only through `Write` | Every INSERT, UPDATE, DELETE, DDL and every transaction that may write goes through `Write`. A read-then-write flow runs entirely inside ONE `Write` transaction; it never reads on `readDB` and then writes |
 | Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `Write` has a 10 s context deadline. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
 | Rows are closed first | Rows from a query are fully read and closed before a write in the same flow: collect the ids, close, then write. A cursor held open across a write is a defect |
@@ -16327,7 +16323,7 @@ The steps below run on the `confirm` call; the first call only returns the revie
 2. Allocates a `tracking_id` — `sec_` prefix + 16 random hex chars. Stored in the `security_reports` table (see "Security Report Storage & Operator Workflow").
 3. **Encryption at rest:** the report body is encrypted with the project's PGP key if one exists; otherwise AES-256-GCM with `server.security.encryption_key` (the spec's canonical at-rest AES key — see PART 11 → "Cryptographic Keys"). Plaintext is NEVER persisted to disk.
 4. **Maintainer notification:** PGP-encrypted email to the configured operator contact (the `security` role — `server.contact.security.email`, see PART 12 → "Contact Configuration"); falls back to AES-encrypted attachment + warning if no PGP key is configured. Without working SMTP the notification is skipped: the report is still stored and the form still succeeds, and the maintainer takes the same encrypted message with `--maintenance security export TRACKING_ID --output FILE`.
-5. **Researcher acknowledgment:** email to the researcher's submitted address, containing only the `tracking_id` and the URL `/server/security/report/{tracking_id}` (with a status token only the researcher can use, valid once per day) — never any report content. If the researcher submitted a pubkey, the email is PGP-encrypted to it. If not, it is sent unencrypted: it carries no vulnerability details, and the status page it links to shows only the triage state. A pubkey is never required, and the project key is never used for this email (the researcher cannot decrypt it). Without working SMTP the acknowledgment is skipped and the `tracking_id` appears only in the form response.
+5. **Researcher acknowledgment:** email to the researcher's submitted address, containing only the `tracking_id` and the URL `/server/security/report/{tracking_id}` (with a status token only the researcher can use, valid once per day) — never any report content. If the researcher submitted a pubkey, the email is PGP-encrypted to it. If not, it is sent unencrypted: it carries no vulnerability details, and the status page it links to shows the triage state, maintainer comments marked visible to the researcher, and the expected disclosure date; it never exposes report content. A pubkey is never required, and the project key is never used for this email (the researcher cannot decrypt it). Without working SMTP the acknowledgment is skipped and the `tracking_id` appears only in the form response.
 6. **Response to the form POST:** canonical success body — `{"ok": true, "data": {"tracking_id": "sec_..."}}` — with a clear message rendered server-side: "We received your report. Your tracking ID is {tracking_id}." The sentence "A confirmation email is on its way" is added only when step 5 handed the acknowledgment to the mail transport; when step 5 was skipped or failed the message says nothing about email, so the response never promises a message that was not sent. The `tracking_id` in the response is the submitter's one guaranteed record.
 7. **Logging:** one entry to `security.log` as `security.report_received` — `tracking_id`, `notified` (`true` or `false`), severity, sanitized affected-component, NO researcher PII, NO vulnerability content. Maintainers see full content only through the encrypted message, by email or, without SMTP, from `security export` (no web tracker — there is no admin web UI).
 
@@ -16430,19 +16426,21 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 
 **One project-level GPG keypair. Used to encrypt incoming security reports at rest, sign a rotated public key with the previous key (see Rotate below), and seed the `Encryption:` line in security.txt. It does NOT sign outbound notifications: an email carries no PGP signature, and a webhook is authenticated by its own HMAC ("Outbound webhook signing").**
 
+**Sensitive-action controls:** every export/import/delete attempt requires the authorization above, fresh authentication (admin password for an admin session, token re-prompt when authorized by `server.token`; root is not prompted), action-specific typed confirmation and a reason. Audit both accepted and rejected attempts with action, actor identifier, source IP (or `local` for CLI), reason and outcome; never record key material. Actor identity is the admin id for a web admin, the server-token principal (never the token value) for `server.token`, or the OS uid for root. Limit attempts to five per hour per actor; private-key export has the stricter limit of one per hour per actor. Both limits persist across restarts.
+
 **There is no web UI and no admin API route for keypair management. All actions run through the existing `--maintenance` dispatcher (PART 5): `{project_name} --maintenance pgp <action>`, authorized like other sensitive operations (`server.token` OR root). This reuses an existing PART 8 flag — no new flag is added.**
 
 | Action | CLI | Behavior |
 |--------|-----|----------|
-| **Generate** | `--maintenance pgp generate` | Generates an Ed25519 (signing) + Curve25519 (encryption) keypair. Identity is `{app_name} Security <{security_contact}>`. Expires 2 years from generation. Private key is encrypted with a key derived from `installation_secret` and stored in `{config_dir}/security/pgp.priv.asc.enc`. Public key stored at `{config_dir}/security/pgp.pub.asc` (also served at `/.well-known/pgp-key.asc`). |
+| **Generate** | `--maintenance pgp generate` | Generates an Ed25519 (signing) + Curve25519 (encryption) keypair. Identity is `{app_name} Security <{security_contact}>`. Expires 2 years from generation. Private key is encrypted with a 32-byte key derived from `installation_secret` using Argon2id v1.3 (RFC 9106 profile: 64 MiB, 3 passes, 4 lanes, 16-byte random salt) and AES-256-GCM; the file stores a versioned KDF profile, salt, nonce and ciphertext so parameters can be upgraded. The salt is fresh per encryption and is not secret. Private key stored in `{config_dir}/security/pgp.priv.asc.enc`. Public key stored at `{config_dir}/security/pgp.pub.asc` (also served at `/.well-known/pgp-key.asc`). |
 | **Rotate** | `--maintenance pgp rotate` | Runs under the same lock the submission step uses, in this order: (1) generates the new keypair, signs the new pubkey with the old key and writes both new files as STAGED files (`pgp.pub.asc.new`, `pgp.priv.asc.enc.new`) beside the active ones, so every file write happens before any transaction; (2) in ONE database `Write` transaction with no file I/O inside it, re-encrypts every stored `body_enc` whose `body_alg` is `pgp` to the new key (decrypt with the old private key, encrypt to the new public key) and, in the same transaction, stores the new key's `fingerprint`, `created_at`, `expires_at` and `last_rotated_at`: that stored fingerprint is the commit marker, and it exists even when no report is PGP-encrypted; if any row fails, the transaction rolls back, the staged files are deleted and the old key stays active, so no retained report is ever left readable only by a discarded key; (3) after the commit, renames the staged files over the active ones (the old private key moves to the `.old` file below first), sets `last_rotated_at` and publishes the new key to configured keyservers. The commit is the single point of no return. Crash recovery runs at every start, before submissions are accepted: when staged files exist, the fingerprint of the staged public key is compared with the stored `fingerprint`. Equal: the commit happened, so step 3 is finished. Different: the transaction never committed, so the staged files are deleted. A mixed state cannot exist, because the rows and the marker change in the one transaction. After a successful rotation every stored body is readable with the current key for its whole retention period. The old private key is kept encrypted at `{config_dir}/security/pgp.priv.old.asc.enc` for 30 days, only for items already in transit (notifications sent to the old key, researchers who fetched the old public key); the daily `security_cleanup` task then deletes it. A second rotation inside those 30 days replaces the `.old` file with the key being retired (the earlier retired key is deleted at once) and the 30 days start again. |
 | **Publish to keyservers** | `--maintenance pgp publish` | POST the public key to each entry in `web.security.keyservers`. Each entry is a keyserver host name and the host decides the submission form. `keys.openpgp.org` (VKS): `POST https://keys.openpgp.org/vks/v1/upload` with the JSON body `{"keytext": "<ASCII-armored public key>"}`; success is `200` with a JSON body holding `key_fpr` and `status`. Any other host, for example `keyserver.ubuntu.com` (HKP): `POST https://{host}/pks/add` with `Content-Type: application/x-www-form-urlencoded` and the field `keytext=<URL-encoded armored key>`; success is `200`. Triggered automatically on generate/rotate; manually via `--maintenance pgp publish`. A network error, `5xx` or `429` is logged and retried with exponential backoff: 1 minute, doubling each time up to 6 hours, at most 8 attempts per keyserver and key, durable across restarts (the attempt count and the next time are kept in `keyservers.state`, and the scheduler task `keyserver_retry` submits again whenever a stored time has passed). Any other `4xx` is final: logged once and never retried. A keyserver that `keyservers.state` already lists for this fingerprint is skipped. |
 | **Export public key** | `--maintenance pgp export public [path]` | Use the public URL `/.well-known/pgp-key.asc`, copy `{config_dir}/security/pgp.pub.asc` directly, or write it to `[path]` (stdout if omitted) via the CLI. |
 | **Export private key** | `--maintenance pgp export private <path>` | **Full export, ASCII-armored, decrypted after operator token confirmation.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.private_key_exported`, write the key to `<path>` with mode 0600. **The export is rate-limited to 1 per hour per operator and the audit entry includes the operator's OS user name, the operator IP (the literal `local` for a CLI run, which has no remote address) and the reason text the operator must type.** |
-| **Import private key** | `--maintenance pgp import <file>` | Import an existing `pgp.priv.asc` from a local file (e.g., restoring from backup, migrating from another instance). Same sensitive-operation gate. Validates the key's identity matches the project's expected identity (warns on mismatch — operator can override). |
-| **Delete** | `--maintenance pgp delete` | Sensitive-operation flow with typed confirmation (the operator types the exact phrase `DELETE PGP KEY`). Deletes both keys, removes `Encryption:` line from security.txt. Stored and in-flight PGP-encrypted report bodies become un-decryptable (retention still purges them on schedule) — operator warned and must type confirmation. |
+| **Import private key** | `--maintenance pgp import <file>` | Import an existing `pgp.priv.asc` from a local file (e.g., restoring from backup, migrating from another instance). Requires authorization, typed `IMPORT PGP KEY`, reason text and an audit event; when authorized by `server.token`, re-prompt for it (root is not prompted). Validates the key's identity matches the project's expected identity (warns on mismatch — operator can override) and encrypts it with the current versioned KDF profile. |
+| **Delete** | `--maintenance pgp delete` | Requires authorization, typed exact phrase `DELETE PGP KEY`, reason text and an audit event; when authorized by `server.token`, re-prompt for it (root is not prompted). Deletes both keys, removes `Encryption:` line from security.txt. Stored and in-flight PGP-encrypted report bodies become undecryptable (retention still purges them on schedule); warn before confirmation. |
 
-**Keypair properties stored in DB (the key files are on disk; in cluster mode the primary also keeps the encrypted private key and the public key in `app_secrets`, see Cluster Mode):**
+**Keypair metadata is stored in the database.** In Single Instance mode the private and public key material lives in `{config_dir}/security/`; in Cluster Mode the primary also stores the encrypted private key and public key bytes in `app_secrets` as the synchronization source, and every node writes its local key files from that synchronized material.
 
 | Field | Description |
 |-------|-------------|
@@ -17802,6 +17800,10 @@ server:
       # failed authentication (invalid, revoked or expired token), per IP; at the limit the IP is locked out until the window passes
       requests: 5
       window: 900
+    file_upload:
+      # per hour per IP (per authenticated principal and client IP)
+      requests: 10
+      window: 3600
     # per minute per IP (per token when authenticated) (absolute ceiling across all endpoint types)
     global_burst: 240
 ```
@@ -17811,6 +17813,7 @@ server:
 | Read (GET, HEAD) | 120 req/min | 60s | Per IP (anonymous) or per token (authenticated), sliding window |
 | Write (POST, PUT, PATCH, DELETE) | 10 req/min | 60s | Per IP (anonymous) or per token (authenticated), sliding window |
 | Health / status | 120 req/min | 60s | `/server/healthz` (and the optional `/healthz` root alias) |
+| File upload | 10 req/hour | 3600s | Per authenticated principal and client IP; upload routes still require normal authentication |
 | Global burst | 240 req/min | 60s | Absolute ceiling across all endpoint types for ONE client identity: per IP (anonymous) or per token (authenticated), never server-wide |
 | Strict (token issue, reveal, rotate, primary revoke, restore) | 10 / 15 min | 900s | Per IP (anonymous restore) or per owner (authenticated issue, reveal, rotate and revoke). Every attempt, valid or not, consumes it |
 | Failed authentication | 5 failures / 15 min | 900s | Per IP, sliding window. At the limit every request from that IP, even one with a valid token, gets `429` until the sliding-window count falls below the limit; a success never resets the count |
@@ -18466,8 +18469,8 @@ server:
     # CONSENT BANNER
     # ============================================================
     consent:
-      # Show banner on ALL frontend pages until user acknowledges
-      # Fixed: the banner always appears while the cookie_consent cookie is absent; false is an invalid value and is reset to true
+      # Show on public frontend pages until user acknowledges; /server/preferences has its own consent controls
+      # The banner renders while cookie_consent is absent except on /server/preferences; false is invalid and resets to true
       show_until_acknowledged: true
 
       # Non-essential cookies and tracking are OPT-IN: nothing non-essential runs until the visitor accepts
@@ -18918,7 +18921,7 @@ server:
     # Type: none (disabled), memory (default), valkey, redis
     type: memory
 
-    # Connection: Use EITHER url OR host/port/password; setting both is a configuration error that stops startup
+    # Connection: Use url when it is set; ignore host/port/password and log a warning naming the ignored keys (never their values)
     # Format: redis://{user}:{password}@host:port/db or valkey://...
     url: ""
 
@@ -19910,7 +19913,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 
 ### Sources (Priority Order)
 
-**Release target:** `make release` builds the production binaries, the source archive and the checksums into `releases/` for the version the rule resolves and never tags or publishes; CI/CD tags and publishes (stable `v{version}`, beta and devel)
+**Release target:** `make release` builds the production binaries, the source archive and the checksums into `$PROJECT_TMP_DIR/go/release/` for the version the rule resolves and never tags or publishes; CI/CD tags and publishes (stable `v{version}`, beta and devel)
 
 **CI/CD** (workflows never read `release.txt` or the `VERSION` env var):
 
@@ -21076,7 +21079,7 @@ See the **"Themes (NON-NEGOTIABLE - PROJECT-WIDE)"** section for the complete th
 - Theme switching is synchronized across all components (no page reload)
 - BOTH light AND dark themes MUST be easy to read with no color conflicts
 - File locations: `src/swagger/theme.go` and `src/graphql/theme.go`
-- Every color below is the value of a `ThemePalette` role ("Unified Color Palette") or of a page-only role of `common.css` (hover, active, code and tint backgrounds, `on-error`, elevated surfaces; PART 16 → "CSS Variable Reference"), and the Go palette is the source of truth for the palette roles: `common.css` carries the same literal values (a unit test asserts that every palette role equals its `common.css` token in both themes), the page-only roles live only in `common.css`, and the generated theme files (`swagger-theme.css`, `graphql-theme.css`) read `theme.ThemePaletteDark` and `theme.ThemePaletteLight` instead of defining their own hex values
+- Every color below is the value of a `ThemePalette` role ("Unified Color Palette") or of a page-only role of `common.css` (hover, active, code and tint backgrounds, `on-error`, elevated surfaces; PART 16 → "CSS Variable Reference"), and the Go `ThemePalette` definition is authoritative for shared semantic roles; `common.css` maps those roles to the same literal values (a unit test asserts that every palette role equals its `common.css` token in both themes), the page-only roles live only in `common.css`, and the generated theme files (`swagger-theme.css`, `graphql-theme.css`) read `theme.ThemePaletteDark` and `theme.ThemePaletteLight` instead of defining their own hex values
 - Any value in the examples below that is not exactly a palette role (for example `#6272a4`, `#f1fa8c`, or a light-theme value that differs from `ThemePaletteLight`) is illustrative only: the real theme file takes the nearest role (`Border`, `Muted`, `Primary`, `Warning`) and never ships such a literal
 
 ---
@@ -22147,7 +22150,7 @@ func isDevTLD(host, projectName string) bool {
 
 | Terminal Size | Banner Style | Example |
 |---------------|--------------|---------|
-| **NO_COLOR / TERM=dumb** | The plain layout: no emojis, no ASCII art (an explicit `--color=yes` or `output.color: yes` restores ANSI color sequences only; the layout stays plain) | `AppName v1.0.0` |
+| **NO_COLOR / TERM=dumb** | With default emoji settings, use plain text: no emojis or ASCII art. Explicit `output.emoji: true` keeps the emoji layout under `NO_COLOR`; `TERM=dumb` always suppresses emojis. Explicit color may add ANSI sequences without changing layout | `AppName v1.0.0` |
 | **≥80 cols** | Full ASCII art + icons + URLs | Full branded banner |
 | **60-79 cols** | Icons + text only, no ASCII art | `🚀 AppName v1.0.0` |
 | **40-59 cols** | Minimal text, abbreviated | `AppName 1.0.0 :8080` |
@@ -23400,7 +23403,7 @@ footer p {
 | **States** | empty, loading, error, success flash, disabled, JavaScript off |
 | **Pass criteria** | No horizontal scroll; nothing clipped or overlapping; every target >= 44x44 px (below `md`; an `sm` control at `md` and up is at least 24x24 px); no empty or unlabeled control; no heading repeated; screenshot looks intentional at every viewport |
 
-Automated layout tests (headless browser at the viewports above) assert: `scrollWidth <= innerWidth`; no element's bounding box extends past the viewport (descendants clipped by an intentional horizontal scroll container such as `.table-wrapper` or a scrolling `.code-block` are excluded; the container itself and the document width are still checked); every `<select>` has options; every form control has a label; the open nav drawer covers the full viewport height and lists every nav link. The same run, on every registered page and error page, in dark and light, asserts: no overlap between text-bearing or interactive boxes outside the intended overlays; no zero gap between adjacent cards, sections or a button row and the next block; every custom control part (`.toggle-track`, tile, segmented option) has a non-zero rendered size and lies inside its container; no visible text matches the raw-key shape or a placeholder ("No raw keys or placeholders"); computed contrast of every text node against its effective background is at least 4.5:1 (3:1 for large text and UI parts), checked with the vendored axe-core script; every interactive element has a hit area of at least 44 x 44 px below `md` (24 x 24 px for an `sm` control at `md` and up); every component size (`sm`, `md`, `lg`, `xl`) of the gallery renders at its declared height; the browser console reports no error or warning; and the layout shift score stays below 0.1. These checks run in the same pure-Go chromedp harness as the browser E2E tests (PART 28, no Node toolchain): the test code lives in `tests/e2e/` behind the `e2e` build tag, the accessibility checks use a pinned `axe.min.js` vendored under `tests/e2e/vendor/` and injected with `chromedp.Evaluate`, and they run from `./tests/e2e.sh`, never from `make test`.
+Automated layout tests (headless browser at the viewports above) assert: `scrollWidth <= innerWidth`; no element's bounding box extends past the viewport (descendants clipped by an intentional horizontal scroll container such as `.table-wrapper` or a scrolling `.code-block` are excluded; the container itself and the document width are still checked); every `<select>` has options; every form control has a label; the open nav drawer covers the full viewport height and lists every nav link. The same run, on every registered page and error page, in dark and light, asserts: no overlap between text-bearing or interactive boxes outside the intended overlays; no zero gap between adjacent cards, sections or a button row and the next block; every custom control part (`.toggle-track`, tile, segmented option) has a non-zero rendered size and lies inside its container; no visible text matches the raw-key shape or a placeholder ("No raw keys or placeholders"); computed contrast of every text node against its effective background is at least 4.5:1 (3:1 for large text and UI parts), checked with the vendored axe-core script; every interactive element has a hit area of at least 44 x 44 px below `md` (24 x 24 px for an `sm` control at `md` and up); every component size (`sm`, `md`, `lg`, `xl`) of the gallery renders at its declared height; the browser console reports no error or warning; and the layout shift score stays below 0.1. These checks run in the same pure-Go chromedp harness as the browser E2E tests (PART 29, no Node toolchain): the test code lives in `tests/e2e/` behind the `e2e` build tag, the accessibility checks use a pinned `axe.min.js` vendored under `tests/e2e/vendor/` and injected with `chromedp.Evaluate`, and they run from `./tests/e2e.sh`, never from `make test`.
 
 ---
 
@@ -23839,8 +23842,7 @@ document.addEventListener('click', function(e) {
   background: var(--color-bg-card);
 }
 
-.section-card h2,
-.section-card h3 {
+.section-card-title {
   margin-top: 0;
   margin-bottom: 0.75rem;
   padding-bottom: 0.5rem;
@@ -23854,8 +23856,7 @@ document.addEventListener('click', function(e) {
     padding: 1rem;
   }
 
-  .section-card h2,
-  .section-card h3 {
+  .section-card-title {
     font-size: 1.25rem;
   }
 }
@@ -25825,7 +25826,7 @@ self.addEventListener('notificationclick', event => {
 });
 ```
 
-**Admin Panel Settings (`/server/{admin_path}/notifications` — only when the server admin panel is enabled, PART 28):**
+**Admin Panel Settings (`/server/{admin_path}/notifications` — only when the server admin panel is enabled (PART 28) and IDEA.md requires closed-app notifications):**
 - Enable/disable push notifications
 - VAPID key generation
 - Test push functionality
@@ -27278,7 +27279,7 @@ Admin-panel-only — the full admin layout specification (header with search and
 | **Same theme classes** | Both layouts use `theme-dark`, `theme-light` on `<html>` |
 | **Same CSS variables** | Theme colors defined once in `common.css`, used everywhere |
 | **Surfaces** | A card, panel or popover surface is `--color-bg-card` or `--color-bg-secondary`; `--color-border`, `--color-bg-hover` and `--color-bg-active` are never a card surface. A conformance test computes the contrast of every text token against every surface it can appear on: text at least 4.5:1, UI components (borders, track outlines, icons) at least 3:1 |
-| **Same color schemes** | The dark and light token sets in `common.css` apply to both public and admin; there is no `dark.css` or `light.css` file |
+| **Same color schemes** | The dark and light token sets in `common.css` apply to both public and admin; the web application UI uses `common.css`; separate MkDocs documentation themes may use `docs/stylesheets/dark.css` and `docs/stylesheets/light.css` |
 | **No layout-specific themes** | Do NOT create `admin-dark.css` or `public-light.css` |
 | **No-cookie default** | A visitor with no theme cookie gets `web.ui.theme` (shipped default `dark`); `theme-auto` is rendered only when the cookie or `web.ui.theme` says `auto` |
 | **No class conflicts** | Theme class names are global and consistent |
@@ -27647,7 +27648,7 @@ partial/
 Brand sits left, nav links are horizontally centered (not pushed right against
 the actions), and the actions cluster (profile/preferences, then theme toggle)
 sits right. Do NOT split header/nav into two separate rows on desktop — that
-pushes links flush right against the header edge with no centering. The items on the right (profile/preferences and theme toggle) are not zones of their own: they all sit inside the one `.site-header-actions` element (with a session the theme toggle is inside the profile menu), so the DOM has exactly three top-level header zones. The hamburger label (`.nav-toggle`) is not a fourth zone: it belongs to the navigation zone as the below-breakpoint form of `.nav-links`, shown only when the links are hidden and never together with them, and in the markup it follows `<nav class="nav-links">` directly as that zone's second element.
+pushes links flush right against the header edge with no centering. The items on the right (profile/preferences and theme toggle) are not zones of their own: they all sit inside the one `.site-header-actions` element (with a session the theme toggle is inside the profile menu), so the DOM has exactly three top-level header zones. The hamburger label (`.nav-toggle`) is a DOM sibling immediately after `<nav class="nav-links">`, before `.site-header-actions`; it is semantically part of the navigation zone and serves as the below-breakpoint control when links are hidden, never shown together with them. The header therefore has four direct child elements but three semantic zones.
 
 **Default Navigation (nav.tmpl):**
 
@@ -28210,7 +28211,7 @@ Full CSS rules (custom properties, theming, layout): see "CSS Rules" earlier in 
 
 ### Unified Color Palette
 
-**Colors are defined ONCE in Go, as the source of truth for the palette roles: `common.css` mirrors them (checked by a unit test) and the Swagger and GraphiQL themes are generated from them.** CLI, TUI, and GUI derive their theming from the same semantic roles but resolve them differently (see below) rather than consuming the hex values directly.
+**The Go `ThemePalette` definition is authoritative for shared semantic color roles. `common.css` maps those roles to the same values (checked by a unit test), while page-only roles remain CSS-defined; Swagger and GraphiQL themes are generated from the Go palette.** CLI, TUI, and GUI derive their theming from the same semantic roles but resolve them differently (see below) rather than consuming the hex values directly.
 
 ```go
 // src/common/theme/colors.go
@@ -28265,7 +28266,7 @@ nearest ANSI color:
 | `Info` | `BrightBlue` | `Blue` |
 
 - Respect `NO_COLOR` — `colors: ColorEnabled(nil)` (PART 8) already covers
-  the full precedence order (CLI flag > config > `NO_COLOR` > TTY/`TERM`
+  the full precedence order (CLI flag > `TERM=dumb` guard > config > `NO_COLOR` > TTY/`TERM`
   auto-detect); CLI/TUI output MUST gate on that same result, never a
   separate ad hoc check, and strip all ANSI color when it is `false`
 - `lipgloss.AdaptiveColor` (TUI) and the CLI output package select the ANSI
@@ -29263,7 +29264,7 @@ server:
 | Attacker steals the session cookie via XSS | ✗ No (CSRF can't help — session theft is its own problem). Defense is `HttpOnly` cookie + CSP. |
 | Attacker submits a request with a stolen Bearer token | ✗ No (Bearer auth bypasses CSRF by design). Defense is token rotation, scoping, and rate limiting. |
 | Public BACKEND endpoint (`/api/**`, no auth) POST'd to from anywhere | n/a (backend is outside CSRF scope, nothing to abuse). A public FRONTEND form (contact, guest preferences) is NOT exempt: it carries the token and a missing or invalid one is `403` |
-| Browser-issued report to `/api/{api_version}/server/reports/{type}` | n/a (PART 13 reports are deliberately public; rate-limited per-IP) |
+| Browser-issued report to `/api/{api_version}/server/reports/{name}` | n/a (PART 13 reports are deliberately public; rate-limited per-IP) |
 
 ## Footer Customization
 
@@ -29418,15 +29419,15 @@ When `branding.content.footer` is set, the server logs at startup and on every r
 | `{project_org}` | Organization name |
 | `{project_version}` | Application version |
 | `{build_datetime}` | Build date/time (`%B %d, %Y at %H:%M:%S %Z`) |
-| `{onion_address}` | Tor `.onion` address (only when Tor is enabled, running, and an address is published; empty otherwise) |
+| `{onion_address}` | Public Tor `.onion` address (present only when Tor is enabled and running, an address is published, and `server.tor.expose` is `true`; empty otherwise) |
 | `{i2p_address}` | I2P `.b32.i2p` address (only when I2P is enabled, running, and an address is published; empty otherwise) |
 
 ### Default Application Footer (Always Shown)
 
 ```html
 <footer class="site-footer">
-  <!-- Onion address (only shown if Tor is enabled, running, and an onion address is published) -->
-  {{ if and .TorEnabled .TorRunning .OnionAddress }}
+  <!-- Public onion address: .TorExpose mirrors server.tor.expose and must be true -->
+  {{ if and .TorEnabled .TorRunning .OnionAddress .TorExpose }}
   <p class="footer-onion">
     <a href="/server/help#tor-access" aria-label="Tor Support">🧅</a>
     <code class="onion-address">{onion_address}</code>
@@ -29946,11 +29947,11 @@ func trackingScript(r *http.Request) template.HTML {
 
 ## Page Shell, Hubs and Uniformity
 
-**Every page under `/server/*` — and every sub-page of `/server/preferences/` and `/server/help/` — belongs to one family: the same chrome, the same page shell, the same components. A page that looks or behaves differently from its siblings is a defect, not a design choice.**
+**Every public page under `/server/*` — and every sub-page of `/server/preferences/` and `/server/help/` — belongs to one family: the same public chrome, the same page shell, the same components. The separate admin tree is governed by the next rule. A public page that looks or behaves differently from its siblings is a defect, not a design choice.**
 
 **The admin tree `/server/{admin_path}/**` is the one exception to the shared chrome.** "Admin Panel Isolation" is about routes, authentication and sessions, and the admin panel keeps its own layout (`admin.tmpl`, with the admin header and footer, "Admin Layout"): the public header, its navigation and the public footer are not rendered there. The admin panel instead has its own chrome: the Admin Panel Header and the admin sidebar (PART 28), which collapses behind a hamburger on small screens. "Header and Navigation Conformance" governs only the public header and does not apply to the admin header or sidebar. The admin chrome keeps the accessibility rules of the public one: "Skip to main content" and "Skip to navigation" are the first focusable elements, the header, the sidebar (`<nav>` with an `aria-label`), `<main id="main-content">` and the footer are landmarks, theme colors come from the shared CSS custom properties, and it needs no JavaScript to navigate. Inside `<main>` the page shell, the shared components and classes and the accessibility rules apply unchanged: `.page-header` with one `<h1 class="page-title">`, `.section-card`, skip links as the first focusable elements, no inline style or script, and a page usable without JavaScript.
 
-### Page Shell (one markup for every `/server/*` page)
+### Page Shell (one markup for every public `/server/*` page)
 
 ```html
 <main id="main-content">
@@ -30696,7 +30697,7 @@ CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires ON captcha_challenges(
 | Features | How to use key features |
 | More help | The `More help` card links every registered help page (`/server/help/mcp` and the project's own pages), see "Preferences and Help Hubs" |
 | API Documentation | Links to Swagger (`/server/docs/swagger`) and GraphQL (`/server/docs/graphql`); the MCP help page is linked once, by the "More help" card (the registry rule), never repeated here — UIs fetch from the versioned `/api/{api_version}/server/swagger` and `/api/{api_version}/server/graphql` routes |
-| Tor Access | How to access via Tor (only shown if Tor enabled) |
+| Tor Access | Public Tor access instructions and address; shown only when Tor is enabled, running, an address is published, and `server.tor.expose` is `true` |
 | I2P Access | How to access via I2P (only shown if I2P enabled and running) |
 | FAQ | Frequently asked questions |
 | Troubleshooting | Common issues and solutions |
@@ -30790,9 +30791,9 @@ curl -H "Accept: application/xml" https://jokes.example.com/api/v1/joke</code></
 </div>
 ```
 
-**Tor Access section (only shown if Tor is enabled, running, and an onion address is published):**
+**Tor Access section (public; only shown when Tor is enabled and running, an address is published, and `server.tor.expose` is `true`):**
 ```html
-{{ if and .TorEnabled .TorRunning .OnionAddress }}
+{{ if and .TorEnabled .TorRunning .OnionAddress .TorExpose }}
 <section id="tor-access" class="tor-access">
   <h3>Tor Access</h3>
   <p>This application is available as a Tor hidden service for enhanced privacy.</p>
@@ -32005,7 +32006,7 @@ Task state is stored in `server.db`, in the `scheduler_tasks` table (PART 10); t
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `id` | Text | Unique task identifier, the task name (for example `backup_daily`); the primary key |
+| `id` | Text | Scheduler row key: task name for global tasks; `<task_name>@<node_id>` for local tasks (for example `backup_daily@node-1`); the primary key |
 | `name` | Text | Human-readable name |
 | `schedule` | Text | Cron/interval expression |
 | `last_run` | Integer | Unix seconds when the task last ran |
@@ -32018,7 +32019,7 @@ Task state is stored in `server.db`, in the `scheduler_tasks` table (PART 10); t
 | `locked_by` | Text | Lock holder: the node id, or `cli:{pid}` for a CLI run; NULL when free |
 | `locked_at` | Integer | Unix seconds when the lock was taken |
 
-**Lock protocol.** Acquire is ONE atomic statement, `UPDATE scheduler_tasks SET locked_by = ?, locked_at = ? WHERE id = ? AND (locked_by IS NULL OR locked_at < ? - lease)`, and the run proceeds only when exactly one row changed. Release clears both columns in the same transaction that writes `last_status`. A lock older than the lease (twice the task's timeout, at least 10 minutes; the timeout is `server.scheduler.tasks.{id}.timeout`, default `1h`) is stale and is taken over, and the stale run's row is set `interrupted`. `run <id>` from the CLI takes the same lock, so it never overlaps a live run.
+**Lock protocol.** Acquire is ONE atomic statement, `UPDATE scheduler_tasks SET locked_by = ?, locked_at = ? WHERE id = ? AND (locked_by IS NULL OR locked_at < ? - lease)`, and the run proceeds only when exactly one row changed. Release clears both columns in the same transaction that writes `last_status`. The lease is `max(2 × server.scheduler.tasks.{task_name}.timeout, 10m)` (default 2h for the default 1h task timeout); a lock older than that lease is stale and is taken over, and the stale run's row is set `interrupted`. `run <id>` from the CLI takes the same lock, so it never overlaps a live run.
 
 **`interrupted` is a persisted `last_status` value.** It is written when the server stops (timeout) or crashes while a task was `running`; at the next start every row still `running` whose lock is this node's own, free or stale (a `cli:{pid}` holder whose process no longer exists on this host, or a lease past its limit) is set to `interrupted` first, and a row locked by another live node is left alone with its lease, and an interrupted task runs again at the start. An interruption is not a failure: it does not change `fail_count` or `last_error`.
 
@@ -34533,11 +34534,13 @@ Restoring...
 
 ## --update Command
 
+**Scope:** `branch` is server-mode only: it changes the server's published update channel. Client mode follows the channel published by its connected server.
+
 ```bash
 --update [command]
 ```
 
-**Alias:** `--maintenance update [cmd]` is an alias for `--update [cmd]` — it accepts the same subcommands (`check`, `yes`, `branch {name}`) and the same default (`yes` when no subcommand is given)
+**Alias:** `--maintenance update [cmd]` is an alias for `--update [cmd]` — it accepts the same subcommands (`check`, `yes`, and `branch {name}` in server mode only) and the same default (`yes` when no subcommand is given)
 
 ## Commands
 
@@ -34545,7 +34548,7 @@ Restoring...
 |---------|-------------|
 | `yes` (default) | Check and perform in-place update with restart |
 | `check` | Check for updates without installing (no privileges required) |
-| `branch {stable\|beta\|devel}` | Set update branch |
+| `branch {stable\|beta\|devel}` | Set the server update branch; server mode only (clients follow the connected server) |
 
 ### Exit Codes
 
@@ -34565,7 +34568,7 @@ Restoring...
 | `beta` | Pre-release | `*-beta` | `202512051430-beta` |
 | `devel` | Rolling pre-release | `devel` (recreated nightly) | `devel` |
 
-**Channel names:** `devel` is the canonical name of the rolling channel. `daily`, `rolling`, `dev`, and `development` are accepted anywhere a channel is read (`--update branch`, `update.branch`, `cli.yml`) and normalized to `devel` before it is stored or compared, so a stored value is always `stable`, `beta`, or `devel`. `stable` follows the stable `v*` release tags (`v1.0.1`); versions are compared without the `v` prefix (`1.0.1`); `beta` follows the `*-beta` tags.
+**Channel names:** `devel` is the canonical name of the rolling channel. `daily`, `rolling`, `dev`, and `development` are accepted only for the server updater's `--update branch` command and `server.update.branch`; they are normalized to `devel` before the value is persisted, so stored configuration is always `stable`, `beta`, or `devel`. `cli.yml` has no channel setting: the client CLI follows the channel published by the server it contacts in `/api/autodiscover` and cannot override it. `stable` follows the stable `v*` release tags (`v1.0.1`); versions are compared without the `v` prefix (`1.0.1`); `beta` follows the `*-beta` tags.
 
 ### Examples
 
@@ -34578,7 +34581,7 @@ Restoring...
 {project_name} --update yes
 {project_name} --maintenance update
 
-# Switch channels
+# Switch the server channel (server mode only; clients follow their connected server)
 {project_name} --update branch beta
 {project_name} --update branch devel
 {project_name} --update branch stable
@@ -34601,7 +34604,7 @@ server:
     defer_days: 0
 ```
 
-**`--update branch {name}` writes `update.branch` to the config file — the config is the single source of truth; there is no separate CLI-side state.**
+**Server-only command:** `--update branch {name}` writes the canonical channel to `server.update.branch` in the server config. It does not set a client CLI channel; the CLI always follows the release channel published by its connected server.
 
 ### Channel Semantics
 
@@ -34669,10 +34672,21 @@ server:
 
 1. The `update_check` task, running as the service user, performs steps 1 to 3 of the Update Flow into `{data_dir}/update/` (`{project_name}.new`; its SHA256 file is informational only) and records `update.staged` (version only).
 2. The server shuts down gracefully (PART 8 → shutdown) and exits with code `75` (`EX_TEMPFAIL`), a failure exit, so the supervisor restarts it.
-3. The restart runs as root. Startup step 7b computes the SHA-256 of the staged `{project_name}.new` and compares it with the digest the root phase itself re-fetches for that version from the official release URL over HTTPS (TLS verified, short timeout, never from `{data_dir}/update/`: the service account can write every file there, so a staged digest proves nothing). A fetch failure or a mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, runs `replaceBinary()` (step 4), deletes `{data_dir}/update/` and re-executes the new binary (step 5), which continues at step 6 as the new version.
+3. The restart runs as root. Startup step 7b computes the SHA-256 of the staged `{project_name}.new` and compares it with the digest the root phase itself re-fetches for that version from the official release URL over HTTPS (TLS verified, short timeout, never from `{data_dir}/update/`: the service account can write every file there, so a staged digest proves nothing). A fetch failure or a mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, runs `replaceBinary()` (step 4), deletes only the staged `{project_name}.new` and digest, writes the internal update-attempt marker, retains the readiness marker area, pending record, and `.previous`, then re-executes the new binary (step 5), which continues at step 6 as the new version.
 4. Any failure (bad checksum, rename error): the staged files are deleted, the old binary keeps running, `update.failed` is recorded and the Server Admins get the `update_failed` notification. The same version is not staged again until the next release.
 
 **Restart support:** systemd (`Restart=on-failure`), launchd (`KeepAlive`), runit, s6 and rc.d (`daemon -r` restarts the server whenever it exits) restart the service after exit `75`. OpenRC and SysV do not supervise it: the staged update waits for the next start (boot or `--service restart`) and the Server Admins get the `update_staged` notification (restart to apply).
+
+### Rollback After an Unhealthy Update
+
+**A verified replacement remains pending until the new server reaches readiness once.** The candidate must bind its configured listeners and pass the local readiness check within 60 seconds; its startup watchdog exits nonzero if that deadline expires. Rollback occurs on the next elevated startup if the candidate exited before writing its ready marker. A failure after the first successful readiness is an ordinary runtime failure and does not trigger automatic version rollback.
+
+- Resolve `{current_binary}` as the absolute installed executable path after resolving symlinks. Before replacement, the elevated updater preserves the current binary as a root/Administrator-owned sibling `{current_binary}.previous` on the same filesystem and atomically writes the root-owned, mode-`0600` `{current_binary}.update-pending.json` record beside it with the previous version, attempted version, and install path. It removes any prior `.previous` only after the prior update was finalized and clears any stale `{new_version}.ready` marker.
+- The staged `{project_name}.new` and its informational digest remain in `{data_dir}/update/`; startup step 7b still independently verifies the release checksum before replacement. After the atomic swap, delete the staged binary and digest but retain the pending record and `.previous`.
+- Re-exec the candidate with the internal `{PROJECT_NAME}_UPDATE_ATTEMPT={new_version}` environment marker, set only by the elevated updater for that child. The candidate skips pending-update recovery only for that matching attempt, starts a 60-second watchdog, and after its listeners are bound and local readiness check succeeds writes `{data_dir}/update/{new_version}.ready`. If not ready by the deadline it exits nonzero; the service manager or next manual elevated start then enters recovery. The ready marker is an availability signal only, never authorization or checksum evidence. Do not emit `update_installed` before readiness.
+- On the next elevated startup, startup step 7b checks `{current_binary}.update-pending.json` before applying another staged version. A matching `{new_version}.ready` marker finalizes the update: record `update.installed` with previous/new versions, remove the marker, pending record and `.previous`, then continue startup. If the marker is absent or does not match, stop the service, restore `.previous`, remove the failed candidate and pending state, record `update.rollback_started` and `update.rolled_back` with `previous_version`, `attempted_version`, `failure_stage`, and `reason`, and send Server Admins the existing `update_failed` notification with both versions and the failure stage/reason. Never include filesystem paths or secrets in the notification.
+- A new update is not staged or applied while a prior update is pending. Both candidate and previous binaries remain on the same filesystem to preserve atomic rename semantics. A failed or mismatched restore leaves the pending record and backup intact, fails startup closed, and alerts Server Admins for manual recovery.
+- Unix restores with an atomic same-directory rename. Windows first stops the service/process so the running image is unlocked, renames the failed candidate aside, then renames `.previous` into place; `.previous` is never scheduled for reboot deletion while the update is pending. Apply the original owner and mode to the restored binary.
 
 ### Platform-Specific Binary Replacement
 
@@ -34700,14 +34714,23 @@ func replaceBinary(currentPath, newBinaryPath string) error {
         return fmt.Errorf("failed to stat current binary: %w", err)
     }
 
-    // Atomic rename: new binary replaces current
-    // This works because Unix allows renaming over a running executable
-    if err := os.Rename(newBinaryPath, currentPath); err != nil {
-        return fmt.Errorf("failed to replace binary: %w", err)
+    // The caller finalized any previous update before starting this replacement.
+    previousPath := currentPath + ".previous"
+    if err := os.Remove(previousPath); err != nil && !os.IsNotExist(err) {
+        return fmt.Errorf("failed to clear finalized backup: %w", err)
+    }
+    if err := os.Rename(currentPath, previousPath); err != nil {
+        return fmt.Errorf("failed to preserve current binary: %w", err)
     }
 
-    // Restore permissions
+    // Unix allows renaming over a running executable; retain its old inode for rollback.
+    if err := os.Rename(newBinaryPath, currentPath); err != nil {
+        _ = os.Rename(previousPath, currentPath)
+        return fmt.Errorf("failed to replace binary: %w", err)
+    }
     if err := os.Chmod(currentPath, info.Mode()); err != nil {
+        _ = os.Remove(currentPath)
+        _ = os.Rename(previousPath, currentPath)
         return fmt.Errorf("failed to restore permissions: %w", err)
     }
 
@@ -34740,21 +34763,22 @@ import (
     "path/filepath"
     "time"
 
-    "golang.org/x/sys/windows"
 )
 
 // replaceBinary replaces the running binary (Windows)
 // Windows cannot overwrite or delete a running executable, but it CAN rename it, so we:
-// 1. Rename current binary to .old
+// 1. Rename current binary to .previous
 // 2. Move new binary to current path
-// 3. Schedule .old for deletion on reboot (or delete after restart)
+// 3. Keep .previous until the next startup confirms readiness
 func replaceBinary(currentPath, newBinaryPath string) error {
-    oldPath := currentPath + ".old"
+    oldPath := currentPath + ".previous"
 
-    // Remove any existing .old file from previous update
-    os.Remove(oldPath)
+    // The caller finalized any previous update before starting this replacement.
+    if err := os.Remove(oldPath); err != nil && !os.IsNotExist(err) {
+        return fmt.Errorf("failed to clear finalized backup: %w", err)
+    }
 
-    // Rename running binary to .old (this works on Windows)
+    // Rename running binary to .previous; retain it until readiness is confirmed.
     if err := os.Rename(currentPath, oldPath); err != nil {
         return fmt.Errorf("failed to rename current binary: %w", err)
     }
@@ -34765,11 +34789,6 @@ func replaceBinary(currentPath, newBinaryPath string) error {
         os.Rename(oldPath, currentPath)
         return fmt.Errorf("failed to move new binary: %w", err)
     }
-
-    // Schedule old binary for deletion on reboot
-    // MoveFileEx with MOVEFILE_DELAY_UNTIL_REBOOT
-    oldPathPtr, _ := windows.UTF16PtrFromString(oldPath)
-    windows.MoveFileEx(oldPathPtr, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
 
     return nil
 }
@@ -34931,12 +34950,20 @@ func DoUpdate(ctx context.Context, release *Release) error {
         return fmt.Errorf("no binary found for %s/%s", runtime.GOOS, runtime.GOARCH)
     }
 
-    // Download to a temp file under the {project_org}/{internal_name}-XXXXXX namespace (never the OS temp root)
-    orgDir := filepath.Join(os.TempDir(), "{project_org}")
-    if err := os.MkdirAll(orgDir, 0o755); err != nil {
-        return fmt.Errorf("failed to create temp namespace: %w", err)
+    // Download inside a disposable child of the stable project temp root.
+    tmpBase := os.Getenv("TMPDIR")
+    if tmpBase == "" {
+        home, err := os.UserHomeDir()
+        if err != nil {
+            return fmt.Errorf("resolve home directory for temp files: %w", err)
+        }
+        tmpBase = filepath.Join(home, ".local", "tmp")
     }
-    tmpDir, err := os.MkdirTemp(orgDir, "{internal_name}-")
+    runRoot := filepath.Join(tmpBase, "{project_org}", "{internal_name}", "runs")
+    if err := os.MkdirAll(runRoot, 0o700); err != nil {
+        return fmt.Errorf("failed to create project temp run directory: %w", err)
+    }
+    tmpDir, err := os.MkdirTemp(runRoot, "{internal_name}-")
     if err != nil {
         return fmt.Errorf("failed to create temp dir: %w", err)
     }
@@ -35592,12 +35619,21 @@ All gates execute inside the project Docker container (PART 6 → "Docker Rule")
 ```bash
 # Example (Docker-wrapped) — fails if total coverage < threshold
 THRESHOLD="${COVERAGE_MIN:-60}"
+PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
+GO_CACHE="$PROJECT_TMP_DIR/go/mod"
+GO_BUILD="$PROJECT_TMP_DIR/go/build"
+mkdir -p "$PROJECT_TMP_DIR/runs" "$GO_CACHE" "$GO_BUILD"
+RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/${INTERNAL_NAME}-XXXXXX")
+trap 'rm -rf "$RUN_DIR"' EXIT
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD":/work -w /work -e GOFLAGS=-buildvcs=false "$PROJECT_IMAGE" \
-  sh -c 'mkdir -p /tmp/cov && go test -cover ./... -args -test.gocoverdir=/tmp/cov &&
-    go tool covdata textfmt -i=/tmp/cov -o=/tmp/cov/coverage.out &&
-    COVERAGE=$(go tool cover -func=/tmp/cov/coverage.out | grep '^total:' | awk "{print \$3}" | sed "s/%//") &&
+  -v "$PWD":/work -v "$GO_CACHE":/usr/local/share/go/pkg/mod \
+  -v "$GO_BUILD":/usr/local/share/go/cache -v "$RUN_DIR":/run \
+  -w /work -e GOFLAGS=-buildvcs=false \
+  -e GOMODCACHE=/usr/local/share/go/pkg/mod -e GOCACHE=/usr/local/share/go/cache "$PROJECT_IMAGE" \
+  sh -c 'mkdir -p /run/coverage && go test -cover ./... -args -test.gocoverdir=/run/coverage/data &&
+    go tool covdata textfmt -i=/run/coverage/data -o=/run/coverage/coverage.out &&
+    COVERAGE=$(go tool cover -func=/run/coverage/coverage.out | grep '^total:' | awk "{print \$3}" | sed "s/%//") &&
     awk -v c="$COVERAGE" -v t="$THRESHOLD" "BEGIN { exit (c+0 < t+0) }"'
 ```
 
@@ -35664,13 +35700,13 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 
 | REQUIRED | Example |
 |----------|---------|
-| Temp directory | `/tmp/{project_org}/{internal_name}-XXXXXX/` |
-| Volume mounts | `/tmp/{project_org}/{internal_name}-XXXXXX/volumes/` |
+| Temp directory | `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}/` |
+| Volume mounts | `$PROJECT_TMP_DIR/runs/{run-id}/volumes/` |
 | Test databases | In temp directory, never project |
 
 **The project directory is for SOURCE CODE ONLY. All runtime/test data goes to the OS temp directory.**
 
-**Build artifacts are not runtime or test data.** `make` writes them to `binaries/` and `releases/` in the project root (the Makefile's `BINDIR` and `RELDIR`, both gitignored), and the test scripts read the binaries from there; each script takes the directory from `BINDIR` (default `binaries`) and builds its host-platform binary into it directly (the scripts never call `make`), so a project that overrides it stays consistent. Everything a test or a running binary WRITES (configs, databases, logs, volumes) stays in the temp directory. The toolchain container mounts the project at `/app` as SOURCE (written only for the build output under `binaries/` and `releases/` and for the generated Swagger source); the prohibition on project-directory mounts covers runtime and test DATA, never that source mount. `make test` regenerates the Swagger source (`src/swagger/operations_generated.go` and `src/swagger/swagger.json`) before testing: those generated files are committed source and the one stated exception to "no project files during tests".
+**The checkout contains source, not generated artifacts.** Local Make targets write build binaries and release outputs to the single stable language output paths under `$PROJECT_TMP_DIR` (`go/bin` and `go/release`, or `rust/bin` and `rust/release`). Test coverage, logs, runtime data, and disposable output use a run directory under `$PROJECT_TMP_DIR/runs/`. Bind-mount these paths into build containers; do not write generated output into the checkout. CI may create artifacts in its ephemeral job workspace only when the provider's artifact uploader requires workspace-relative paths. `make test` may regenerate declared generated source files only when the template explicitly identifies them as committed source.
 
 ## AI Docker Compose Rules
 
@@ -35698,8 +35734,8 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 **AI testing workflow (fallback, when no `tests/` script exists):**
 ```bash
 # 1. Create temp directory (REQUIRED)
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 
 # 2. Copy ONLY docker-compose.test.yml to temp dir
@@ -35722,8 +35758,8 @@ rm -rf "$TEMP_DIR"
 | `./volumes/` | ❌ NEVER in the source repo | Pollutes project directory |
 | `./docker/rootfs/` | ❌ NEVER for runtime | Build-time overlay only |
 | `$TEMP_DIR/volumes/` | ✅ ALWAYS | Proper temp directory isolation |
-| `/tmp/{org}/{project}-XXXXXX/volumes/` | ✅ ALWAYS | Full path equivalent |
-| `binaries/`, `releases/` | ✅ Build output only | The one exception: gitignored artifacts written by `make build` and the test scripts, and nothing else in the project tree |
+| `$PROJECT_TMP_DIR/runs/{run-id}/volumes/` | ✅ ALWAYS | Runtime volume data under the stable project root |
+| `binaries/`, `releases/`, `target/` | ❌ Do not create | Local outputs belong under `$PROJECT_TMP_DIR/go/`; CI may use its ephemeral workspace for uploaded artifacts |
 
 ### Summary
 
@@ -35767,117 +35803,93 @@ Config files are NEVER in the repository. They are generated at RUNTIME:
 
 ## Temporary Directory Structure
 
-**CRITICAL: NEVER use `/tmp` root directory directly. ALWAYS use `/tmp/{project_org}/{internal_name}-XXXXXX` structure.**
+Every project uses ONE stable temporary root. Do not create a new project root for each build, test, or E2E run:
 
-**FORBIDDEN:**
-- ❌ `/tmp/myfile` - Root tmp directory
-- ❌ `/tmp/{project_name}` - Missing org prefix
-- ❌ `mktemp -d` - No org/project structure
-- ❌ `/tmp/test-data` - Generic paths
+```text
+${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/
+├── go/{mod,build,bin,release}/ # Go module/build caches and local outputs
+├── rust/{cargo,rustup,sccache,target,bin,release}/ # Rust caches and local outputs
+├── android/{gradle,build}/ # Gradle user cache and Android build outputs
+└── runs/{run-id}/        # disposable runtime, test, coverage, and build outputs
+```
 
-**REQUIRED:**
-- ✓ `/tmp/{project_org}/{internal_name}-XXXXXX/` - Full structure
-- ✓ `/tmp/cloudops/echoip-aB3xY9/` - Org + project + random
-- ✓ `mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` - Proper command
+Only create the language-specific cache paths the project uses. `{internal_name}` is stable; never add a random suffix to the project root. The single root is `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}`. `$TMPDIR` wins when set; otherwise use `$HOME/.local/tmp` on every platform. Never fall back to `/tmp` directly.
 
-**See "Inferring Variables from Path" section for how to detect `ORG` and `PROJECT`.**
-
-### Creating Temp Directories
-
-**Always use `{project_org}/{internal_name}-` structure for identifiable temp dirs:**
-
-| Language | How to Create Prefixed Temp Dir |
-|----------|--------------------------------|
-| Shell | `mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}" && mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` |
-| Go | `os.MkdirAll(filepath.Join(os.TempDir(), projectOrg), 0755); os.MkdirTemp(filepath.Join(os.TempDir(), projectOrg), projectName+"-")` |
-| Python | `os.makedirs(f"{tempfile.gettempdir()}/{project_org}", exist_ok=True); tempfile.mkdtemp(prefix=f"{project_name}-", dir=f"{tempfile.gettempdir()}/{project_org}")` |
-
-**Result:** `/tmp/cloudops/echoip-aB3xY9` or `/tmp/netutils/pastebin-k9mN2p` (identifiable by org and project)
-
-### Directory Structure
-
-| Purpose | Path Pattern | Example |
-|---------|--------------|---------|
-| Dev/Test runtime | `{tempdir}/{project_org}/{internal_name}-XXXXXX/` | `/tmp/{project_org}/{internal_name}-aB3xY9/` |
-| Config volume | `{tempdir}/{project_org}/{internal_name}-XXXXXX/volumes/config/` | `/tmp/{project_org}/{internal_name}-aB3xY9/volumes/config/` |
-| Data volume | `{tempdir}/{project_org}/{internal_name}-XXXXXX/volumes/data/` | `/tmp/{project_org}/{internal_name}-aB3xY9/volumes/data/` |
-
-### OS Temp Directories
-
-| OS | Default Temp Dir | Env Var |
-|----|------------------|---------|
-| Linux | `/tmp` | `$TMPDIR` |
-| macOS | `/var/folders/.../T/` | `$TMPDIR` |
-| Windows | `C:\Users\{user}\AppData\Local\Temp` | `%TEMP%` |
-| FreeBSD | `/tmp` | `$TMPDIR` |
-
-### Rules
-
-| Rule | Description |
-|------|-------------|
-| **NEVER** | Use project directory for test/runtime data |
-| **NEVER** | Hardcode `/tmp` - use `os.TempDir()` or `mktemp` |
-| **NEVER** | Use bare `mktemp -d` without org prefix |
-| **ALWAYS** | Let `mktemp` fill the six trailing `X` of `{internal_name}-XXXXXX` itself; the 8-character `/dev/urandom` suffix is for container, instance and VM names (`--name`), never for directories |
-| **ALWAYS** | Use `{project_org}/{internal_name}-` structure for all temp dirs |
-| **ALWAYS** | Detect org from git remote or directory path |
-
-### Cleanup
-
-Remove ONLY the directory this run created, by the exact path saved when it was made. The org directory is shared by every project and every session of the organization: listing it is fine, deleting it or any other entry in it never is. `make clean` removes `BINDIR` and `RELDIR` only and never touches the temp directory. Directories left by other runs expire with the OS temp cleaner.
+### Shared project root and per-run isolation
 
 ```bash
-# List what exists for this org (read-only)
-ls -la "${TMPDIR:-/tmp}/${PROJECT_ORG}/"
-
-# Remove the directory THIS run created (the path saved from mktemp)
-rm -rf "$TEST_DIR"
+TMP_ROOT="${TMPDIR:-$HOME/.local/tmp}"
+PROJECT_TMP_DIR="$TMP_ROOT/$PROJECT_ORG/$INTERNAL_NAME"
+mkdir -p "$PROJECT_TMP_DIR/runs"
+RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/$INTERNAL_NAME-XXXXXX")
+trap 'rm -rf "$RUN_DIR"' EXIT INT TERM
 ```
 
-### Correct vs Incorrect
+`mktemp` is allowed only for a disposable child under this one root when concurrent runs need isolation. Save its exact path and clean only that run directory. Never make run-specific copies of a language cache (`go-cache-fresh`, `test-go-cache`, `build-go-cache`, or similar); every build and test uses the same cache path for that project and language.
 
-| WRONG | RIGHT | Why |
-|-------|-------|-----|
-| `/tmp/` | `/tmp/{project_org}/{internal_name}-XXXXXX/` | NEVER use root tmp |
-| `/tmp/myfile` | `/tmp/cloudops/echoip-aB3xY9/myfile` | Always use org/project structure |
-| `/tmp/echoip` | `/tmp/cloudops/echoip-kL9mN2/` | Missing org, missing random suffix |
-| `/tmp/test-data/` | `/tmp/devtools/quotesvc-Qw5rT1/test-data/` | Generic path not allowed |
-| `mktemp -d` | `mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` | Must include org/project |
-| `os.TempDir()` alone | `os.MkdirTemp(filepath.Join(os.TempDir(), projectOrg), projectName+"-")` | Must nest under org |
-| Hardcoded org name | Detect from git remote or path | Auto-detect, never hardcode |
+### Runtime code uses the same stable root
 
-**Rule: ALL temp directories MUST be under `{temp_root}/{project_org}/{internal_name}-XXXXXX/` - no exceptions. `{temp_root}` is the OS temp root: `$TMPDIR` when set, else `/tmp` on Linux and BSD, the per-user temp directory on macOS and `%TEMP%` on Windows; the org/project prefix applies under it on every platform, and `/tmp` in the examples stands for it.**
-
-### Summary: Temp Directory Rules
-
-**The ONLY acceptable temp directory pattern:**
+**Go:**
+```go
+func projectTempRoot(projectOrg, internalName string) (string, error) {
+    if root := os.Getenv("PROJECT_TMP_DIR"); root != "" {
+        if err := os.MkdirAll(root, 0o700); err != nil {
+            return "", fmt.Errorf("create project temp root: %w", err)
+        }
+        return root, nil
+    }
+    base := os.Getenv("TMPDIR")
+    if base == "" {
+        home, err := os.UserHomeDir()
+        if err != nil {
+            return "", fmt.Errorf("resolve home directory for temp root: %w", err)
+        }
+        base = filepath.Join(home, ".local", "tmp")
+    }
+    root := filepath.Join(base, projectOrg, internalName)
+    if err := os.MkdirAll(root, 0o700); err != nil {
+        return "", fmt.Errorf("create project temp root: %w", err)
+    }
+    return root, nil
+}
 ```
-/tmp/{project_org}/{internal_name}-XXXXXX/
+
+**Rust:**
+```rust
+fn project_temp_root(project_org: &str, internal_name: &str) -> std::io::Result<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "home directory is unavailable"))?;
+    let base = std::env::var_os("TMPDIR")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".local").join("tmp"));
+    let root = base.join(project_org).join(internal_name);
+    std::fs::create_dir_all(&root)?;
+    Ok(root)
+}
 ```
 
-**Breaking it down:**
-- `/tmp/` or `$TMPDIR` - the OS temp root (`$TMPDIR`, else `/tmp`; the per-user temp directory on macOS; `%TEMP%` on Windows); the prefix below applies under it on every platform
-- `{project_org}/` - Organization directory (cloudops, acmesoft, etc.)
-- `{internal_name}-XXXXXX` - Project directory with random suffix
+Create run directories only under `project_temp_root(...).join("runs")`; never call `os.TempDir()` or `std::env::temp_dir()` alone for project-owned data.
 
-**Examples of CORRECT paths:**
-- `/tmp/cloudops/echoip-aB3xY9/` ✓
-- `/tmp/netutils/pastebin-k9mN2p/` ✓
-- `/tmp/apimgr/jokes-Qw5rT1/` ✓
+### Language cache locations
 
-**Examples of WRONG paths:**
-- `/tmp/echoip/` ❌ (missing org)
-- `/tmp/myfile` ❌ (no structure at all)
-- `/tmp/test-data/` ❌ (generic path)
-- `/tmp/cloudops/` ❌ (no project directory)
+| Language | Canonical project cache paths | Tool settings |
+|----------|-------------------------------|---------------|
+| Go | `$PROJECT_TMP_DIR/go/{mod,build,bin,release}` | Set `GOMODCACHE` and `GOCACHE` to `go/mod` and `go/build`; local binaries and release outputs go in `go/bin` and `go/release`. |
+| Rust | `$PROJECT_TMP_DIR/rust/{cargo,rustup,sccache,target,bin,release}` | Set `CARGO_HOME`, `RUSTUP_HOME`, `SCCACHE_DIR`, and `CARGO_TARGET_DIR` to their matching paths; local binaries and release outputs go in `rust/bin` and `rust/release`. |
+| Android/Kotlin/Java | `$PROJECT_TMP_DIR/android/gradle` and `$PROJECT_TMP_DIR/android/build` | Set `GRADLE_USER_HOME`; configure every module's Gradle build directory under `android/build`. |
 
-**Why this structure:**
-- Prevents conflicts between projects
-- Makes cleanup exact: each run removes the one directory it created
-- Identifies which project created temp files
-- Prevents pollution of root `/tmp` directory
-- Multiple projects can run simultaneously
+Do not put caches or generated outputs in the source checkout, a container workspace, `$HOME/go`, `$HOME/.cache`, `$HOME/.cargo`, `$HOME/.gradle`, or a provider-specific alternate cache path. In containers, bind-mount the canonical host cache directories and set the corresponding tool variables inside the container. CI may use its native cache service only to persist these same canonical paths; it must not create a second cache tree.
 
+### Output and cleanup rules
+
+Persistent local build outputs go in the language-specific `bin`, `release`, or `target` paths listed above. Run-specific test data, coverage files, logs, E2E data, compose files, and runtime volumes go under `$PROJECT_TMP_DIR/runs/{run-id}/`. The repository contains source and intentional project files only. Do not create `binaries/`, `releases/`, `target/`, `.gradle/`, `.cache/`, `coverage.out`, or test logs in the checkout.
+
+Clean the current run directory with its saved exact path when the run ends. At least weekly, inspect `$PROJECT_TMP_DIR/runs/` and remove only run directories older than 7 days after confirming no process or container is using them. At least monthly, inspect the sizes of the project's language caches and outputs. Keep one cache per language; never create `fresh`, test-specific, or build-specific cache copies. Go's build cache is managed by the Go tool; `go clean -cache` clears it, while `go clean -modcache` removes the entire module cache and should be used only when reclaiming space justifies downloading dependencies again. `cargo clean` removes the project's Cargo build artifacts; Cargo manages its global registry cache automatically on supported versions. Gradle manages unused cache entries automatically, and `./gradlew clean` removes project build outputs. Stop active builds before cleanup and follow each tool version's documented cache behavior. Never delete the project root or caches as part of ordinary run cleanup.
+
+Use mode `0700` for the project root and run directories when they may hold credentials, test secrets, or private runtime data. Keep credentials out of build caches and logs.
 ## Container Usage
 
 **⚠️ NEVER RUN BINARIES DIRECTLY ON THE LOCAL MACHINE. ALWAYS USE CONTAINERS. ⚠️**
@@ -35894,7 +35906,7 @@ rm -rf "$TEST_DIR"
 | **NEVER run binaries locally** | All binaries run inside containers, never directly. This includes EVERY invocation: `--help`, `--version`, `--status` and any other flag. There is no harmless command |
 | **NEVER** | Run `go build` directly on local machine |
 | **NEVER** | Run `go test` directly on local machine |
-| **NEVER** | Run `binaries/{project_name}` on local machine |
+| **NEVER** | Run `$PROJECT_TMP_DIR/go/bin/{project_name}` on local machine |
 | **NEVER** | Run `$BUILD_DIR/{project_name}` on local machine |
 | **ALWAYS** | Build inside container, run inside container |
 
@@ -35918,7 +35930,7 @@ rm -rf "$TEST_DIR"
 | **Shared run prefix** | Ad-hoc runs reuse the Makefile prefix flags: `--rm --no-healthcheck`, `--memory`, `--cpus`, `--cpu-shares` and the cache mounts. `--no-healthcheck` stops the toolchain image's service `HEALTHCHECK` from polling a one-shot container. Examples in this specification may show a shortened `docker run` (without `--name` or the shared prefix) to keep one subject visible; the rule governs every command a project ships (Makefile, scripts, docs, CI), where the full flags are written out |
 | **One container per phase** | Steps that belong together run in ONE `docker run ... sh -c "a && b && c"`, never a container per step (`go mod tidy`, then `go mod download`, then `gofmt`, then `go vet`, then one package's tests). Checks a Makefile target does not cover are batched into one container as well. The Makefile targets follow the same rule: `build`, `test` and `release` each run in ONE container, the cross-compile loop over every platform included |
 | **Gate once per change set** | `make test` runs ONCE, after the edits for a change are finished. A failure is fixed, then the full gate runs again; no container per hypothesis, per file or per formatting fix |
-| **Capture once** | Every long-running command an AI session runs (`make test`, `make build`, an image build, a `tests/*.sh` script, a sync) is captured to a log from its FIRST run, never rerun just to see its output. The log is a project-scoped temp file under `${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX/` (never in the project tree), written with `cmd 2>&1 | tee "$LOG" | tail -n 40` so the terminal shows only a short tail; the exit status is the command's own (`set -o pipefail`). After a failure the log is read with `grep` or `tail`, and the command is rerun only after a change that could alter the result. The log is removed when the task is done |
+| **Capture once** | Every long-running command an AI session runs (`make test`, `make build`, an image build, a `tests/*.sh` script, a sync) is captured to a log from its FIRST run, never rerun just to see its output. The log is a project-scoped temp file under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX/` (never in the project tree), written with `cmd 2>&1 | tee "$LOG" | tail -n 40` so the terminal shows only a short tail; the exit status is the command's own (`set -o pipefail`). After a failure the log is read with `grep` or `tail`, and the command is rerun only after a change that could alter the result. The log is removed when the task is done |
 | **One at a time** | At most ONE toolchain container (a `make` target, a `tests/*.sh` script or an ad-hoc run) per repository at any moment; a second one never starts while the first is running. Sub-agents and forks never start containers: the main session runs the gate |
 | **Bounded** | Every container run has a time ceiling: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)` (default `3600`), and a script or an ad-hoc run does the same. A hung `go vet`, test or build is stopped by the ceiling instead of holding a container, CPU and memory for hours; a run that hits it is diagnosed, never retried with the same value. The signal is forwarded to the container's PID 1, and anything that survives is removed by exact name (Docker Container Rules) |
 | **Teardown even on failure** | A script that starts a container, sidecar, network or volume removes it in a `trap cleanup EXIT INT TERM` handler registered BEFORE the first one starts (see "Test Scripts (tests/ directory)") - a failed or interrupted run leaves nothing behind |
@@ -35971,7 +35983,7 @@ rm -rf "$TEST_DIR"
 | **Same rules** | Every backend follows "Incus Discipline" in its own terms: VM names `{project_name}-XXXXXXXX-{init}`, `trap cleanup EXIT INT TERM` before the first create (removing by exact name), caps (`VIRT_CPUS=2`, `VIRT_MEM_MB=4096`, `VIRT_DISK_GB=10`), a low CPU priority where the backend has one ("CPU priority of a VM" below), a ceiling on every wait and every hypervisor call (`VM_BOOT_WAIT`, default `180`; `VIRT_OP_TIMEOUT`, default `600`), one VM at a time, and an end-of-task check that lists nothing |
 | **Secure Boot** | Platform specific: each hypervisor has its own default and its own switch (table below). `VIRT_SECUREBOOT=default` (the default) leaves the hypervisor's setting untouched; `VIRT_SECUREBOOT=off` turns Secure Boot off for an image whose bootloader is not signed and fails to boot. Nothing is ever turned on or off silently, and `off` is never the default |
 | **Images** | Incus pulls `images:debian/trixie` and `images:alpine/{latest_stable}` itself. libvirt and VirtualBox have no image server: the caller points `VIRT_IMAGE_SYSTEMD` and `VIRT_IMAGE_OPENRC` at a cloud-init capable qcow2 (libvirt) or an OVA (VirtualBox). A missing or unreadable image exits `69` and names the variable |
-| **Guest access** | Incus uses its agent. libvirt and VirtualBox use SSH with a throwaway key pair generated under `{tempdir}/{project_org}/{internal_name}-XXXXXX/` and removed by the trap; the public key is injected through cloud-init, and host key checking is off because the VM is disposable |
+| **Guest access** | Incus uses its agent. libvirt and VirtualBox use SSH with a throwaway key pair generated under `$PROJECT_TMP_DIR/runs/{run-id}/` and removed by the trap; the public key is injected through cloud-init, and host key checking is off because the VM is disposable |
 
 **Backend operations (the six functions every backend implements):**
 
@@ -36502,8 +36514,8 @@ The Incus preference applies to the full-app check, `tests/incus.sh`, which a de
 make build
 
 # If no Makefile exists yet (bootstrap or manual equivalent)
-GO_CACHE="${GO_CACHE:-$HOME/go/pkg/mod}"
-GO_BUILD="${GO_BUILD:-$HOME/.cache/go-build/${PROJECT_NAME}}"
+GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"
+GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -w /app \
   -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
@@ -36517,7 +36529,7 @@ if command -v incus &>/dev/null; then
   INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
   trap 'incus delete --force "$INSTANCE" 2>/dev/null || true' EXIT INT TERM
   incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
-  incus file push binaries/{project_name} ${INSTANCE}/usr/local/bin/
+  incus file push $PROJECT_TMP_DIR/go/bin/{project_name} ${INSTANCE}/usr/local/bin/
   timeout 60 incus exec ${INSTANCE} -- chmod +x /usr/local/bin/{project_name}
   timeout 60 incus exec ${INSTANCE} -- {project_name} --help
   timeout 120 incus exec ${INSTANCE} -- {project_name} --service --install
@@ -36556,7 +36568,7 @@ fi
 
 **docker.sh and incus.sh MUST:**
 1. Host cache dirs (`GO_CACHE`/`GO_BUILD`) provide persistent Go cache across builds
-2. Build the host-platform binaries directly with the toolchain container (casjaysdev/go:latest, the same debug flags as `make build`, output to `binaries/`); no test script calls `make build` (it builds every platform) or adds a Makefile target:
+2. Build the host-platform binaries directly with the toolchain container (casjaysdev/go:latest, the same debug flags as `make build`, output to `$PROJECT_TMP_DIR/go/bin/`); no test script calls `make build` (it builds every platform) or adds a Makefile target:
    - Server (`./src`)
    - Client (`./src/client`) if exists
 3. Install test tools in container (Docker: `apk add --no-cache curl bash file jq tor i2pd tzdata ca-certificates`)
@@ -36591,12 +36603,12 @@ set -eo pipefail
 # Detect project info
 PROJECT_NAME=$(basename "$PWD")
 PROJECT_ORG=$(basename "$(dirname "$PWD")")
-# The build output directory is the Makefile's BINDIR (default binaries)
-BIN_DIR="${BINDIR:-binaries}"
+# The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/go/bin)
+BIN_DIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/bin}"
 
 # Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
-GO_CACHE="${GO_CACHE:-$HOME/go/pkg/mod}"
-GO_BUILD="${GO_BUILD:-$HOME/.cache/go-build/${PROJECT_NAME}}"
+GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"
+GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD" "$BIN_DIR"
 docker run --rm --no-healthcheck \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
@@ -36789,12 +36801,12 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# The build output directory is the Makefile's BINDIR (default binaries); every build below passes it on
-BIN_DIR="${BINDIR:-binaries}"
+# The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/go/bin); every build below passes it on
+BIN_DIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/bin}"
 
 # Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
-GO_CACHE="${GO_CACHE:-$HOME/go/pkg/mod}"
-GO_BUILD="${GO_BUILD:-$HOME/.cache/go-build/${PROJECT_NAME}}"
+GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"
+GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD" "$BIN_DIR"
 docker run --rm --no-healthcheck \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
@@ -37251,10 +37263,10 @@ detect_backend
 
 # Detect project info
 PROJECT_NAME=$(basename "$PWD")
-# The build output directory is the Makefile's BINDIR (default binaries)
-BIN_DIR="${BINDIR:-binaries}"
-GO_CACHE="${GO_CACHE:-$HOME/go/pkg/mod}"
-GO_BUILD="${GO_BUILD:-$HOME/.cache/go-build/${PROJECT_NAME}}"
+# The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/go/bin)
+BIN_DIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/bin}"
+GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"
+GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD" "$BIN_DIR"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v "$PWD:/app" -v "$GO_CACHE:/usr/local/share/go/pkg/mod" -v "$GO_BUILD:/usr/local/share/go/cache" \
@@ -37388,7 +37400,7 @@ fi
 | **Permissions** | Executable (`chmod +x tests/*.sh`) |
 | **Build method** | ALWAYS use Docker (casjaysdev/go:latest) with host cache dirs (`GO_CACHE`/`GO_BUILD`) |
 | **Go cache** | Host cache dirs bind-mounted: `GO_CACHE` → mod cache, `GO_BUILD` → build cache |
-| **Build location** | `binaries/` in the project root (same output as `make build`) |
+| **Build location** | `$(PROJECT_TMP_DIR)/go/bin/` (same output as `make build`; outside the checkout) |
 | **Build all components** | Build server, client (if `src/client/` exists) |
 | **Test container tools** | Docker alpine MUST install: `apk add --no-cache curl bash file jq tor i2pd tzdata ca-certificates` |
 | **Test all binaries** | Test `--version` and `--help` for server and client if built |
@@ -37497,14 +37509,14 @@ echo '=== All open API smoke tests passed ==='
 **When a Makefile exists (standard for all bootstrapped projects), always use make targets:**
 
 ```bash
-# debug binaries for all 8 platforms → binaries/
+# debug binaries for all 8 platforms → $PROJECT_TMP_DIR/go/bin/
 make build
 # run unit tests with coverage inside Docker
 make test
-# Debug binaries (symbols kept) to binaries/
+# Debug binaries (symbols kept) to $PROJECT_TMP_DIR/go/bin/
 make build
-# Output: binaries/{project_name}, binaries/{project_name}-cli (debug)
-# production binaries to releases/
+# Output: $PROJECT_TMP_DIR/go/bin/{project_name}, $PROJECT_TMP_DIR/go/bin/{project_name}-cli (debug)
+# production binaries to $PROJECT_TMP_DIR/go/release/
 make release
 ```
 
@@ -37522,8 +37534,8 @@ PROJECT_PATH="/root/Projects/github/apimgr/{project_name}"
 
 # Go cache directories (same as Makefile - speeds up builds significantly)
 # Go cache bind-mounted from host: GO_CACHE (mod) and GO_BUILD (build cache)
-GO_CACHE="${GO_CACHE:-$HOME/go/pkg/mod}"
-GO_BUILD="${GO_BUILD:-$HOME/.cache/go-build/${PROJECT_NAME}}"
+GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"
+GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD"
 
 # Common docker run for Go commands
@@ -37536,7 +37548,7 @@ GO_DOCKER="docker run --rm \
   -e CGO_ENABLED=0 \
   -e GOFLAGS=-buildvcs=false"
 
-# Build (outputs to binaries/ which can be mounted into test containers)
+# Build (outputs to $PROJECT_TMP_DIR/go/bin/ which can be mounted into test containers)
 $GO_DOCKER casjaysdev/go:latest go build -buildvcs=false -o /app/binaries/{project_name} ./src
 
 # Run tests
@@ -37561,8 +37573,8 @@ $GO_DOCKER casjaysdev/go:latest go vet ./...
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v $PROJECT_PATH:/app \
-  -v ${GO_CACHE:-$HOME/go/pkg/mod}:/usr/local/share/go/pkg/mod \
-  -v ${GO_BUILD:-$HOME/.cache/go-build/${PROJECT_NAME}}:/usr/local/share/go/cache \
+  -v ${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}:/usr/local/share/go/pkg/mod \
+  -v ${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}:/usr/local/share/go/cache \
   -w /app \
   casjaysdev/go:latest sh
 ```
@@ -37655,16 +37667,16 @@ In addition to the committed suite, AI-driven exploratory testing with a real br
 
 ## Build and Test
 
-**Build outputs to `binaries/`, test by running in container. Developers and AI sessions use `make build` when a Makefile exists; the `tests/*.sh` scripts never call it.**
+**Build outputs to `$PROJECT_TMP_DIR/go/bin/`, test by running in container. Developers and AI sessions use `make build` when a Makefile exists; the `tests/*.sh` scripts never call it.**
 
 ```bash
 # If Makefile exists (standard for all bootstrapped projects)
-# → binaries/{project_name}-{os}-{arch} (all 8 platforms)
+# → $PROJECT_TMP_DIR/go/bin/{project_name}-{os}-{arch} (all 8 platforms)
 make build
 
 # If no Makefile exists yet (bootstrap or manual equivalent)
-GO_CACHE="${GO_CACHE:-$HOME/go/pkg/mod}"
-GO_BUILD="${GO_BUILD:-$HOME/.cache/go-build/${PROJECT_NAME}}"
+GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"
+GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD"
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
@@ -37685,13 +37697,13 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
 INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
 trap 'for i in "$INSTANCE" "${INSTANCE}-openrc"; do incus delete --force "$i" 2>/dev/null || true; done' EXIT INT TERM
 incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
-incus file push binaries/{project_name} ${INSTANCE}/usr/local/bin/
+incus file push $PROJECT_TMP_DIR/go/bin/{project_name} ${INSTANCE}/usr/local/bin/
 incus exec ${INSTANCE} -- {project_name} --help
 incus delete ${INSTANCE} --force
 
 # Test in Incus (full OS with OpenRC) - PREFERRED, newest numbered Alpine release
 incus launch images:alpine/3.24 "${INSTANCE}-openrc" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
-incus file push binaries/{project_name} ${INSTANCE}-openrc/usr/local/bin/
+incus file push $PROJECT_TMP_DIR/go/bin/{project_name} ${INSTANCE}-openrc/usr/local/bin/
 incus exec ${INSTANCE}-openrc -- {project_name} --help
 incus delete ${INSTANCE}-openrc --force
 ```
@@ -37704,15 +37716,15 @@ incus delete ${INSTANCE}-openrc --force
 # → binaries/{project_name}
 make build
 # If no Makefile exists yet (bootstrap or manual equivalent)
-# GO_CACHE="${GO_CACHE:-$HOME/go/pkg/mod}"; GO_BUILD="${GO_BUILD:-$HOME/.cache/go-build/${PROJECT_NAME}}"
+# GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"; GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
 # mkdir -p "$GO_CACHE" "$GO_BUILD" binaries
 # docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -v $GO_CACHE:/usr/local/share/go/pkg/mod \
 #   -v $GO_BUILD:/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
 #   casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o /app/binaries/{project_name} ./src
 
 # Create prefixed temp dir for test data
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEST_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEST_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p $TEST_DIR/{config,data,logs}
 
 # Quick test in Docker (install tools first)
@@ -37742,8 +37754,8 @@ rm -rf $TEST_DIR
 
 ```bash
 # Create prefixed temp dir
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEST_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEST_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p $TEST_DIR/{config,data,logs}
 
 # Build (Makefile-first)
@@ -37760,7 +37772,7 @@ trap 'incus delete --force "$INSTANCE" 2>/dev/null || true' EXIT INT TERM
 incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
 
 # Push binary and test data
-incus file push binaries/{project_name} ${INSTANCE}/usr/local/bin/
+incus file push $PROJECT_TMP_DIR/go/bin/{project_name} ${INSTANCE}/usr/local/bin/
 incus exec ${INSTANCE} -- mkdir -p /etc/{internal_org}/{internal_name} /var/lib/{internal_org}/{internal_name}
 
 # Test
@@ -37896,11 +37908,11 @@ rm -rf $TEST_DIR
 |---------|---------|
 | Temp build dir | `rm -rf $BUILD_DIR` (saved from mktemp) |
 | Temp test dir | `rm -rf $TEST_DIR` (saved from mktemp) |
-| All mktemp dirs | Cleaned automatically on reboot |
-| Project binaries | `rm -rf binaries/{project_name}*` |
-| Project releases | `rm -rf releases/{project_name}*` |
+| Run output | Remove this run on exit; weekly prune completed runs older than 7 days after confirming no process or container uses them |
+| Project binaries | `rm -f "$PROJECT_TMP_DIR/go/bin/"{project_name}*` |
+| Project releases | `rm -f "$PROJECT_TMP_DIR/go/release/"{project_name}*` |
 
-**Note:** Always use `mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` and save the path to a variable for cleanup. Temp dirs are auto-cleaned on reboot.
+**Note:** Always use `mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX"` and save the path to a variable for cleanup. The project temp root persists; remove the current run on exit and inspect stale run directories at least weekly.
 
 ### NEVER Delete Without Confirmation
 
@@ -38058,8 +38070,8 @@ In addition to the workflows, every repository ships:
 - `renovate.json` — single dependency-update config covering GitHub Actions SHAs, Docker digests, Go modules; works on all five providers (see PART 11 → "Dependency Governance")
 
 **`security` job conditionality (applies to all providers):**
-- Secret scan (truffleHog) — always runs: a range scan of the pushed commits (or the PR range) on branch pushes and pull requests, and the full git history on new-branch, scheduled and manual runs (see the CI/CD secret-scan contract)
-- Workflow policy (SHA/digest pinning check) — always runs
+- Secret scan (truffleHog) — runs on branch pushes and pull requests that are not filtered as markdown-only/documentation-only, scanning the pushed commits or PR range; new-branch, scheduled and manual runs scan full history (see the CI/CD secret-scan contract)
+- Workflow policy (SHA/digest pinning check) — runs on eligible code-changing push/PR events and weekly scheduled scans; markdown-only/documentation-only branch events start no workflow
 - `vuln-scan` (govulncheck) — conditional on `go.mod` present
 - `image-scan` (Trivy) — conditional on Dockerfile present; builds its own image first (host-runner job, no `needs`)
 
@@ -38181,9 +38193,9 @@ jobs:
 
 ## Post-Push CI Verification
 
-`act --list` and a local `make test` pass only prove the workflow's syntax/job graph is valid and the code works in the local environment — they are not the real CI build. Every push to `main` triggers a real CI run on the provider's infrastructure with real secrets, real matrix jobs, and the real `casjaysdev/go:latest` toolchain image; any of those can fail even when every local check passed. Treating "local checks passed" as equivalent to "the build is green" is itself a bug.
+`act --list` and a local `make test` pass only prove the workflow's syntax/job graph is valid and the code works in the local environment — they are not the real CI build. Every code-changing push to `main` triggers a real CI run on the provider's infrastructure with real secrets, real matrix jobs, and the real `casjaysdev/go:latest` toolchain image; any of those can fail even when every local check passed. Treating "local checks passed" as equivalent to "the build is green" is itself a bug.
 
-After every push, check the triggered run's status:
+After every eligible code-changing push, check the triggered run's status; documentation-only pushes start no branch workflow:
 - **GitHub**: `gh run list --branch {branch} --commit {sha} --limit 1` then `gh run watch {run-id}` (or `gh run view {run-id} --json status,conclusion`)
 - **GitLab**: `curl -qsSf -H "PRIVATE-TOKEN: $GITLAB_TOKEN" ".../repository/commits/{sha}/statuses"`
 - **Gitea / Forgejo**: `curl -qsSf -H "Authorization: token $TOKEN" ".../commits/{sha}/status"`
@@ -38359,7 +38371,7 @@ The `release` job already has `contents: write` to push assets — this covers t
 
 Tagged/manual releases should publish:
 - binaries/packages
-- SHA-256 checksum file
+- `sha256.txt` and `sha512.txt` manifests covering every other published asset; neither manifest is included in either list, and both use the same pre-captured asset list after all other assets are staged
 - release notes
 - SBOM (`CycloneDX` from `cyclonedx-gomod`; `SPDX JSON` is acceptable if a project chooses that format instead) — always
 - provenance / attestation — when the release platform supports it
@@ -38391,7 +38403,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 - Auto-cancel older in-progress runs for the same ref on push workflows targeting `main`
 
 **CI/CD workflows MUST NOT:**
-- Reference local user paths like `~/.local/share/go` (use `/tmp/`, or a provider-native cache)
+- Do not store caches in home directories, bare `/tmp`, or secondary cache trees. Use the canonical paths in "Go Module Caching" locally; CI may persist only those same paths using a provider-native cache service.
 - Use Makefile targets (commands must be explicit for visibility)
 - Depend on local Docker containers for builds (GitHub/Gitea Actions use native Go)
 - Cross-cancel different release refs - only older runs for the exact same branch/tag ref may be auto-canceled
@@ -38416,20 +38428,20 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 
 | File | Trigger | Purpose |
 |------|---------|---------|
-| `ci.yml` | Push, PR to default branch; security jobs also run on weekly cron | Build + test + lint + coverage + secret scanning + image scanning + workflow-policy |
+| `ci.yml` | Code push, PR to default branch; markdown-only/documentation-only branch events are filtered; security jobs also run on weekly cron | Build + test + lint + coverage + secret scanning + image scanning + workflow-policy |
 | `release.yml` | Tag push (`v*`) + manual dispatch | Production releases |
 | `beta.yml` | Push of a `*-beta` tag | Beta releases |
-| `devel.yml` | Daily at 3am UTC + push to main | Devel builds |
-| `docker.yml` | Push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images (`build-standard` + `build-devel` jobs) |
-> **Note:** `ci.yml` and `release.yml` are required on every project. Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maintained externally. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 27): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and pushes to `main`, and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
+| `devel.yml` | Daily at 3am UTC + eligible code-changing push to main (documentation-only pushes filtered) | Devel builds |
+| `docker.yml` | Eligible code-changing push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images (`build-standard` + `build-devel` jobs) |
+> **Note:** `ci.yml` and `release.yml` are required on every project. Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maintained externally. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 27): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and eligible code-changing pushes to `main`, and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
 
 **Branch push auto-cancel policy:** Any workflow triggered by pushes to `main` MUST use workflow concurrency to cancel older in-progress runs for the same ref. This applies to branch-based CI (for example `devel.yml`, `docker.yml`, and any project-specific branch-push workflow; `release.yml` and `beta.yml` run on tags and need none).
 
 **Tag release auto-cancel policy:** Tag-only release workflows like `release.yml` MUST also use workflow concurrency, but only per exact tag ref. A newer run for `refs/tags/v1.2.3` should cancel the older `refs/tags/v1.2.3` run. A run for `v1.2.4` must NOT cancel `v1.2.3`.
 
-**Pull requests and merges:** a pull request (from a fork or a bot branch, the only kind there is) runs `ci.yml` only (build, test, lint, coverage, secret scan, workflow policy) — it never publishes an image or a release, and a fork PR receives no secrets. Merging into `main` is simply a push to that branch, so the merge triggers `ci.yml`, `devel.yml` (the rolling `devel` release) and `docker.yml` (the `{commit_id}` image and the `:devel` image). A beta is a pushed tag `YYYYMMDDHHMMSS-beta` (created by the maintainer), a stable release is a pushed `v*` tag, and neither is ever a merge. A PR and its target branch have different refs, so their concurrency groups never cancel each other.
+**Pull requests and merges:** a pull request (from a fork or a bot branch, the only kind there is) with code or non-documentation changes runs `ci.yml` only (build, test, lint, coverage, secret scan, workflow policy); markdown-only/documentation-only PRs are filtered and start no workflow — it never publishes an image or a release, and a fork PR receives no secrets. Merging into `main` is simply a push to that branch, so code-changing merges trigger `ci.yml`, `devel.yml` (the rolling `devel` release) and `docker.yml` (the `{commit_id}` image and the `:devel` image). A beta is a pushed tag `YYYYMMDDHHMMSS-beta` (created by the maintainer), a stable release is a pushed `v*` tag, and neither is ever a merge. A PR and its target branch have different refs, so their concurrency groups never cancel each other.
 
-**Markdown-only changes never build.** The branch triggers of `ci.yml`, `devel.yml`, `docker.yml` and `docker-aio.yml` carry `paths-ignore` for `**.md`, `docs/**` and `.claude/**`, so a spec, TODO or README commit starts no run; tag pushes, `workflow_dispatch` and the schedule are never filtered, and a commit that also changes code still builds. GitLab CI and Jenkins have no negated path filter, so the message of a markdown-only commit ends with `[skip ci]`, which GitHub, Gitea, Forgejo and GitLab honor natively and Jenkins honors through the SCM Skip plugin. A project that syncs its spec from a template therefore adds no CI load.
+**Markdown-only changes start no branch workflow.** The branch triggers of `ci.yml`, `devel.yml`, `docker.yml` and `docker-aio.yml` carry `paths-ignore` for `**.md`, `docs/**` and `.claude/**`; therefore markdown-only/documentation-only pushes and pull requests skip the entire workflow, including build, test, workflow-policy and secret-scan jobs. Tag pushes, `workflow_dispatch` and scheduled runs are not filtered, so the weekly full-history secret scan remains the backstop; a commit that also changes code still runs CI. GitLab CI and Jenkins have no negated path filter, so markdown-only commit messages end with `[skip ci]`, which GitHub, Gitea, Forgejo and GitLab honor natively and Jenkins honors through the SCM Skip plugin. A project that syncs its spec from a template therefore adds no CI load.
 
 **Artifact retention:** Every `actions/upload-artifact` step MUST set a finite `retention-days` — no infinite retention of build outputs:
 
@@ -38518,8 +38530,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Run tests with coverage
         run: |
-          mkdir -p "${TMPDIR:-/tmp}/${{ github.repository_owner }}"
-          COVDIR=$(mktemp -d "${TMPDIR:-/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}-XXXXXX")
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
           echo "COVDIR=$COVDIR" >> "$GITHUB_ENV"
           mkdir -p "$COVDIR/data"
           TMPDIR="$COVDIR" go test -cover ./... -args -test.gocoverdir="$COVDIR/data"
@@ -38625,7 +38637,7 @@ jobs:
 - Jenkins: `Security` stage uses `parallel {}`; truffleHog and Trivy each run via `docker.image(...).inside { ... }`.
 - All providers: same gates, same severities, same exit conditions — no weaker subset on any provider.
 
-> **Note:** Security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) are defined within `ci.yml`. They run on push, PR, and weekly schedule (`cron: '0 6 * * 1'`). Add `if: github.event_name != 'schedule'` to build/test/artifact jobs to skip non-security work on scheduled runs. Secret scanning is mandatory on every public repo via truffleHog (Apache-2.0). Compute the scan range in a "Determine scan range" step (empty base/head = full-history scan on schedule runs and new-branch pushes) — never `default_branch`, which after a push resolves to the same commit as HEAD and silently skips the scan.
+> **Note:** Security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) are defined within `ci.yml`. They run on eligible push/PR events and on the weekly schedule (`cron: '0 6 * * 1'`); markdown-only/documentation-only branch events are filtered before any job starts. Add `if: github.event_name != 'schedule'` to build/test/artifact jobs to skip non-security work on scheduled runs. Secret scanning is mandatory on every public repo via truffleHog (Apache-2.0). Compute the scan range in a "Determine scan range" step (empty base/head = full-history scan on schedule runs and new-branch pushes) — never `default_branch`, which after a push resolves to the same commit as HEAD and silently skips the scan.
 
 ### Secret Scan Job (truffleHog)
 
@@ -39301,7 +39313,7 @@ jobs:
 
 | Trigger | Tags |
 |---------|------|
-| **Any push to main** | `{commit_id}` |
+| **Eligible code-changing push to main** | `{commit_id}` |
 | Push of a `*-beta` tag | `beta`, `{commit_id}` |
 | Version tag (`v*`) | `{version}`, `latest`, `{yymm}` |
 
@@ -39310,7 +39322,7 @@ jobs:
 - `{yymm}` = year/month (e.g., `2512`)
 - Built for `linux/amd64` and `linux/arm64` using `docker buildx`
 - Registry: `ghcr.io`
-- `:devel` is built by the `build-devel` job in this same workflow, from `docker/Dockerfile.dev`, on a daily schedule and on every push to `main` — see the job in the YAML above
+- `:devel` is built by the `build-devel` job in this same workflow, from `docker/Dockerfile.dev`, on a daily schedule and on eligible code-changing pushes to `main` — see the job in the YAML above
 - `docker.yml` also runs on a daily schedule (`0 4 * * *`) to keep `:devel` fresh
 
 **File:** `.github/workflows/docker.yml`
@@ -39604,11 +39616,11 @@ For self-hosted runners, change `runs-on: ubuntu-26.04` to your runner label.
 
 | File | Trigger | Purpose |
 |------|---------|---------|
-| `ci.yml` | Push and pull requests; weekly schedule for security jobs | Build, test, lint, coverage, security jobs |
+| `ci.yml` | Code pushes and pull requests; markdown-only/documentation-only branch events are filtered; weekly schedule for security jobs | Build, test, lint, coverage, security jobs |
 | `release.yml` | Tag push (`v*`) + manual dispatch | Production releases |
 | `beta.yml` | Push of a `*-beta` tag | Beta releases |
-| `devel.yml` | Daily at 3am UTC + push to main | Devel builds |
-| `docker.yml` | Push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images (`build-standard` + `build-devel` jobs) |
+| `devel.yml` | Daily at 3am UTC + eligible code-changing push to main (documentation-only pushes filtered) | Devel builds |
+| `docker.yml` | Eligible code-changing push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images (`build-standard` + `build-devel` jobs) |
 
 ## CI Workflow (Gitea/Forgejo Actions)
 
@@ -39668,8 +39680,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Run tests with coverage
         run: |
-          mkdir -p "${TMPDIR:-/tmp}/${{ gitea.repository_owner }}"
-          COVDIR=$(mktemp -d "${TMPDIR:-/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}-XXXXXX")
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
           echo "COVDIR=$COVDIR" >> "$GITEA_ENV"
           mkdir -p "$COVDIR/data"
           TMPDIR="$COVDIR" go test -cover ./... -args -test.gocoverdir="$COVDIR/data"
@@ -40983,8 +40995,8 @@ test:
   <<: *go-build
   stage: test
   script:
-    - mkdir -p "${TMPDIR:-/tmp}/${CI_PROJECT_NAMESPACE}"
-    - COVDIR=$(mktemp -d "${TMPDIR:-/tmp}/${CI_PROJECT_NAMESPACE}/${INTERNAL_NAME}-XXXXXX")
+    - mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${CI_PROJECT_NAMESPACE}/${INTERNAL_NAME}/runs"
+    - COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${CI_PROJECT_NAMESPACE}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
     - mkdir -p "$COVDIR/data"
     - TMPDIR="$COVDIR" go test -v -cover ./... -args -test.gocoverdir="$COVDIR/data"
     - go tool covdata textfmt -i="$COVDIR/data" -o="$COVDIR/coverage.out"
@@ -41441,7 +41453,7 @@ docker:build:
     - if: $CI_COMMIT_TAG =~ /^\d{14}-beta$/
 
 # =============================================================================
-# DOCKER DEVEL BUILD (`:devel` tag — main push + daily schedule, never docker:build)
+# DOCKER DEVEL BUILD (`:devel` tag — main eligible code-changing eligible code-changing push + daily schedule, never docker:build)
 # =============================================================================
 
 docker:build:devel:
@@ -41501,7 +41513,7 @@ docker:build:devel:
 
 ```
 
-`:devel` is never produced by `docker:build` — it is built only by `docker:build:devel`, which runs on every push to `main` and on a daily scheduled pipeline targeting the main branch (see "GitLab Scheduled Pipelines" below), from `docker/Dockerfile.dev`.
+`:devel` is never produced by `docker:build` — it is built only by `docker:build:devel`, which runs on eligible code-changing pushes to `main` and on a daily scheduled pipeline targeting the main branch (see "GitLab Scheduled Pipelines" below), from `docker/Dockerfile.dev`.
 
 ## GitLab CI Variables
 
@@ -41578,9 +41590,9 @@ Jenkins provides equivalent functionality to GitHub Actions, Gitea Actions, and 
 |---------|----------------|---------------|
 | Tag push | `when { buildingTag() }` | `release.yml` |
 | Beta tag | `when { tag '*-beta' }` | `beta.yml` |
-| Main | `when { branch 'main' }` | `devel.yml` |
+| Main | `when { branch 'main' }` | `devel.yml` (eligible code-changing pushes; documentation-only pushes are skipped) |
 | Scheduled | `triggers { cron('0 3 * * *') }` | `devel.yml` schedule |
-| Docker stages | `when { anyOf { branch 'main'; buildingTag() } }` | `docker.yml` (main pushes and version/beta tags; never other branches) |
+| Docker stages | `when { anyOf { branch 'main'; buildingTag() } }` | `docker.yml` (eligible code-changing pushes to `main` and version/beta tags; documentation-only pushes are skipped) |
 | `main` + daily schedule | `when { branch 'main' }` + `triggers { cron('0 4 * * *') }` | `docker.yml` `build-devel` job |
 
 ## Jenkinsfile
@@ -41604,8 +41616,8 @@ pipeline {
         RELDIR = 'releases'
         INTERNAL_NAME = '{internal_name}'
         // Jenkins-native Go caches: persistent directories on the agent under JENKINS_HOME, never user home paths
-        GO_CACHE = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/go-mod"
-        GO_BUILD = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/go-build"
+        GO_CACHE = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod"
+        GO_BUILD = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build"
 
         // =========================================================================
         // GIT PROVIDER CONFIGURATION
@@ -42025,8 +42037,8 @@ pipeline {
                 '''
                 // Coverage gate, the same 60% as the other providers: the profile goes to a temp dir, never into the workspace
                 sh '''
-                    mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-                    COVDIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+                    mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+                    COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
                     docker run --rm -v ${WORKSPACE}:/app -v ${COVDIR}:/cov -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -w /app casjaysdev/go:latest sh -c 'mkdir -p /cov/data && TMPDIR=/cov go test -cover ./... -args -test.gocoverdir=/cov/data && go tool covdata textfmt -i=/cov/data -o=/cov/coverage.out'
                     PCT=$(docker run --rm -v ${WORKSPACE}:/app -v ${COVDIR}:/cov -w /app casjaysdev/go:latest go tool cover -func=/cov/coverage.out | awk '/^total:/ {gsub("%","",$3); print int($3)}')
                     rm -rf "$COVDIR"
@@ -42213,7 +42225,7 @@ pipeline {
             }
         }
 
-        // Docker - matches docker.yml (main, version tags and *-beta tags)
+        // Docker - matches docker.yml (eligible code-changing pushes to main, version tags and *-beta tags; documentation-only pushes are skipped)
         stage('Docker') {
             agent { label 'amd64' }
             when {
@@ -42288,7 +42300,7 @@ pipeline {
             }
         }
 
-        // Docker Devel - matches docker.yml build-devel job (push to main + daily 4am cron)
+        // Docker Devel - matches docker.yml build-devel job (eligible code-changing push to main + daily 4am cron)
         stage('Docker Devel') {
             agent { label 'amd64' }
             when {
@@ -42363,7 +42375,7 @@ pipeline {
 | Agent labels | `amd64` and `arm64` MUST be available |
 | Docker | Required for builds (casjaysdev/go:latest) |
 | Docker buildx | Required on amd64 runner for multi-arch builds |
-| Go caches | `${GO_CACHE}` and `${GO_BUILD}`, directories under `${JENKINS_HOME}/cache/{project_org}/{project_name}/` (created by the Setup stage) |
+| Go caches | `${GO_CACHE}` and `${GO_BUILD}`, directories under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/go/` |
 
 ### Credentials Setup (Jenkins → Credentials → Add Credentials)
 
@@ -42414,9 +42426,8 @@ REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}"
 | Stable | `release.yml` (tag push) | `BUILD_TYPE == 'release'` (tag) |
 | Beta | `beta.yml` (`*-beta` tag) | `BUILD_TYPE == 'beta'` (`*-beta` tag) |
 | Devel | `devel.yml` (schedule + main) | `BUILD_TYPE == 'devel'` (cron + main) |
-| Docker | `docker.yml` (main, version and beta tags) | Docker stage (main and tags) |
-| Docker devel | `docker.yml` `build-devel` job (`main` + daily schedule) | "Docker: Devel" stage (`main` only) + 4am cron |
-| Docker Devel | `docker.yml` `build-devel` job (`main` + daily schedule) | Docker Devel stage (`main` only, plus 4am cron) |
+| Docker | `docker.yml` (eligible code-changing pushes to `main`, version and beta tags; documentation-only pushes skipped) | Docker stage (eligible code-changing pushes and tags; documentation-only pushes skipped) |
+| Docker devel | `docker.yml` `build-devel` job (eligible code-changing `main` pushes + daily schedule) | "Docker: Devel" stage (eligible main builds; documentation-only pushes skipped) + 4am cron |
 
 ---
 
@@ -42575,18 +42586,21 @@ Compound SPDX expressions like `MIT OR Apache-2.0` are accepted automatically wh
 
 | Denied | Reason |
 |--------|--------|
-| `GPL-2.0-*`, `GPL-3.0-*` | Strong copyleft; static linking forces the entire distributed binary to GPL, silently relicensing it away from MIT |
-| `AGPL-1.0-*`, `AGPL-3.0-*` | Strong copyleft + network-use clause; even non-distributed deployments incur source-release obligations |
-| `LGPL-2.0-*`, `LGPL-2.1-*`, `LGPL-3.0-*` | LGPL §6 under static linking requires shipping object files / a written relink offer alongside the binary, breaking the single-binary deliverable |
-| `SSPL-1.0` | Service-source copyleft; treated like AGPL for our purposes |
-| `Commons-Clause`, `BUSL-*`, `Elastic-2.0`, `Confluent-Community-*` | Source-available with commercial-use restrictions; not OSI-approved; incompatible with the "Free & open source" rule (PART 0 → "Licensing & Features") |
+| `GPL-2.0-*`, `GPL-3.0-*` | Strong copyleft may require a combined work to be distributed under GPL with corresponding source and required notices. Whether code forms a combined work depends on the facts and license; do not treat all bundled independent content as linked code |
+| `AGPL-1.0-*`, `AGPL-3.0-*` | For a covered modified or combined program, AGPL may require source access for users interacting with it over a network. It does not make every network service or independent bundled work subject to AGPL |
+| `LGPL-2.0-*`, `LGPL-2.1-*`, `LGPL-3.0-*` | LGPL can permit use with an independently licensed application when its conditions are met. Static linking generally requires a relinkable form of the application; dynamic linking and modifications have their own notice, source, and replacement conditions |
+| `SSPL-1.0` | Source-available terms impose service-related obligations; review its exact terms and do not treat it as an OSI-approved open-source license |
+| `Commons-Clause`, `BUSL-*`, `Elastic-2.0`, `Confluent-Community-*` | Source-available terms may restrict commercial use or distribution; not OSI-approved and incompatible with the "Free & open source" rule (PART 0 → "Licensing & Features") |
+| Unknown or unclassified license | Permission and conditions cannot be determined from attribution. Identify the actual license from an authoritative source or obtain written permission before use; never guess or override an unknown license without evidence |
+
+This denylist is the default gate for code dependencies. It does not automatically prohibit a separable manual, dataset, font, image, or other independent work distributed alongside the application under its own license. Record item-level provenance and license, preserve required notices, and verify that the license permits the actual copy, modifications, format, and distribution. If the work is adapted into or combined with project code, assess the resulting work under the applicable licenses before inclusion.
 
 ### IDEA.md Exception Path
 
 A project MAY use a denylisted module only if **all** of:
 
 1. `IDEA.md` adds a License exceptions entry under `### Security decisions & exceptions` naming the module, the upstream license, and the rationale
-2. The exception explicitly accepts the consequence — e.g., "this binary is distributed under GPL-3.0; the project's MIT claim applies only to the source we author, not the published binary" — and `IDEA.md ## Project variables` adds (or updates) the variable `distribution_license` accordingly. `distribution_license` is an exception-only variable: it is not part of the required-keys list and is present only in projects that have taken a license exception
+2. Record the actual licensing outcome. If the integration requires the combined application to be distributed under a copyleft license, `IDEA.md ## Project variables` adds or updates `distribution_license` and the release materials state that license. If the license permits the application code to remain MIT while the library or content stays separately licensed, record the separate terms and meet all relinking, replacement, source, notice, and other applicable conditions; do not claim the third-party work is MIT. `distribution_license` is needed only when the application distribution license changes.
 3. README, `LICENSE.md`, and any user-visible "About" surface are updated to reflect the actual distribution license, not just the source license
 4. Any tooling configuration (e.g., `golangci-lint` import ban config) is updated with a scoped allow entry for the specific module + version, not a blanket category unblock
 
@@ -46959,25 +46973,28 @@ Address: I2P-base64-decode `PRIV`, take the first `387 + certlen` bytes (`certle
 
 ```json
 {
-  "status": {
-    "state": "running",
-    "provider": "i2pd",
-    "binary_path": "/usr/bin/i2pd",
-    "sam_address": "127.0.0.1:7656",
-    "eepsite_address": "examplei2paddressbase32fordemoabcdefghijklmnopqrstuv.b32.i2p",
-    "uptime_seconds": 192600
-  },
-  "config": {
-    "enabled": true,
-    "binary": "",
-    "sam_address": "127.0.0.1:7656",
-    "virtual_port": 80,
-    "inbound_length": 3,
-    "outbound_length": 3,
-    "inbound_quantity": 5,
-    "outbound_quantity": 5,
-    "signature_type": 7,
-    "bootstrap_timeout": 300
+  "ok": true,
+  "data": {
+    "status": {
+      "state": "running",
+      "provider": "i2pd",
+      "binary_path": "/usr/bin/i2pd",
+      "sam_address": "127.0.0.1:7656",
+      "eepsite_address": "examplei2paddressbase32fordemoabcdefghijklmnopqrstuv.b32.i2p",
+      "uptime_seconds": 192600
+    },
+    "config": {
+      "enabled": true,
+      "binary": "",
+      "sam_address": "127.0.0.1:7656",
+      "virtual_port": 80,
+      "inbound_length": 3,
+      "outbound_length": 3,
+      "inbound_quantity": 5,
+      "outbound_quantity": 5,
+      "signature_type": 7,
+      "bootstrap_timeout": 300
+    }
   }
 }
 ```
@@ -48259,7 +48276,7 @@ On first run, a one-time setup token is generated and displayed in console. Admi
 
 | Setting | Control | Default | Restart | Description |
 |---------|---------|---------|---------|-------------|
-| `tor.onion_address` | Readonly | - | - | `.onion` address |
+| `tor.onion_address` | Readonly | - | - | `.onion` address in the authenticated admin view; public surfaces show it only when `server.tor.expose` is `true` |
 | `tor.status` | Readonly | - | - | Running/Stopped |
 | `[Copy Address]` | Button | - | - | Copy onion to clipboard |
 
@@ -49100,11 +49117,12 @@ See **PART 8 → "Flag-to-Config Save Rules"** — flags only update `cli.yml` w
 - [ ] CLI works for non-interactive/scripted use
 - [ ] Privilege escalation is optional and explicit-request only
 - [ ] Config/data/cache/log paths use per-user defaults unless system scope was explicitly requested
+- [ ] One stable temp root is `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; build, test, E2E, and CI reuse each language's single canonical cache paths, and only run-specific children are removed after use
 - [ ] All assets (fonts, icons, themes, default config, schemas, locales, web frontend static files, HTML templates) are embedded at compile time via `//go:embed`
 - [ ] Web frontend assets are embedded via `go:embed` and verified present (not 404) when running the built release binary standalone, with no separate asset directory alongside it
 - [ ] Dependencies are pure Go where a viable pure-Go package exists (PART 6 → "Pure-Go Library Stack"); each C-dependent package is justified in IDEA.md
 - [ ] `go mod graph` was reviewed — no surprise transitive C or CGO dependencies
-- [ ] No GPL / AGPL / LGPL / SSPL / BUSL / source-available dep was added without an IDEA.md `### Security decisions & exceptions` license entry and an updated `distribution_license` (PART 25 → "License Compliance")
+- [ ] Every copyleft or source-available code dependency has the required license review and scoped exception; `distribution_license` reflects the actual application distribution license only when that license changes (PART 25 → "License Compliance")
 - [ ] User-visible licenses surface exists: CLI `--licenses`, TUI "Licenses" entry, GUI "About → Open Source Licenses", and the server's `/about` or health page — all reading the same embedded `LICENSE.md`
 - [ ] App/server runs end-to-end from the binary alone on an air-gapped machine — no first-run downloads
 - [ ] No plugin or runtime extension loading from disk unless IDEA.md defines a hardened plugin contract
@@ -49158,7 +49176,7 @@ All gates run inside the project Docker image — never on the host.
 - [ ] Each release artifact is a single statically linked binary — no companion `.so` / `.dylib` / `.dll` / asset bundle
 - [ ] Static-linkage check (`ldd` / `otool -L` / `dumpbin /dependents`) was run and recorded for every published target
 - [ ] `LICENSE.md` regenerated and committed if `go.sum` changed; CI license-drift check is green
-- [ ] Distributed binary's actual license matches what README and "About" claim (no silent GPL/LGPL relicensing via a transitive module)
+- [ ] Release materials accurately identify the project license and separately licensed components; required copyleft, source, relinking, replacement, and notice obligations are met
 - [ ] Artifact filenames follow `{project_name}-{platform}-{arch}{.ext}` with no OS suffix tokens
 - [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-darwin-{amd64,arm64}`, `{project_name}-windows-{amd64,arm64}.exe`, `{project_name}-freebsd-{amd64,arm64}`)
 - [ ] SBOM generated via `cyclonedx-gomod` and published with the release; provenance/attestation included when the platform supports it
@@ -49177,7 +49195,7 @@ All gates run inside the project Docker image — never on the host.
 - a proposed dependency would force CGO, dynamic linking into the release binary, or a runtime asset alongside the binary
 - a feature request implies shipping multiple files, an installer-only flow, or a first-run download
 - a proposed GUI toolkit only supports X11 or only supports Wayland — not both
-- a proposed dependency is GPL / AGPL / LGPL / SSPL / BUSL / source-available — flag the license-relicensing implication before adding (PART 25 → "License Compliance")
+- a proposed copyleft or source-available code dependency — review its exact integration and obligations before adding it; independently bundled content follows the item-level provenance and license rules (PART 25 → "License Compliance")
 - a requested change would make the server require a companion database server, external cache, or other non-embedded runtime dependency not documented in IDEA.md
 
 ## Success Criteria

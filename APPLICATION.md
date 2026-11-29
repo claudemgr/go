@@ -236,7 +236,7 @@ The single binary contains **everything the app needs to function**. The user is
 |------|-------------|
 | **MIT License** | All project code is MIT licensed unless IDEA.md explicitly states an additional compatible license policy |
 | **3rd party attribution** | All third-party licenses are listed in `LICENSE.md`. Generation, allowlist/denylist, IDEA.md exception path, and the user-visible licenses surface live in PART 11 → "License Compliance" |
-| **GPL / AGPL / LGPL denied by default** | Static linking would relicense the distributed binary away from MIT. Allowed only via a documented IDEA.md exception (PART 11 → "License Compliance") |
+| **Copyleft code dependencies are denied by default** | GPL/AGPL/LGPL obligations depend on the license and integration. Use requires the documented review and exception path in PART 11 → "License Compliance"; this default does not prohibit independent bundled content separately licensed and distributed in compliance with its terms |
 | **Free & open source** | No paid tiers, enterprise gating, or artificial feature segmentation |
 | **No premium features** | GUI, TUI, and CLI surfaces expose the same core product capabilities where applicable |
 | **No activation gates** | No license keys, phone-home unlocks, or paywalled code paths |
@@ -463,7 +463,7 @@ Distribution artifact names use Go's native GOOS/GOARCH terms directly — no ma
 **Other rules:**
 - Local (in-tree) primary binary name: `{project_name}` (no platform/arch suffix during local development inside the Docker image)
 - If optional helper binaries exist, use `{project_name}-{tool}` for the in-tree name and `{project_name}-{tool}-{GOOS}-{GOARCH}{.ext}` for distribution
-- Release checksums are aggregate: `sha256.txt` and `sha512.txt` in the artifact directory cover every published artifact (standard `sha256sum` / `sha512sum` `{hash}  {filename}` lines) — no per-artifact sidecar checksum files
+- Release checksums are aggregate: `sha256.txt` and `sha512.txt` in the artifact directory cover every other published asset; neither manifest includes itself or the other manifest, and both use the same pre-captured asset list after all other assets are staged (standard `sha256sum` / `sha512sum` `{hash}  {filename}` lines) — no per-artifact sidecar checksum files
 
 **Single-binary rule:** the default user experience is "download one file, run it." The primary binary MUST be self-sufficient (PART 0 → "Self-Contained Assets"). Helper binaries are not a substitute for putting features into the primary binary; if a feature can live behind a CLI subcommand of the primary binary, it MUST.
 
@@ -801,7 +801,7 @@ No `gcc`, no C headers, no `//go:build cgo` — `go build` with `CGO_ENABLED=0` 
 | `golangci-lint run ./...` | Lint enforcement |
 | `go test ./...` | Test suite |
 | `go build ./...` | Debug build (all packages) |
-| `go build -ldflags="-s -w" -o {project_name} .` | Optimized build |
+| `go build -ldflags="-s -w" -o "$PROJECT_TMP_DIR/go/bin/{project_name}" .` | Optimized build |
 | `go build -ldflags="-s -w -X main.Version=…" …` | Release build with version injection |
 | `go vet ./...` | Vet checks |
 | `govulncheck ./...` | Vulnerability scanning |
@@ -819,11 +819,11 @@ $(GO_DOCKER) golangci-lint run ./...
 # Tests
 $(GO_DOCKER) go test ./...
 
-# Release build (artifacts land in binaries/ via the mounted workspace)
+# Release build (local output stays under the project temp root)
 $(GO_DOCKER) \
-  sh -c "GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath \
+  sh -c "mkdir -p \"$PROJECT_TMP_DIR/go/release\" && GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath \
     -ldflags=\"-s -w -X main.Version=$(VERSION)\" \
-    -o binaries/{project_name}-linux-amd64 ./src"
+    -o \"$PROJECT_TMP_DIR/go/release/{project_name}-linux-amd64\" ./src"
 
 # Run with display forwarding via the `gui` compose service, which mounts
 # the X11 / Wayland sockets and exports DISPLAY / WAYLAND_DISPLAY (see
@@ -834,6 +834,10 @@ docker compose run --rm gui go run ./src -- --ui gui
 Bare `go …` invocations on the host are forbidden by PART 0 → "No Host Toolchain or Binary Execution."
 
 ## Build Rules
+
+### Local caches and outputs
+
+Use the stable project root `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; do not add a random suffix to the root. The Makefile sets `PROJECT_TMP_DIR` to this path, reuses `$PROJECT_TMP_DIR/go/mod` for `GOMODCACHE` and `$PROJECT_TMP_DIR/go/build` for `GOCACHE`, and writes local binaries and release outputs to `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/`. Put disposable test data and coverage under `$PROJECT_TMP_DIR/runs/{run-id}/`, then remove that run directory when the command ends. At least weekly, prune only run directories older than 7 days after confirming no process or container uses them; at least monthly, inspect cache/output sizes. Use `go clean -cache` to clear the build cache; use `go clean -modcache` only when reclaiming space justifies downloading dependencies again. Never create per-run cache copies or generated output in the checkout. CI may use its ephemeral workspace for uploaded release artifacts.
 
 - **Pure Go by default** — `CGO_ENABLED=0` always; every dependency is pure Go unless a specific exception is documented in `IDEA.md` (PART 0 → "Go-Only Application")
 - Release builds use `go build` with `-ldflags="-s -w"` to strip symbols, reducing binary size
@@ -886,6 +890,7 @@ func init() {
 # BUILD_EPOCH is the single captured time source - captured once per build
 BUILD_EPOCH="$(date -u +%s)"
 
+mkdir -p "$PROJECT_TMP_DIR/go/release"
 go build \
   -buildvcs=false -trimpath \
   -ldflags="-s -w \
@@ -893,7 +898,7 @@ go build \
     -X main.CommitID=$(git rev-parse --short=7 HEAD) \
     -X 'main.BuildEpoch=${BUILD_EPOCH}' \
     -X main.OfficialSite=$(cat site.txt 2>/dev/null || true)" \
-  -o binaries/{project_name}-linux-amd64 ./src
+  -o "$PROJECT_TMP_DIR/go/release/{project_name}-linux-amd64" ./src
 ```
 
 ## Project Layout
@@ -947,7 +952,7 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 - Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-windows-arm64.exe`, `{project_name}-freebsd-amd64`, `{project_name}-freebsd-arm64` (subset acceptable only when IDEA.md narrows platform scope)
 - A static-linkage verification step is part of release: `ldd` / `otool -L` / `dumpbin /dependents` output is captured and checked against an allowlist (kernel vDSO, Apple system frameworks, Windows kernel32/user32 etc.) — anything outside the allowlist fails the release
 - No companion files (no `.so`, `.dylib`, `.dll`, no asset bundles, no font directories) ship next to the binary
-- Include aggregate `sha256.txt` and `sha512.txt` checksum files covering every published artifact, uploaded as release assets alongside the binaries
+- Include aggregate `sha256.txt` and `sha512.txt` manifests covering every other published asset, uploaded as release assets alongside the binaries; neither manifest is included in either list, and both use the same pre-captured asset list
 - Include release notes that describe actual changes
 - Include an SBOM (always — generated via `cyclonedx-gomod`; see PART 10 → "Suggested CI Steps" for the invocation). Include provenance/attestation via `actions/attest-build-provenance` when the release platform supports it; always set `provenance: false` on `docker/build-push-action` steps
 - If GUI packaging exists (MSI, DMG, AppImage, deb, rpm, etc.), the package wraps the same single static binary plus desktop integration metadata; package metadata lives in `packaging/`
@@ -1226,8 +1231,8 @@ var (
 ```makefile
 PROJECTNAME := {project_name}
 PROJECTORG  := {project_org}
-BINDIR      := binaries
-RELDIR      := releases
+BINDIR      = $(PROJECT_TMP_DIR)/go/bin
+RELDIR      = $(PROJECT_TMP_DIR)/go/release
 
 # Local builds only: VERSION env (user override, AI never sets it) > non-empty release.txt > devel rule (short commit id, "devel" outside git)
 VERSION     ?= $(shell v=; [ -r release.txt ] && v=$$(tr -d '[:space:]' < release.txt); if [ -n "$$v" ]; then echo "$$v"; else git rev-parse --short=7 HEAD 2>/dev/null || echo devel; fi)
@@ -1253,8 +1258,11 @@ DEBUG_LDFLAGS := \
   -X main.OfficialSite=$(SITE)
 DEBUG_GCFLAGS := all=-N -l
 
-GO_CACHE  ?= $(HOME)/go/pkg/mod
-GO_BUILD  ?= $(HOME)/.cache/go-build/$(PROJECTNAME)
+INTERNAL_NAME ?= $(PROJECTNAME)
+TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
+PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECTORG)/$(INTERNAL_NAME)
+GO_CACHE  ?= $(PROJECT_TMP_DIR)/go/mod
+GO_BUILD  ?= $(PROJECT_TMP_DIR)/go/build
 
 DOCKER_MEM  ?= 4g
 DOCKER_CPUS ?= 2
@@ -1269,9 +1277,13 @@ GO_DOCKER := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
 	--name $(PROJECTNAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
+	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
 	-v $(GO_CACHE):/usr/local/share/go/pkg/mod \
 	-v $(GO_BUILD):/usr/local/share/go/cache \
 	-w /app \
+	-e PROJECT_TMP_DIR=$(PROJECT_TMP_DIR) \
+	-e GOMODCACHE=/usr/local/share/go/pkg/mod \
+	-e GOCACHE=/usr/local/share/go/cache \
 	-e CGO_ENABLED=0 \
 	-e GOFLAGS=-buildvcs=false \
 	casjaysdev/go:latest
@@ -1290,8 +1302,9 @@ build:
 test:
 	@mkdir -p $(GO_CACHE) $(GO_BUILD)
 	@$(GO_DOCKER) sh -c " \
-		mkdir -p \"\$${TMPDIR:-/tmp}/$(PROJECTORG)\" && \
-		COVDIR=\$$(mktemp -d \"\$${TMPDIR:-/tmp}/$(PROJECTORG)/$(PROJECTNAME)-XXXXXX\") && \
+		mkdir -p \"$(PROJECT_TMP_DIR)/runs\" && \
+		COVDIR=\$$(mktemp -d \"$(PROJECT_TMP_DIR)/runs/run-XXXXXX\") && \
+		trap 'rm -rf \"\$$COVDIR\"' EXIT && \
 		mkdir -p \$$COVDIR/data && \
 		go test -v -cover ./... -args -test.gocoverdir=\$$COVDIR/data && \
 		go tool covdata textfmt -i=\$$COVDIR/data -o=\$$COVDIR/coverage.out && \
@@ -1677,12 +1690,15 @@ All gates execute inside the project Docker container (PART 5 → "Docker Rule")
 ```bash
 # Example (Docker-wrapped) — fails if total coverage < threshold
 THRESHOLD="${COVERAGE_MIN:-60}"
+PROJECT_TMP_DIR="${PROJECT_TMP_DIR:?set to the stable project temp root}"
+mkdir -p "$PROJECT_TMP_DIR/runs"
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD":/work -w /work "$PROJECT_IMAGE" \
-  sh -c "mkdir -p /tmp/cov && go test -cover ./... -args -test.gocoverdir=/tmp/cov && \
-    go tool covdata textfmt -i=/tmp/cov -o=/tmp/cov/coverage.out && \
-    COVERAGE=\$(go tool cover -func=/tmp/cov/coverage.out | tail -1 | awk '{print \$3}' | tr -d '%') && \
+  -v "$PWD":/work -v "$PROJECT_TMP_DIR:$PROJECT_TMP_DIR" -w /work \
+  -e PROJECT_TMP_DIR="$PROJECT_TMP_DIR" "$PROJECT_IMAGE" \
+  sh -c "COVDIR=\$(mktemp -d \"\$PROJECT_TMP_DIR/runs/run-XXXXXX\") && trap 'rm -rf \"\$COVDIR\"' EXIT && go test -cover ./... -args -test.gocoverdir=\$COVDIR && \
+    go tool covdata textfmt -i=\$COVDIR -o=\$COVDIR/coverage.out && \
+    COVERAGE=\$(go tool cover -func=\$COVDIR/coverage.out | tail -1 | awk '{print \$3}' | tr -d '%') && \
     awk -v c=\"\$COVERAGE\" -v t=\"$THRESHOLD\" 'BEGIN { exit !(c >= t) }'"
 ```
 
@@ -2229,7 +2245,7 @@ The `release` job already has `contents: write` to push assets — this covers t
 
 Tagged/manual releases should publish:
 - binaries/packages
-- aggregate `sha256.txt` and `sha512.txt` checksum files covering every artifact
+- aggregate `sha256.txt` and `sha512.txt` manifests covering every other published asset; neither manifest is included in either list
 - release notes
 - SBOM (`CycloneDX` from `cyclonedx-gomod`; `SPDX JSON` is acceptable if a project chooses that format instead) — always
 - provenance / attestation — when the release platform supports it
@@ -2343,8 +2359,8 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 
 | Required | Rule |
 |----------|------|
-| **Source** | The exact origin: URL or publisher, version, and retrieval date |
-| **Terms** | The license or terms of use. They MUST allow redistribution inside a project released under the project's license, checked against the project license and its dependencies' licenses |
+| **Source and item-level license** | Record origin, author or publisher, version, license identifier and text/reference, retrieval date, and modifications for each independently licensed item (including each page in a multi-source corpus) |
+| **Terms** | Verify the license permits this exact copying, modification, packaging, and redistribution. Independent content may keep its own license when distributed separately; attribution alone does not grant permission |
 | **Attribution** | The notice the terms require (author, license, link, changes made) |
 | **Record** | In the project's third-party notices (`LICENSE.md`, "Third-Party Licenses") and on the attribution surface (`/server/about`, or the README when the project has no web page) |
 | **Per-record provenance** | When records come from several sources, every record or file carries a `source` key that names its entry in the third-party notices |
@@ -2385,18 +2401,21 @@ Compound SPDX expressions like `MIT OR Apache-2.0` are accepted automatically wh
 
 | Denied | Reason |
 |--------|--------|
-| `GPL-2.0-*`, `GPL-3.0-*` | Strong copyleft; static linking forces the entire distributed binary to GPL, silently relicensing it away from MIT |
-| `AGPL-1.0-*`, `AGPL-3.0-*` | Strong copyleft + network-use clause; even non-distributed deployments incur source-release obligations |
-| `LGPL-2.0-*`, `LGPL-2.1-*`, `LGPL-3.0-*` | LGPL §6 under static linking requires shipping object files / a written relink offer alongside the binary, breaking the single-binary deliverable |
-| `SSPL-1.0` | Service-source copyleft; treated like AGPL for our purposes |
-| `Commons-Clause`, `BUSL-*`, `Elastic-2.0`, `Confluent-Community-*` | Source-available with commercial-use restrictions; not OSI-approved; incompatible with the "Free & open source" rule (PART 0 → "Licensing & Features") |
+| `GPL-2.0-*`, `GPL-3.0-*` | Strong copyleft may require a combined work to be distributed under GPL with corresponding source and required notices. Whether code forms a combined work depends on the facts and license; do not treat all bundled independent content as linked code |
+| `AGPL-1.0-*`, `AGPL-3.0-*` | For a covered modified or combined program, AGPL may require source access for users interacting with it over a network. It does not make every network service or independent bundled work subject to AGPL |
+| `LGPL-2.0-*`, `LGPL-2.1-*`, `LGPL-3.0-*` | LGPL can permit use with an independently licensed application when its conditions are met. Static linking generally requires a relinkable form of the application; dynamic linking and modifications have their own notice, source, and replacement conditions |
+| `SSPL-1.0` | Source-available terms impose service-related obligations; review its exact terms and do not treat it as an OSI-approved open-source license |
+| `Commons-Clause`, `BUSL-*`, `Elastic-2.0`, `Confluent-Community-*` | Source-available terms may restrict commercial use or distribution; not OSI-approved and incompatible with the "Free & open source" rule (PART 0 → "Licensing & Features") |
+| Unknown or unclassified license | Permission and conditions cannot be determined from attribution. Identify the actual license from an authoritative source or obtain written permission before use; never guess or override an unknown license without evidence |
+
+This denylist is the default gate for code dependencies. It does not automatically prohibit a separable manual, dataset, font, image, or other independent work distributed alongside the application under its own license. Record item-level provenance and license, preserve required notices, and verify that the license permits the actual copy, modifications, format, and distribution. If the work is adapted into or combined with project code, assess the resulting work under the applicable licenses before inclusion.
 
 ### IDEA.md Exception Path
 
 A project MAY use a denylisted module only if **all** of:
 
 1. `IDEA.md` adds (or extends) the `**License exceptions:**` block under `## Business logic`, naming the module, the upstream license, and the rationale (IDEA.md keeps exactly three top-level sections — this is a block, never a new `##` section)
-2. The exception explicitly accepts the consequence — e.g., "this binary is distributed under GPL-3.0; the project's MIT claim applies only to the source we author, not the published binary" — and `IDEA.md ## Project variables` adds (or updates) the variable `distribution_license` accordingly. `distribution_license` is an exception-only variable: it is not part of the required-keys list and is present only in projects that have taken a license exception
+2. Record the actual licensing outcome. If the integration requires the combined application to be distributed under a copyleft license, `IDEA.md ## Project variables` adds or updates `distribution_license` and the release materials state that license. If the license permits the application code to remain MIT while the library or content stays separately licensed, record the separate terms and meet all relinking, replacement, source, notice, and other applicable conditions; do not claim the third-party work is MIT. `distribution_license` is needed only when the application distribution license changes.
 3. README, `LICENSE.md`, and any user-visible "About" surface are updated to reflect the actual distribution license, not just the source license
 4. Any tooling configuration (e.g., `golangci-lint` import ban config) is updated with a scoped allow entry for the specific module + version, not a blanket category unblock
 
@@ -2511,10 +2530,11 @@ Drift between `go.sum` and the generated section of `LICENSE.md` is a CI failure
 - [ ] CLI works for non-interactive/scripted use
 - [ ] Privilege escalation is optional and explicit-request only
 - [ ] Config/data/cache/log paths use per-user defaults unless system scope was explicitly requested
+- [ ] One stable temp root is `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; build, test, and CI reuse the canonical Go caches, and run-specific children are removed after use
 - [ ] All assets (fonts, icons, themes, default config, schemas, locales) are embedded at compile time via `//go:embed`
 - [ ] Dependencies are pure Go where a viable pure-Go package exists (PART 5 → "Pure-Go Library Stack"); each C-dependent package is justified in IDEA.md
 - [ ] `go mod graph` was reviewed — no surprise transitive C or CGO dependencies
-- [ ] No GPL / AGPL / LGPL / SSPL / BUSL / source-available dep was added without an IDEA.md `**License exceptions:**` entry and an updated `distribution_license` (PART 11 → "License Compliance")
+- [ ] Every copyleft or source-available code dependency has the required license review and scoped exception; `distribution_license` reflects the actual application distribution license only when that license changes (PART 11 → "License Compliance")
 - [ ] User-visible licenses surface exists: CLI `--licenses`, TUI "Licenses" entry, GUI "About → Open Source Licenses" — all reading the same embedded `LICENSE.md`
 - [ ] App runs end-to-end from the binary alone on an air-gapped machine — no first-run downloads
 - [ ] No plugin or runtime extension loading from disk unless IDEA.md defines a hardened plugin contract
@@ -2557,11 +2577,11 @@ reports a clean result. Invoke the `go-lint` agent before running `gitcommit`; a
 - [ ] CI version comes from the pushed tag (`v` stripped); only the Makefile reads `release.txt`
 - [ ] Official site comes from `site.txt` when present
 - [ ] Release notes match actual changes
-- [ ] Aggregate `sha256.txt` and `sha512.txt` checksum files are published, covering every artifact
+- [ ] Aggregate `sha256.txt` and `sha512.txt` manifests are published, covering every other artifact and excluding both manifests from their lists
 - [ ] Each release artifact is a single statically linked binary — no companion `.so` / `.dylib` / `.dll` / asset bundle
 - [ ] Static-linkage check (`ldd` / `otool -L` / `dumpbin /dependents`) was run and recorded for every published target
 - [ ] `LICENSE.md` regenerated and committed if `go.sum` changed; CI license-drift check is green
-- [ ] Distributed binary's actual license matches what README and "About" claim (no silent GPL/LGPL relicensing via a transitive module)
+- [ ] Release materials accurately identify the project license and separately licensed components; required copyleft, source, relinking, replacement, and notice obligations are met
 - [ ] Artifact filenames follow `{project_name}-{platform}-{arch}{.ext}` with no OS suffix tokens
 - [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-darwin-{amd64,arm64}`, `{project_name}-windows-{amd64,arm64}.exe`, `{project_name}-freebsd-{amd64,arm64}`)
 - [ ] SBOM generated via `cyclonedx-gomod` and published with the release; provenance/attestation included when the platform supports it
@@ -2577,7 +2597,7 @@ reports a clean result. Invoke the `go-lint` agent before running `gitcommit`; a
 - a proposed dependency would force CGO, dynamic linking into the release binary, or a runtime asset alongside the binary
 - a feature request implies shipping multiple files, an installer-only flow, or a first-run download
 - a proposed GUI toolkit only supports X11 or only supports Wayland — not both
-- a proposed dependency is GPL / AGPL / LGPL / SSPL / BUSL / source-available — flag the license-relicensing implication before adding (PART 11 → "License Compliance")
+- a proposed copyleft or source-available code dependency — review its exact integration and obligations before adding it; independently bundled content follows the item-level provenance and license rules (PART 11 → "License Compliance")
 
 ## Success Criteria
 
