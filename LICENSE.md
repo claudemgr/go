@@ -39,7 +39,7 @@ Attribution is required; derivative databases must carry the same CC BY-SA 4.0 l
 
 ### PDDL (Public Domain Dedication and License)
 
-Files: `user-country.mmdb`, `server-country.mmdb`, `iptoasn-country.mmdb`, `origin-asn.mmdb`, `iptoasn-asn.mmdb`
+Files: `user-country.mmdb`, `server-country.mmdb`, `origin-asn.mmdb`
 
 Licensed under the [Open Data Commons Public Domain Dedication and License (PDDL) v1.0](https://opendatacommons.org/licenses/pddl/1-0/).
 No restrictions; no attribution required.
