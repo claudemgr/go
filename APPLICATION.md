@@ -1062,9 +1062,9 @@ There is no opt-out. Unnamed or persistent build/test containers are a spec viol
 **Container discipline (keep usage low):**
 
 - Steps that belong together run in ONE container (`sh -c "a && b && c"`), never a container per step (format, then lint, then one package's tests)
-- The test gate (`make test`) runs ONCE per finished change set; a failure is fixed, then the full gate runs again
-- At most ONE toolchain container per repository at a time; sub-agents and forks never start containers
-- Every run is bounded: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)`, and a script or ad-hoc run does the same, so a hung step cannot hold a container for hours
+- The bounded routine test gate (`make test`) runs ONCE per finished change set and excludes load, stress and soak tests; `INCUS_TESTS=1` selects Incus checks only and never enables a soak. A failure is fixed, then the full gate runs again
+- At most ONE toolchain container for this project at a time; coordinate only within this repository. Independent repositories may run concurrently and must not wait on a host-wide make/container lock. Sub-agents and forks never start containers
+- Every routine container run is bounded: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)`. Long performance, stress and soak checks are explicit, manually started runs with their own documented resource and time limits; they are excluded from `make test` and its container
 - Any script that starts a container, sidecar, network or volume removes it in a `trap cleanup EXIT INT TERM` handler registered before the first one starts, so a failed or interrupted run leaves nothing behind
 - A leftover container is found with `docker ps -a --filter "name=^${PROJECT_NAME}-"` and removed by its exact name, never by pattern and never with `prune`
 - Before reporting a task done, that listing is empty
