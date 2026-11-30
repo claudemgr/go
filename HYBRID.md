@@ -358,7 +358,7 @@ No dynamic runtime dependencies (no libc requirement beyond what static linking 
 
 Core application assets — UI templates, static web assets, fonts, icons, themes, JSON schemas, i18n locale files, default config — are embedded via `//go:embed` at build time. A new install on an air-gapped machine MUST work end-to-end (native UI AND server mode) with only the binary present: no CDN or network fetch is required to render a page, start the server, or use the CLI/TUI/GUI.
 
-**Scoped exception — operational security/threat-intelligence data:** GeoIP databases, IP/domain blocklists, CVE feeds, and vulnerability-scanner databases (e.g., Trivy DB) are explicitly NOT embedded and NOT required for first-run functionality. They are optional, externally-sourced, frequently-changing datasets downloaded on first run (when enabled) and kept current by the built-in scheduler (see PART 17 and PART 18). This is not a violation of the self-contained-assets rule: the binary functions fully without them (with the corresponding security features degraded to "disabled" until the data is fetched), and the air-gapped guarantee applies to *core product function*, not to *optional live threat intelligence*. Document any such exception in `IDEA.md` under a "Runtime Data Sources" note.
+**Scoped exception — operational security/threat-intelligence data:** GeoIP databases, IP/domain blocklists, CVE feeds, and vulnerability-scanner databases (e.g., Trivy DB) are explicitly NOT embedded and NOT required for first-run functionality. They are externally sourced, frequently changing datasets downloaded on first run and kept current by the built-in scheduler (see PART 17 and PART 18). This is not a violation of the self-contained-assets rule: GeoIP remains always active, but country lookup is unavailable until its dataset is fetched; other threat-intelligence checks report unavailable or degraded until their data is available. The air-gapped guarantee applies to *core product function*, not to live threat intelligence. Document any such exception in `IDEA.md` under a "Runtime Data Sources" note.
 
 ### Licensing & Features
 
@@ -1251,7 +1251,7 @@ A HYBRID project's application persona may implement one, two, or all three of G
 | Default behavior (service/non-interactive invocation, or explicit `serve`) | Starts the embedded server; auto-creates `server.yml` and required directories on first run; prints a startup banner; PID file on by default; handles standard signals for graceful shutdown |
 | Windows double-click | Opens a console window showing server/app status as appropriate to the persona started |
 | Embedded assets | Templates, static web assets, fonts, icons, i18n locales, default config — embedded via `//go:embed` (PART 0) |
-| External runtime data | GeoIP/blocklist/CVE/Trivy databases — explicitly excluded from embedding, scheduler-downloaded when enabled (PART 0, PART 17, PART 18) |
+| External runtime data | GeoIP/blocklist/CVE/Trivy databases — explicitly excluded from embedding, scheduler-downloaded on first run (PART 0, PART 17, PART 18) |
 | Setup wizard | The CLI surface is the persona that carries an interactive first-run setup wizard (see PART 8); the server persona presents status only on its console, never an interactive prompt — though when server admin is enabled it additionally serves the one-time token-based web setup wizard over HTTP (PART 28) |
 
 ## Binary-Specific Behavior
@@ -2748,7 +2748,7 @@ mode <mode>                           - Set application mode
   production                          - Normal operation (default)
   development                         - Verbose logging (debug endpoints require the debug flag)
 
-setup                                 - Reset server configuration (first-run or root only)
+setup                                 - Initialize first-run setup or perform privileged admin recovery; never reset existing configuration
 
 Examples:
   {project_name} --maintenance backup
@@ -4206,7 +4206,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | Variable | Description |
 |----------|-------------|
 | `NO_COLOR` | Disable ANSI color output when set and non-empty (see PART 8) |
-| `TERM` | Terminal type; `TERM=dumb` disables ALL ANSI escapes and forces CLI mode (see PART 4); only explicit CLI `--color=yes` re-enables color sequences (config `output.color: yes` does not override `TERM=dumb`) |
+| `TERM` | Terminal type; `TERM=dumb` forces CLI mode and blocks configured ANSI color and all emojis. On a TTY, only explicit CLI `--color=yes` restores ANSI color; it never enables emojis or other terminal features |
 | `DOMAIN` | FQDN override (highest priority for hostname resolution) |
 | `PORT` | Listen port, read at EVERY startup (same format as `--port`): precedence is the `--port` flag, then `PORT`, then the early config peek of `server.port`, then the context default. In a container this is the one listener override |
 | `LISTEN` | Listen address, read at EVERY startup: precedence is the `--address` flag, then `LISTEN`, then the early config peek of `server.address`, then `[::]` |
@@ -4396,7 +4396,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | **Early read** | The early config read (PART 8 startup, step 8e) never opens `secrets.yml`: it needs only `server.port`, `server.address`, `server.daemonize` and `server.pidfile`, plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port` |
 | **Permissions** | Always `0600` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start |
 | **Reload** | The file watcher watches it with `server.yml`, `yaml.d/` and `assets/`; a change re-merges everything and an invalid result keeps the last good config |
-| **Backup** | Included in every backup whenever it exists (PART 20 → "Backup Contents"), so a restore brings back the encryption key and every other secret. `server.token` is the one exception: it is blanked in the backup copy, the key stays with an empty value (PART 11), and a restore keeps the target host's own token, or generates one (printed once) when it has none |
+| **Backup** | Included in every backup whenever it exists (PART 20 → "Backup Contents"), so a restore brings back the encryption key and other secrets. `server.token` and `server.backup.encryption_password` are blanked in the backup copy (PART 20); a restore keeps the target host's own token, or generates one (printed once) when it has none. Restore of an encrypted archive requires the operator to set a new scheduled-backup password, which is stored encrypted in `secrets.yml` |
 | **Never exposed** | Secret values are never logged, never printed by `--config` (shown as `********`), and never returned by any API response (PART 11) |
 ### Connection Strings (database and cache)
 
@@ -4834,7 +4834,7 @@ ENTRYPOINT [ "tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh" ]
 | `--maintenance backup` | ❌ No | Can write to backup dir? (already owned) | N/A |
 | `--maintenance restore` | 🔐 Auth | Requires `server.token` OR root OR first-run | N/A |
 | `--maintenance update` | ⚠️ Check | Can write to binary path? | None (error) |
-| `--maintenance setup` | 🔐 Auth | Only first-run OR root | N/A |
+| `--maintenance setup` | 🔐 Auth | First-run initialization; installed server requires root + typed recovery-scope confirmation; a one-time token only completes initiated password/API recovery | N/A |
 | `--maintenance mode` | 🔐 Auth | Requires `server.token` OR root | N/A |
 | `--maintenance pgp <action>` | 🔐 Auth | Requires `server.token` OR root | N/A |
 | `--maintenance security <action>` | 🔐 Auth | Requires `server.token` OR root | N/A |
@@ -4857,27 +4857,28 @@ ENTRYPOINT [ "tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh" ]
 
 | Operation | Danger | Authorization Required |
 |-----------|--------|----------------------|
-| `--maintenance setup` | Resets server configuration to defaults | First-run only OR root |
+| `--maintenance setup` | Initializes first-run state or recovers selected admin credentials; never resets existing configuration | First-run only OR root with typed confirmation |
 | `--maintenance restore` | Overwrites ALL data | `server.token` OR root OR empty database |
 | `--maintenance mode` | Changes server behavior | `server.token` OR root |
 | `--maintenance pgp export private` / `import` / `delete` | Exposes, replaces, or destroys the security private key | `server.token` OR root + typed confirmation |
 | `--maintenance secret rotate installation_secret` / `encryption_key` | Rotates a root secret or the at-rest encryption key | `server.token` OR root + typed confirmation |
 | `--maintenance token revoke <prefix>` | Revokes one resource owner token | `server.token` OR root + typed confirmation (the operator types the prefix; `--yes` skips the prompt for scripts) |
 
-**Setup authorization flow:**
+**Setup authorization flow:** `--maintenance setup` initializes only missing first-run state. On an installed server, root must confirm the requested admin-recovery scope; only the selected primary-admin credential or, as a separate explicit recovery action, its MFA state may change, with an audit event. The command never resets existing `server.yml`, `yaml.d/`, `secrets.yml` or keys, database rows, resources, accounts, or unrelated tokens. Configuration re-setup requires a separately named command with its own destructive scope and confirmation; `setup` is not that command.
 
 ```
 User runs: {project_name} --maintenance setup
 
 Binary checks:
-├─ Is database empty (no resources exist)?
-│   └─ YES → Allow setup (first-run)
-├─ Is user root/admin?
-│   └─ YES → Allow setup (requires confirmation)
-└─ NO authorization → Reject with:
-   "Setup already completed. To reconfigure:
-    1. Edit server.yml directly and restart the server
-    2. Run as root: sudo {project_name} --maintenance setup"
+├─ Is first-run setup state missing?
+│   └─ YES → Initialize only missing state; preserve existing config files
+├─ Is the operator root?
+│   └─ YES → Start selected primary-admin recovery after typed confirmation
+├─ Is a valid one-time recovery token supplied?
+│   └─ YES → Complete only the initiated password/API recovery and consume the token
+└─ Otherwise → Reject with:
+   "Setup is for first-run initialization or privileged admin recovery, not configuration reset.
+    Edit server.yml or yaml.d/ drop-ins and restart to reconfigure."
 ```
 
 **Restore authorization flow:**
@@ -4919,7 +4920,7 @@ Binary checks:
 
 | Attack | Without Auth | With Auth |
 |--------|-------------|-----------|
-| Malicious user runs setup | Corrupts server configuration | ❌ Blocked (setup already done) |
+| Malicious user runs setup | Attempts unauthorized initialization or primary-admin recovery; setup cannot reset configuration | ❌ Blocked without first-run state or privileged recovery authorization |
 | Malicious user restores bad backup | Overwrites database, takes over | ❌ Blocked (needs `server.token` or root) |
 | Malicious user enables dev mode | Relaxes host validation (dev TLDs, localhost) — debug endpoints stay off (only `--debug` enables them) | ❌ Blocked (needs `server.token` or root) |
 
@@ -5293,7 +5294,7 @@ server:
         # Daily: 5:00 AM
         schedule: "0 5 * * *"
         retry_on_fail: true
-        retry_delay: 1h
+        retry_delay: 5m
 
       # Maintenance tasks
       log_rotation:
@@ -5482,7 +5483,7 @@ logging:
 | `--help` | `-h` | — | Show help and exit 0 |
 | `--version` | `-v` | — | Show version and exit 0 |
 | `--debug` | — | — | Enable debug output |
-| `--color` | — | `auto` (default) / `yes` / `no` | Color output — `auto`: TTY detect; `yes`: force on; `no`: force off and remove emojis |
+| `--color` | — | `auto` (default) / `yes` / `no` | ANSI color output — `auto`: TTY detect; `yes`: force on only when stdout is a TTY; `no`: force ANSI off (emoji behavior is controlled separately) |
 
 - `--color auto` and `--color=auto` (space and `=` forms) must both work — stdlib `flag` and `cobra`/`pflag` both handle this natively; no extra parsing needed either way.
 - **No escalation** — `--help` and `--version` must never be gated behind privilege checks; never call `sudo`, require root/admin, or check `os.Getuid()` before help/version output.
@@ -7624,9 +7625,9 @@ The client binary applies the same pre-scan to its own command flags (PART 32). 
 | **Clean machine output** | With `--output json` (or any non-text format) stdout holds ONLY the document; errors stay on stderr, so `command \| jq` never reads a diagnostic |
 | **A non-zero exit has a reason** | Every non-zero exit is preceded by one line on stderr saying what failed (`Error: {what failed}` for the CLI, `{program}: {what failed}` for the server binary, `ERROR: {what failed}` for a script). User-facing binaries localize it (i18n); a script prints English |
 | **Help and usage** | `--help` and `--version` asked for explicitly: stdout, exit `0`. A usage error (bad flag, missing argument, or unknown child command after a recognized parent command) prints the one-line problem and a usage hint to stderr and exits `2`. In a CLI that supports bare search terms, a recognized command takes precedence; an unmatched first word is search input, and `-- <term>` explicitly searches for a term that matches a command name |
-| **Color and emoji output** | Automatic color and emoji output requires stdout to be a TTY. Explicit `--color=yes` or `output.color: yes` may emit color to redirected stdout; only the CLI flag overrides `TERM=dumb`. Explicit `output.emoji: true` may emit emojis to redirected stdout, but never overrides `TERM=dumb`. `NO_COLOR` disables automatic color/emojis; explicit color settings override it, as does explicit `output.emoji` for emojis. `--color=no` and `output.emoji: false` force them off |
+| **Color and emoji output** | stdout must be a TTY for ANSI color or emojis; CLI/config cannot enable either for pipes or files. `--color=no` always disables color. On a TTY, only CLI `--color=yes` overrides `NO_COLOR` and `TERM=dumb` for ANSI; it never enables emoji or other terminal features. On a non-dumb TTY, explicit `output.color` and `output.emoji` may override `NO_COLOR` for their own output only |
 | **Logging is separate** | Log files, console log lines and their levels follow the logging PART; this section governs what a command prints as its own output. A fatal startup failure is printed to stderr before the process exits AND logged |
-| **`--status`** | Healthy: the result on stdout, exit `0`. Unhealthy: the reason on stderr, exit `1` |
+| **`--status`** | Healthy: the result on stdout, exit `0`. Unhealthy: the reason on stderr, exit `1`. The update field follows “Persisted Update Check Result” and never makes a network request |
 
 ### Exit Codes
 
@@ -7659,84 +7660,64 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 
 **All binaries (server, client) MUST respect the [NO_COLOR](https://no-color.org/) standard.**
 
-When `NO_COLOR` is set and non-empty, automatic ANSI color and emoji output is disabled regardless of TTY. Explicit CLI `--color=yes` or `output.color: yes` overrides `NO_COLOR` for color, and explicit `output.emoji` overrides it for emojis; `TERM=dumb` still disables emojis and blocks configured color, while explicit CLI `--color=yes` is the sole TERM=dumb override.
+All output policy applies to stdout. ANSI color and emoji output are allowed only when stdout is a TTY; no CLI flag or config setting enables either for a pipe or file. `--color=no` always disables ANSI color. On a TTY, `--color=yes` is the only ANSI override for non-empty `NO_COLOR` and `TERM=dumb`; it does not enable emojis, TUI, cursor control, or other terminal features. `TERM=dumb` blocks configured color and all emojis. On a non-dumb TTY, explicit `output.color` may override `NO_COLOR`; explicit `output.emoji` may override `NO_COLOR` for emojis only. Otherwise non-empty `NO_COLOR` disables automatic color and emojis; with no override, both are enabled on a capable TTY.
 
-| Condition on an interactive stdout with automatic settings | Colors | Emojis |
+| Condition on stdout | Colors | Emojis |
 |-----------|--------|--------|
-| `NO_COLOR` unset | Enabled | Enabled |
-| `NO_COLOR=""` (empty) | Enabled | Enabled |
-| `NO_COLOR=1` | **Disabled** | **Disabled** |
-| `NO_COLOR=anything` | **Disabled** | **Disabled** |
+| Not a TTY (pipe or file), regardless of CLI/config | **Disabled** | **Disabled** |
+| TTY, `TERM=dumb` | Disabled unless CLI `--color=yes` | **Disabled** |
+| TTY, non-dumb TERM, `NO_COLOR` unset or empty | Enabled unless explicitly disabled | Enabled unless explicitly disabled |
+| TTY, non-dumb TERM, `NO_COLOR` non-empty, automatic settings | **Disabled** | **Disabled** |
+| TTY, non-dumb TERM, `NO_COLOR` non-empty, explicit config setting | `output.color` value | `output.emoji` value |
 
 **Priority order (highest to lowest):**
 
 | Priority | Source | Example |
 |----------|--------|---------|
-| 1 | CLI flag | `--color=yes`, `--color=no` (`--color=yes` also overrides `TERM=dumb`, for color sequences only; every other `TERM=dumb` restriction stays) |
-| 2 | `TERM=dumb` guard | Disables configured color and all emojis; only the CLI `--color=yes` override is allowed |
-| 3 | Project environment variable (CLI binaries) | `{PROJECT_NAME}_OUTPUT_COLOR=no` (applied by the loader as the value of `output.color`, so `ColorEnabled` keeps its signature) |
-| 4 | Config file | `output.color: no` (the string enum `auto`, `yes` or `no`, default `auto`, the same values as `--color`; `ColorEnabled` receives `yes` as true, `no` as false and `auto` as nil) |
-| 5 | `NO_COLOR` env var | `NO_COLOR=1` (a standard, not a project variable: it ranks after explicit color settings) |
-| 6 | Auto-detect | stdout TTY check and terminal type |
+| 0 | stdout capability gate | Non-TTY stdout disables ANSI and emojis; no explicit setting can override it |
+| 1 | CLI color flag on a TTY | `--color=no` disables ANSI; `--color=yes` enables ANSI even with `NO_COLOR` or `TERM=dumb`, but does not enable emojis |
+| 2 | `TERM=dumb` guard | Blocks configured color and all emojis; only CLI `--color=yes` may override it for ANSI color |
+| 3 | Project environment variable / config | `{PROJECT_NAME}_OUTPUT_COLOR` is loaded as `output.color`; explicit `output.color` may override `NO_COLOR` only on a non-dumb TTY |
+| 4 | `NO_COLOR` env var | Any non-empty value disables automatic ANSI and emoji output |
+| 5 | Auto-detect | On a capable TTY, ANSI and emojis default to enabled; otherwise they are disabled |
 
 **Implementation (ALL binaries):**
 
 ```go
-// ColorEnabled checks if color output should be used
+// ColorEnabled checks if color output should be used.
 func ColorEnabled(forceColor *bool) bool {
-    // 1. CLI flag overrides everything
+    // ANSI output is never enabled for a pipe or file.
+    if !term.IsTerminal(int(os.Stdout.Fd())) {
+        return false
+    }
+    // An explicit CLI no always disables color; CLI yes is the sole override for NO_COLOR and TERM=dumb.
     if forceColor != nil {
         return *forceColor
     }
-
-    // 2. TERM=dumb blocks configured color; only the explicit CLI flag above can override it
     if os.Getenv("TERM") == "dumb" {
         return false
     }
-
-    // 3. Config file (if applicable)
     if cfg := GetConfig(); cfg != nil && cfg.Output.ColorSet {
         return cfg.Output.Color
     }
-
-    // 4. NO_COLOR env var (non-empty = disable)
     if os.Getenv("NO_COLOR") != "" {
         return false
     }
-
-    // 5. Auto-detect: TTY + TERM support
-    if !term.IsTerminal(int(os.Stdout.Fd())) {
-        return false
-    }
-    if os.Getenv("TERM") == "dumb" {
-        return false
-    }
-
     return true
 }
 
-// EmojiEnabled checks if emoji output should be used
+// EmojiEnabled checks if emoji output should be used.
 func EmojiEnabled() bool {
-    // 1. TERM=dumb disables emojis and nothing overrides it (the no-emoji rule for dumb terminals)
-    if os.Getenv("TERM") == "dumb" {
+    // Emojis are never enabled for a pipe, file, or TERM=dumb.
+    if !term.IsTerminal(int(os.Stdout.Fd())) || os.Getenv("TERM") == "dumb" {
         return false
     }
-
-    // 2. An explicit config value wins over NO_COLOR: true forces emojis on, false forces them off
     if cfg := GetConfig(); cfg != nil && cfg.Output.EmojiSet {
         return cfg.Output.Emoji
     }
-
-    // 3. NO_COLOR disables emojis (practical plain output)
     if os.Getenv("NO_COLOR") != "" {
         return false
     }
-
-    // 4. Automatic emoji output requires an interactive stdout
-    if !term.IsTerminal(int(os.Stdout.Fd())) {
-        return false
-    }
-
     return true
 }
 ```
@@ -7757,7 +7738,7 @@ output:
   emoji: true
 ```
 
-**Note:** For disabling ALL ANSI escapes (not just colors), use `TERM=dumb`. See PART 7 "TERM=dumb Handling".
+**Note:** For disabling ANSI color and terminal-control sequences, use `TERM=dumb`; only `--color=yes` may restore color on a terminal. See PART 7 "TERM=dumb Handling".
 
 **Testing:**
 ```bash
@@ -7767,7 +7748,7 @@ output:
 # Colors and emojis disabled via NO_COLOR
 NO_COLOR=1 {project_name} --status
 
-# Colors forced on (overrides NO_COLOR for colors only)
+# Colors forced on (TTY only; TERM=dumb requires CLI --color=yes)
 NO_COLOR=1 {project_name} --status --color=yes
 
 # Colors forced off (explicit)
@@ -8189,7 +8170,7 @@ PHASE 3: Handle maintenance commands (NO startup)
    ├─ --maintenance restore    → restore data, exit
    ├─ --maintenance update     → update binary, exit
    ├─ --maintenance mode       → set mode, exit
-   ├─ --maintenance setup      → reset server configuration, exit
+   ├─ --maintenance setup      → initialize first-run state or perform privileged admin recovery, exit
    ├─ --maintenance pgp        → manage PGP keypair, exit
    ├─ --maintenance security   → manage security reports, exit
    ├─ --maintenance secret     → rotate a project secret, exit
@@ -9450,6 +9431,16 @@ CREATE TABLE IF NOT EXISTS scheduler_history (
 CREATE INDEX IF NOT EXISTS idx_scheduler_history_task ON scheduler_history(task_id);
 CREATE INDEX IF NOT EXISTS idx_scheduler_history_started ON scheduler_history(started_at);
 
+-- Last successful release-channel check, consumed by --status without network access.
+CREATE TABLE IF NOT EXISTS update_check_state (
+    id              TEXT PRIMARY KEY,
+    channel         TEXT NOT NULL,
+    current_version TEXT NOT NULL,
+    latest_version  TEXT NOT NULL,
+    available       INTEGER NOT NULL,
+    checked_at      INTEGER NOT NULL
+);
+
 -- Keep only last 100 runs per task (run periodically via scheduler)
 -- DELETE FROM scheduler_history WHERE id NOT IN (
 --     SELECT id FROM (
@@ -9751,7 +9742,7 @@ func buildHealthResponse() *HealthResponse {
 
         // Features (PUBLIC only - do NOT include /server/metrics)
         Features: FeaturesInfo{
-            GeoIP:         cfg.Features.GeoIP.Enabled,
+            GeoIP:         true,
             Tor: TorInfo{
                 // true when a tor binary was found (no toggle)
                 Enabled:  torManager.Enabled(),
@@ -10220,8 +10211,8 @@ DOMAIN=myapp.com,www.myapp.com,api.myapp.com
 | Behavior | Description |
 |----------|-------------|
 | First domain is primary | Used as `{fqdn}` and `GetBaseDomain()` |
-| Auto-infer wildcard | Same base domain → `*.myapp.com` |
-| Learning | A `DOMAIN` list of two or more entries skips learning entirely. A single `DOMAIN` fixes `{fqdn}` and learns only its subdomains from requests |
+| Auto-infer wildcard | Infer `*.base` only when at least two valid hostnames share the same eTLD+1 and at least one is a strict subdomain of that base |
+| Learning | Two or more explicit `DOMAIN` entries skip learning. With one explicit `DOMAIN`, learn only strict subdomains from requests via trusted proxies. With no explicit `DOMAIN`, infer only from trusted-proxy learned hosts |
 | CORS auto-configured | All listed domains added to allowed origins |
 | Validate on startup | Invalid domains cause startup warning |
 
@@ -10230,11 +10221,11 @@ DOMAIN=myapp.com,www.myapp.com,api.myapp.com
 ```bash
 # Explicit list - skips learning
 DOMAIN=myapp.com,www.myapp.com,api.myapp.com
-# Result: fqdn=myapp.com, wildcard=*.myapp.com
+# Result: fqdn=myapp.com, wildcard=*.myapp.com (a strict subdomain is explicit)
 
 # Single domain - still learns subdomains from requests
 DOMAIN=myapp.com
-# Result: fqdn=myapp.com, wildcard learned if www/api seen
+# Result: fqdn=myapp.com; wildcard becomes *.myapp.com only after a strict subdomain is learned from a trusted proxy
 
 # Not set - full auto-detection
 # Result: learned from reverse proxy headers
@@ -10408,7 +10399,7 @@ This properly handles complex suffixes like `.co.uk`, `.com.au`, `.org.uk`, etc.
 | Valid | Invalid |
 |-------|---------|
 | `api.example.com` | `192.168.1.1` (IP address) |
-| `localhost` | `myhost` (single-label, not localhost) |
+| `localhost`, exact `{project_name}` | any other single-label host |
 | `dev.local` | `devbox` (single-label) |
 | `app.test` | |
 | `staging.internal` | |
@@ -10418,7 +10409,7 @@ This properly handles complex suffixes like `.co.uk`, `.com.au`, `.org.uk`, etc.
 | Mode | Rules |
 |------|-------|
 | **Production** | Must have valid public suffix (ICANN TLD), no IPs, no dev TLDs |
-| **Development** | Must have dot OR be localhost, no IPs, dev TLDs allowed |
+| **Development** | Must have a dot, be `localhost`, or exactly equal `{project_name}`; no IPs, dev TLDs allowed |
 
 **Internal/Dev-Only TLDs (blocked in production):**
 - `localhost` (literal)
@@ -10466,6 +10457,11 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
     // Handle localhost
     if lower == "localhost" {
         return devMode
+    }
+
+    // Allow only the exact project name as a single-label development host.
+    if devMode && projectName != "" && lower == strings.ToLower(projectName) {
+        return true
     }
 
     // Must contain at least one dot
@@ -10526,7 +10522,8 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
 | `localhost` | ✗ | ✓ | Dev only |
 | `co.uk` | ✗ | ✗ | No eTLD+1 (suffix only) |
 | `192.168.1.1` | ✗ | ✗ | IP address |
-| `myhost` | ✗ | ✗ | No dot (single-label) |
+| `{project_name}` | ✗ | ✓ | Exact project name is permitted only as a development `DOMAIN` value |
+| other single-label | ✗ | ✗ | No dot and not the exact project name |
 
 **Note:** DOMAIN and HOSTNAME environment variables MUST pass host validation for the current mode, and an environment value never carries an overlay TLD (`.onion`, `.i2p`, `.exit`): `IsValidHost` accepts those for internal validation only, so the environment loader rejects them before calling it. Invalid values are skipped with ONE warning at startup (`DOMAIN` entries and `HOSTNAME` alike) and detection continues to the next source.
 
@@ -10812,11 +10809,13 @@ userAgent := fmt.Sprintf("%s-cli/%s", projectName, version)
 | Step | Action |
 |------|--------|
 | 1. Discover | CLI's `/api/autodiscover` response includes `cli_versions: { "linux-amd64": {"version": "1.2.3", "sha256": "..."}, ... }` and `cli_min_version` (the value of `server.update.cli_min_version`; omitted or empty means no minimum is enforced). CLI checks on every start (it's short-lived; no separate poll loop needed) and additionally on `{project_name}-cli --update check`. |
-| 2. Decide | If `current_version < cli_versions[os-arch].version`: prompt the user (interactive) OR auto-update silently (when `update.auto: true` AND the run is non-interactive; `update.auto` is the consent and nothing earlier is required). If `current_version < cli_min_version`: refuse to make further requests until updated; print "this CLI is too old; the server requires {min_version} — run '{project_name}-cli --update yes' to upgrade." |
+| 2. Decide | Compare versions using the channel-aware rules below. If an update is available, prompt the user (interactive) OR auto-update silently (when `update.auto: true` AND the run is non-interactive; `update.auto` is the consent and nothing earlier is required). If below `cli_min_version`, refuse further requests until updated and print the existing upgrade message. |
 | 3. Download | Fetch `/api/{api_version}/cli/binaries/{filename}` (`{filename}` is `{project_name}-cli-{os}-{arch}[.exe]`) over HTTPS. Save to a tmp path (`${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}/cli.update.tmp` per the spec's tmp-dir rules). |
 | 4. Verify SHA-256 | Same `verifyChecksum()` from PART 21 — match against the `sha256` from autodiscover. Mismatch → delete temp, abort with stderr error. |
 | 5. Atomic swap | Same platform-specific `replaceBinary()` from PART 21. The CLI is user-installed (typically `/usr/local/bin/` or `~/bin/`) — if the user lacks write permission to the install path, CLI prints "you do not have permission to update {binary_path}; ask your admin or move the binary to a writable path" and exits cleanly. |
 | 6. Re-exec | After successful replace, CLI `exec`s the new binary with the original argv to continue the in-progress command. (Server restarts via service manager; CLI just re-execs since it's foreground.) |
+
+**Channel-aware version comparison:** the CLI follows the server's published channel. For `stable`, parse `X.Y.Z` as numeric SemVer and compare major, minor, then patch; for `beta`, require the fixed-width UTC format `YYYYMMDDHHMMSS-beta` and compare the 14-digit timestamps numerically; for `devel`, short commit IDs have no ordering, so a different published ID means an update is available and `cli_min_version` is an exact required-ID match. A non-empty `cli_min_version` must use the active channel's format; invalid or cross-channel values are rejected as configuration errors. Never lexically or numerically order a devel commit ID.
 
 **Configuration (`cli.yml`):**
 
@@ -11070,7 +11069,7 @@ func detectMode(args []string) string {
 |------|-----------|--------------|
 | **GUI** | Native display available, CLI binary only | X11, Wayland, Windows, macOS |
 | **TUI** | Terminal available, interactive | TTY, SSH, mosh, screen, tmux |
-| **CLI** | Command provided or piped output | Any environment |
+| **CLI** | Command provided or piped output | Any environment; ANSI and emojis require stdout TTY |
 | **Headless** | No display, no TTY | Daemon, service, cron |
 
 #### Platform Detection
@@ -11397,7 +11396,7 @@ if env.IsAutoDetectDisplayModeGUI() {
 } else if env.IsAutoDetectDisplayModeTUI() {
     // Launch bubbletea TUI
 } else if env.IsAutoDetectDisplayModeCLI() {
-    // Text output with colors
+    // Text output; ANSI and emojis follow stdout TTY and PART 8 policy
 } else {
     // DisplayModeHeadless (no display, no TTY, no command given) - usage error, exit 2: the interactive app cannot run
 }
@@ -11409,7 +11408,7 @@ if env.IsAutoDetectDisplayModeGUI() {
 |-------------|----------|-------------------|---------------------|
 | **DisplayModeGUI** | 1 | Native display, no remote | Launch native GUI (`gogpu/ui`) in the separate `gui` build; the default static client uses the TUI ("GUI build separation") |
 | **DisplayModeTUI** | 2 | Interactive terminal | Launch bubbletea TUI |
-| **DisplayModeCLI** | 3 | Command provided or piped | Text output with colors |
+| **DisplayModeCLI** | 3 | Command provided or piped | Text output; ANSI and emojis only when stdout is a TTY and policy allows them |
 | **DisplayModeHeadless** | 4 | No display, no TTY and NO command given | Error with the usage text, exit `2` (the interactive app cannot run); when a command is given, a headless run is DisplayModeCLI and prints plain output |
 
 #### Mode Selection by Binary
@@ -14443,7 +14442,7 @@ See **PART 12: SERVER CONFIGURATION, HEALTH & VERSIONING** for full Valkey/Redis
 
 | Content Type | TTL | Reason |
 |--------------|-----|--------|
-| API tokens | No expiry | Explicit revocation only |
+| API tokens | Token `expires_at` is checked on every request and cache hit; cache retention never extends validity | Invalidate on revocation or token change; reject at `expires_at` |
 | Rate limit counters | 1 minute | Rolling window |
 | User profile | 5 minutes | Balance freshness and load |
 | Configuration | 1 minute | Quick propagation of changes |
@@ -15573,9 +15572,9 @@ web:
 
   reports:
     # Public reports endpoints (PART 11 → "Reporting API (Modern + Legacy)").
-    # max reports/min/IP across all report types
+    # Sustained token refill rate per IP across all report types
     rate_limit_per_minute: 60
-    # short-burst allowance
+    # Token-bucket capacity per IP; initial burst, not an added per-minute quota
     rate_limit_per_ip_burst: 10
 
   # CSRF config lives under web.csrf — see PART 15 → "CSRF Protection" for full schema.
@@ -15824,6 +15823,8 @@ Sends `Content-Security-Policy-Report-Only` instead of the enforcing header. Vio
 
 **See PART 11 → "Reporting API (Modern + Legacy)" for the canonical reports endpoint pattern (`/api/{api_version}/server/reports/{name}`). All browser-emitted reports — CSP, NEL, deprecation, intervention, crash, default — share the same scope and shape.**
 
+All report types share one per-IP token bucket. `web.reports.rate_limit_per_minute` is the sustained refill rate (default 60 tokens/minute, refilled continuously at one token/second); `rate_limit_per_ip_burst` is its capacity (default 10 tokens). A bucket starts full, refills only to capacity, and a request without a token receives `429`; burst capacity is not added to a separate per-minute quota. CSP sampling is controlled separately by `web.csp.reports_sample_rate`.
+
 Server-side handling:
 - Accept `application/csp-report` (legacy) and `application/reports+json` (Reporting API)
 - Log to `security.log` as `security.csp_violation` (see PART 11 → security log events)
@@ -15861,6 +15862,8 @@ The middleware substitutes `{request_nonce}` per response and adds the same nonc
 
 **Context is determined from URL path. The public REST API and the web pages need no token; a route whose Auth column names a Bearer token (the MCP endpoint, the metrics routes, owner-token management, operator-only operations) requires it.**
 
+`TargetServerPages` is only for HTML `/server/*` pages. `TargetServer` is the versioned server API namespace and does not itself imply authentication: every concrete API route follows its Auth column, so public server-information routes remain public.
+
 **Context Types:**
 
 ```go
@@ -15871,9 +15874,9 @@ const (
     TargetUnknown       TargetType = iota
     // Public routes (/, /api/{api_version}/, project-specific like /jokes, /weather, /ip)
     TargetPublic
-    // Server pages - about, help, contact, privacy (/server/*, /api/{api_version}/server/*)
+    // Server pages - about, help, contact, privacy (/server/* HTML routes only)
     TargetServerPages
-    // Server administration routes (/api/{api_version}/server/*)
+    // Server API namespace (public information and token-protected operations; route Auth metadata decides authorization)
     TargetServer
 )
 ```
@@ -15884,7 +15887,7 @@ const (
 // extractContextFromPath determines context from URL path
 func extractContextFromPath(path string) (*Context, error) {
     // /api/{api_version} → Public (project root)
-    // /api/{api_version}/server/* → Server info / operator-token-protected endpoints
+    // /api/{api_version}/server/* → Server API namespace; concrete route metadata determines authorization
     // /api/{api_version}/{resource}/* → Public routes (project-specific: jokes, weather, ip, etc.)
 
     // e.g., "/api/{api_version}/"
@@ -15899,8 +15902,9 @@ func extractContextFromPath(path string) (*Context, error) {
     case "":
         return &Context{Type: TargetPublic}, nil
     case "server":
-        // /api/{api_version}/server/* - server info and operator-token-protected endpoints
-        return &Context{Type: TargetServerPages}, nil
+        // /api/{api_version}/server/* - public info and protected operations share this namespace
+        // The route Auth metadata, not this context, determines whether a token is required.
+        return &Context{Type: TargetServer}, nil
     default:
         // Project-specific public routes (e.g., /api/{api_version}/jokes, /weather, /ip)
         return &Context{Type: TargetPublic}, nil
@@ -16107,6 +16111,8 @@ web:
 | `Contact` | YES | One or more lines in order of preference (RFC 9116): first the repo's GitHub private vulnerability reporting URL (`web.security.report_url`), then the instance security-report form (`/server/contact?security_id={id}`, auto-generated — see "Security Reports"), last the `mailto:` CC address (prefix added automatically) |
 | `Expires` | YES | Expiration date (auto-renewed yearly by default) |
 | `Policy` | YES | The disclosure policy page at `/server/security/policy` (RFC 9116: a link to the security policy). The overview at `/server/security` renders the same information as this file plus plain-language reporting instructions. See "Security Reports" → "Public Pages". |
+
+**Canonical contact source and order:** `server.contact.security.email` is the only stored source for the optional `mailto:` contact. The ordered `contact` array in the settings API is a projection, not a second store: generated `security.txt`, `/server/security`, and its JSON mirror emit `web.security.report_url` first when set, the generated instance report URL second when enabled, and `mailto:{server.contact.security.email}` last when non-empty. A PATCH may change `report_url` and the canonical email via its URL and `mailto:` entries; the generated report-form URL is read-only and, if supplied, must match the current generated URL. Omitted entries are unchanged, an empty `mailto:` value clears only the email, and duplicate/unknown entries are rejected. The admin form, API, preview, and rendered public surfaces all read/write those same two configuration keys.
 
 **URL resolution:** every `{proto}`/`{fqdn}` in this file — and in the generated `llms.txt` and the `/server/security` page — is resolved **per request** via `BuildURL(r, ...)` (PART 8 → "Resolution Order": reverse-proxy headers first, gated by `trusted_proxies`). Never build these URLs from values cached at startup: the URLs a client sees MUST match the Host/proto that client actually used, so `security.txt`, `/server/security`, and every other rendered URL can never disagree behind a reverse proxy.
 
@@ -16434,7 +16440,7 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 |--------|-----|----------|
 | **Generate** | `--maintenance pgp generate` | Generates an Ed25519 (signing) + Curve25519 (encryption) keypair. Identity is `{app_name} Security <{security_contact}>`. Expires 2 years from generation. Private key is encrypted with a 32-byte key derived from `installation_secret` using Argon2id v1.3 (RFC 9106 profile: 64 MiB, 3 passes, 4 lanes, 16-byte random salt) and AES-256-GCM; the file stores a versioned KDF profile, salt, nonce and ciphertext so parameters can be upgraded. The salt is fresh per encryption and is not secret. Private key stored in `{config_dir}/security/pgp.priv.asc.enc`. Public key stored at `{config_dir}/security/pgp.pub.asc` (also served at `/.well-known/pgp-key.asc`). |
 | **Rotate** | `--maintenance pgp rotate` | Runs under the same lock the submission step uses, in this order: (1) generates the new keypair, signs the new pubkey with the old key and writes both new files as STAGED files (`pgp.pub.asc.new`, `pgp.priv.asc.enc.new`) beside the active ones, so every file write happens before any transaction; (2) in ONE database `Write` transaction with no file I/O inside it, re-encrypts every stored `body_enc` whose `body_alg` is `pgp` to the new key (decrypt with the old private key, encrypt to the new public key) and, in the same transaction, stores the new key's `fingerprint`, `created_at`, `expires_at` and `last_rotated_at`: that stored fingerprint is the commit marker, and it exists even when no report is PGP-encrypted; if any row fails, the transaction rolls back, the staged files are deleted and the old key stays active, so no retained report is ever left readable only by a discarded key; (3) after the commit, renames the staged files over the active ones (the old private key moves to the `.old` file below first), sets `last_rotated_at` and publishes the new key to configured keyservers. The commit is the single point of no return. Crash recovery runs at every start, before submissions are accepted: when staged files exist, the fingerprint of the staged public key is compared with the stored `fingerprint`. Equal: the commit happened, so step 3 is finished. Different: the transaction never committed, so the staged files are deleted. A mixed state cannot exist, because the rows and the marker change in the one transaction. After a successful rotation every stored body is readable with the current key for its whole retention period. The old private key is kept encrypted at `{config_dir}/security/pgp.priv.old.asc.enc` for 30 days, only for items already in transit (notifications sent to the old key, researchers who fetched the old public key); the daily `security_cleanup` task then deletes it. A second rotation inside those 30 days replaces the `.old` file with the key being retired (the earlier retired key is deleted at once) and the 30 days start again. |
-| **Publish to keyservers** | `--maintenance pgp publish` | POST the public key to each entry in `web.security.keyservers`. Each entry is a keyserver host name and the host decides the submission form. `keys.openpgp.org` (VKS): `POST https://keys.openpgp.org/vks/v1/upload` with the JSON body `{"keytext": "<ASCII-armored public key>"}`; success is `200` with a JSON body holding `key_fpr` and `status`. Any other host, for example `keyserver.ubuntu.com` (HKP): `POST https://{host}/pks/add` with `Content-Type: application/x-www-form-urlencoded` and the field `keytext=<URL-encoded armored key>`; success is `200`. Triggered automatically on generate/rotate; manually via `--maintenance pgp publish`. A network error, `5xx` or `429` is logged and retried with exponential backoff: 1 minute, doubling each time up to 6 hours, at most 8 attempts per keyserver and key, durable across restarts (the attempt count and the next time are kept in `keyservers.state`, and the scheduler task `keyserver_retry` submits again whenever a stored time has passed). Any other `4xx` is final: logged once and never retried. A keyserver that `keyservers.state` already lists for this fingerprint is skipped. |
+| **Publish to keyservers** | `--maintenance pgp publish` | POST the public key to each entry in `web.security.keyservers`. Each entry is a keyserver host name and the host decides the submission form. `keys.openpgp.org` (VKS): `POST https://keys.openpgp.org/vks/v1/upload` with the JSON body `{"keytext": "<ASCII-armored public key>"}`; success is `200` with a JSON body holding `key_fpr` and `status`. Any other host, for example `keyserver.ubuntu.com` (HKP): `POST https://{host}/pks/add` with `Content-Type: application/x-www-form-urlencoded` and the field `keytext=<URL-encoded armored key>`; success is `200`. Triggered automatically on generate/rotate; manually via `--maintenance pgp publish`. A network error, `5xx` or `429` is logged and retried with exponential backoff: 1 minute, doubling each time up to 6 hours, at most 8 attempts per keyserver and key, durable across restarts (the attempt count and the next time are kept in `keyservers.state`, and the scheduler task `keyserver_retry` submits again whenever a stored time has passed). Any other `4xx` is final: logged once and never retried. When no public key exists or there is no pending publish state, automatic retries are skipped without treating that as a task failure. A keyserver already listed in `keyservers.state` for this fingerprint is skipped. |
 | **Export public key** | `--maintenance pgp export public [path]` | Use the public URL `/.well-known/pgp-key.asc`, copy `{config_dir}/security/pgp.pub.asc` directly, or write it to `[path]` (stdout if omitted) via the CLI. |
 | **Export private key** | `--maintenance pgp export private <path>` | **Full export, ASCII-armored, decrypted after operator token confirmation.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.private_key_exported`, write the key to `<path>` with mode 0600. **The export is rate-limited to 1 per hour per operator and the audit entry includes the operator's OS user name, the operator IP (the literal `local` for a CLI run, which has no remote address) and the reason text the operator must type.** |
 | **Import private key** | `--maintenance pgp import <file>` | Import an existing `pgp.priv.asc` from a local file (e.g., restoring from backup, migrating from another instance). Requires authorization, typed `IMPORT PGP KEY`, reason text and an audit event; when authorized by `server.token`, re-prompt for it (root is not prompted). Validates the key's identity matches the project's expected identity (warns on mismatch — operator can override) and encrypts it with the current versioned KDF profile. |
@@ -16464,7 +16470,7 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 
 **Restore behavior:** restoring a backup re-installs the keypair and `keyservers.state`, then submits the public key only to the configured keyservers that the restored state does not already list for this fingerprint (a keyserver added since the backup, or a different fingerprint). A keyserver already listed is not contacted again, and a submission that does happen is idempotent because keyservers de-duplicate by fingerprint. The `installation_secret` is restored from the same backup, so the encrypted private key decrypts correctly.
 
-**Operator UX:** running `{project_name} --maintenance backup` and `{project_name} --maintenance restore` covers the security keypair without any extra steps. `{project_name} --maintenance backup test [file]` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (the newest by the UTC date in the file name wins, as for restore, "Default archive selection", and the manifest is never read to choose) and also tests the daily and hourly incrementals when present, each together with its base. An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. It extracts into a temporary directory, verifies the manifest checksums, decrypts `pgp.priv.asc.enc` with the `installation_secret` found in that same backup, compares the fingerprint of the decrypted key with `pgp.pub.asc`, reports each result, and removes the temporary directory.
+**Operator UX:** running `{project_name} --maintenance backup` and `{project_name} --maintenance restore` covers the security keypair without any extra steps. `{project_name} --maintenance backup test [file]` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (the newest by the UTC date in the file name wins, as for restore, "Default archive selection", and the manifest is never read to choose) and also tests the daily and hourly incrementals when present, each together with its base. An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. It first authenticates and decrypts the ciphertext when the archive is encrypted (the manifest is inside it), then extracts into a temporary directory and verifies every content file against `manifest.json` `sha256`, decrypts `pgp.priv.asc.enc` with the `installation_secret` found in that same backup, compares the fingerprint of the decrypted key with `pgp.pub.asc`, reports each result, and removes the temporary directory.
 
 ## Logging
 
@@ -16653,13 +16659,13 @@ server:
 - Machine-parseable format
 
 **Console output (stdout/stderr) CAN be pretty:**
-- Emojis allowed (e.g., `✅ Server started`, `❌ Error`, `⚠️ Warning`) - respect `NO_COLOR` and an explicit `output.emoji`
-- ANSI colors allowed - respects `NO_COLOR` env var (see PART 8)
+- On a TTY, emojis are allowed when enabled by PART 8; `TERM=dumb` always disables them.
+- ANSI colors are allowed only on TTY stdout and follow PART 8 precedence; pipe/file output stays plain regardless of explicit settings.
 - Pretty formatting allowed
 - Used for start/stop/restart/status messages
 - User-facing CLI output can be visually appealing
 
-**Emoji fallbacks (when emojis are off: `NO_COLOR` set without an explicit `output.emoji: true`, `output.emoji: false`, or `TERM=dumb`):**
+**Emoji fallbacks (when emojis are off: non-TTY stdout, `TERM=dumb`, `NO_COLOR` without an explicit `output.emoji: true` on a non-dumb TTY, or `output.emoji: false`):**
 
 | With Emojis | Plain Text Fallback |
 |-------------|---------------------|
@@ -16668,7 +16674,7 @@ server:
 | `⚠️ Warning: ...` | `[WARN] Warning: ...` |
 | `ℹ️ Info: ...` | `[INFO] Info: ...` |
 
-**Rule:** Log files = raw/plain text. Console = pretty is OK (respecting `NO_COLOR`, `TERM=dumb`, and `--color` flag).
+**Rule:** Log files = raw/plain text. Console output may use ANSI/emojis only when stdout is a TTY, following PART 8; explicit settings never enable them for pipe/file output.
 
 ### Log Rotation
 
@@ -16739,6 +16745,7 @@ server:
 | `backup.created` | Backup created and verified | Filename, size, encrypted, verification status |
 | `backup.restored` | Backup restored | Filename |
 | `backup.deleted` | Backup deleted | Filename |
+| `backup.delete_rejected` | Protected backup deletion rejected because retained incrementals depend on it | Backup ID, dependent incremental IDs, actor, reason |
 | `backup.failed` | Backup failed | Error message |
 | `backup.retention_cleanup` | Old backups deleted | Deleted files, reason, remaining count |
 | `backup.verification_failed` | Backup verification failed | Filename, check that failed |
@@ -17214,13 +17221,21 @@ When GDPR/CCPA (right to erasure) conflicts with HIPAA/SOC2 (retention requireme
 
 **There are no application accounts, so a data subject is one of two things: a SYSTEM USER (the operating-system account, PART 8 → "Per-System-User Tokens") or a RESOURCE OWNER (the holder of one `own_` token, "Resource Owner Tokens — Project-Dependent"). `data export` and `data delete` take exactly one selector: `--user <username>` or `--owner <prefix>` (the prefix of the `own_` token, as printed by `--maintenance token list`); neither or both is an error. `compliance report` is operator-wide and takes no selector. All three are authorized like other sensitive operations: `server.token` OR root.**
 
+These are synchronous, privileged maintenance operations, not self-service web/API requests: the operator's authorization plus the selected username or token prefix is the identity check; no asynchronous request queue or export-download endpoint exists in HYBRID. The export is written immediately to the selected mode-`0600` file, and the operator is responsible for securely transferring or deleting that file. Deletion requires the typed subject confirmation unless `--yes` is explicitly used by an authorized script; it is atomic, and its completion event records counts and only the opaque subject ID. Retention exceptions are limited to the IDEA.md-declared records and reason; those records are minimized and anonymized, while backups age out under configured retention.
+
 | Command | Behavior |
 |---------|----------|
 | `--maintenance data export (--user <username> \| --owner <prefix>) [--output FILE]` | Writes ONE JSON file (default `{project_name}-export-{subject}-{YYYYMMDD}.json` in the current directory, mode `0600`, `{subject}` being the username or the token prefix; `--output -` writes to stdout). Contents: `format: 1`, the subject kind (`user` or `owner`) and, for a user, the `system_users` metadata (username, uid, status, created, rotated and last-used times; NEVER the token or its hash) plus every row of every table that references `system_users(username)` ("Per-System-User Tokens"); for an owner, the token metadata (prefix, resource type, resource id, created, last used, expires, status; NEVER a token value or hash) plus the one resource it owns, in the same shape the API returns. Nothing about other subjects, no audit or security log lines |
 | `--maintenance data delete (--user <username> \| --owner <prefix>) [--yes]` | Deletes, in ONE transaction, for a user the `system_users` row (the foreign keys cascade to every per-user record), and for an owner the `api_tokens` row and the resource it owns. The operator first types the username or the token prefix to confirm (`--yes` skips the prompt for scripts). A retention standard (HIPAA/SOC2) never blocks the command: what it requires to keep is the audit log, and the log is never rewritten (it is append-only and hash-chained): its entries keep the id they were written with, an opaque identifier that names nobody once the record and any mapping from that id to a person are deleted in the same transaction (the rule above). The tables that hold per-user records are found from the schema and never listed in IDEA.md ("Per-System-User Tokens"); `--owner` deletes the one resource. A kind kept for a legal or contractual reason is the one exception declared in IDEA.md (name and reason): it is not deleted, and its reference to the subject is replaced by a new random id (the same id in every retained row of that subject). `--user` never touches the operating-system account, the user's home directory, `user.token` or running instances (the operating system owns them); it only removes what the server database holds, so the user's `sys_` token stops working at once. The command prints how many items were deleted and how many were anonymized, and `compliance.data_deletion_completed` records both counts. Backups are not rewritten: the data leaves them with their normal retention |
 | `--maintenance compliance report` | Prints a plain-text summary: the enabled standards with their effective settings, the retention periods, counts (system users, active `own_` tokens, open security reports), the compliance events of the last 30 days, the time of the last backup, and the audit log integrity result (`intact (N entries)`, or `broken at <file>:<line>`; see "Audit Log Integrity"). It contains counts and settings only, never personal data |
 
-In the audit events below, `User ID` means the subject: the username of a system user or the prefix of an `own_` token (never a token value). After a deletion the log keeps only the anonymized id.
+In the audit events below, the subject field is one random opaque subject ID, never a username, token prefix, or token value. The ID-to-subject mapping is deleted in the same transaction as the subject records; append-only audit rows are not rewritten.
+
+### Standard Settings, Scores, and Findings
+
+The authenticated server-admin control endpoint is `PATCH /api/{api_version}/server/{admin_path}/compliance/standards` with body `{"standard":"gdpr","enabled":true}`. It accepts exactly one supported standard and boolean value, requires server-admin authorization, and atomically updates that standard in the canonical compliance config source (`yaml.d/privacy.yml`; the merged `server.compliance` value follows PART 5 precedence). Unknown standards or malformed bodies return `422`; an idempotent update succeeds without emitting a change event. `GET .../compliance/standards` returns every supported standard and its enabled state. A successful state change emits exactly one `compliance.standard_enabled` or `compliance.standard_disabled` event with standard, prior/new state, and actor; it never logs credentials.
+
+Compliance status is an implementation checklist, not a certification claim. Each standard uses the versioned requirement rows in the compliance matrix in this template as its control inventory; the stable control ID is `standard/` plus the normalized requirement label. A dash is not applicable; operator-only rows are labeled as operator responsibilities and excluded from the product score. Each remaining product-enforced control has status `pass`, `partial`, or `fail`. Only enabled standards are scored; disabled standards return `score: null` and no findings. The score is `round_half_up(100 * (pass_count + 0.5 * partial_count) / (pass_count + partial_count + fail_count))`; when the denominator is zero the score is `null`, never 100. Each `partial` or `fail` control yields one finding with its control ID, evidence reference, remediation, and deterministic severity (`high` for `fail`, `medium` for `partial`). Findings are ordered by severity, then control ID. The API and dashboard return the same control statuses, score, and finding set; they do not infer legal compliance or invent additional controls.
 
 ### Compliance Audit Events
 
@@ -17228,10 +17243,10 @@ In the audit events below, `User ID` means the subject: the username of a system
 |-------|-------------|-------------|
 | `compliance.standard_enabled` | Standard enabled | Standard name, enabled by |
 | `compliance.standard_disabled` | Standard disabled | Standard name, disabled by |
-| `compliance.data_export_requested` | User requested data export | User ID, request ID |
-| `compliance.data_export_completed` | Data export ready | User ID, request ID, file size |
-| `compliance.data_deletion_requested` | User requested deletion | User ID, request ID |
-| `compliance.data_deletion_completed` | Deletion completed | User ID (as written; audit entries are never rewritten) |
+| `compliance.data_export_requested` | User requested data export | Opaque subject ID, request ID |
+| `compliance.data_export_completed` | Data export ready | Opaque subject ID, request ID, file size |
+| `compliance.data_deletion_requested` | User requested deletion | Opaque subject ID, request ID |
+| `compliance.data_deletion_completed` | Deletion completed | Opaque subject ID, request ID, deleted/anonymized counts; audit entries are never rewritten |
 | `compliance.consent_updated` | A visitor or owner changed cookie consent | Consent type, new value, policy version (`server.privacy.consent.policy.version`); `actor.id` only when the visitor holds an owner cookie, otherwise `actor.type: anonymous` and no `actor.id`; `actor.ip` anonymized (last IPv4 octet or last 80 IPv6 bits zeroed); for a Tor request `actor.ip` is the `tor:{circuit_id}` key, or the sentinel `tor` when circuit-ID export is off ("Tor Request Logging & Identity"), never an IP address |
 | `compliance.report_generated` | Compliance report generated | Report type, generated by |
 
@@ -19165,8 +19180,8 @@ type FeaturesInfo struct {
     I2P I2PInfo `json:"i2p"`
 
     // PART 18: GeoIP
-    // true = enabled, false = disabled
-    GeoIP bool `json:"geoip"`
+    // Always the literal "active"; availability is reported by checks.
+    GeoIP string `json:"geoip"`
 
     // PART 15: rate-limit counter backend
     Cache CacheInfo `json:"cache"`
@@ -19262,7 +19277,7 @@ type StatsInfo struct {
 | `timestamp` | `time.Now().UTC()` | - |
 | `features.tor.*` | `torManager.*` | 27.1 |
 | `features.i2p.*` | `i2pManager.*` | 27.2 |
-| `features.geoip` | `cfg.GeoIP.Enabled` (true/false) | 18 |
+| `features.geoip` | Always present; literal `"active"` | 18 |
 | `features.*` (project-specific) | Show actual status when project-specific optional features used | - |
 | `checks.database` | `checkDatabase()` | 10 |
 | `checks.cache` | `checkCache()` | 10 |
@@ -19298,13 +19313,13 @@ type StatsInfo struct {
 |------|--------|
 | **Registry, not hand-coding** | Each data set registers itself once at load time: `health.Register(key, critical, fn)`. `buildHealthResponse()` iterates the registry — adding a data set MUST NOT require editing the health handler |
 | **Values** | `ok` = loaded, parsed, non-empty, and within its maximum age · `degraded` = loaded but stale (update failing, past its max age) or running on the last known good copy · `error` = missing, empty, or unparseable with no usable copy (the one exception: GeoIP and the other enrichment datasets whose features fail open, such as blocklists and `extra_sources`, report `degraded` with no usable copy, because they never make the service unhealthy) |
-| **Disabled features** | A data set whose feature is disabled is OMITTED from `checks` (never reported as `ok` or `error`) |
+| **Disabled features** | Optional disabled features are omitted from `checks`; GeoIP is always active and its dataset checks are registered even when data is missing (reported `degraded`) |
 | **Aggregation** | `error` on `database` or `disk` → `unhealthy`. A dataset check at `degraded` → `degraded`, whether or not it is `critical`. A dataset check at `error` → `degraded`, unless it was registered `critical` (the app cannot do its core job without it; downloaded datasets such as GeoIP, blocklists and CVE data and third-party upstreams such as search engines are never critical, "Startup Never Fails"), which makes the service `unhealthy` |
 | **Overlay networks** | A Tor or I2P check at `degraded` → overall `degraded`. It is never `critical` and never makes the overall status `unhealthy` (see "Overlay Network Health") |
 | **Stable keys** | `{kind}_{id}` is a stable snake_case identifier — NEVER a file path, URL, or filename (public-safe; see Security) |
 | **Order** | Core checks first (`database`, `cache`, `disk`, `scheduler`), then `tor`, `i2p`, then dataset checks in registration order. JSON emits keys in exactly this order (custom marshaller — never an unordered map) |
 | **Cost** | `/server/healthz` reads CACHED results. The scheduler re-runs dataset checks at most every 60 seconds and after every data-set reload/update; a request NEVER triggers a probe, disk scan, parse, or network fetch |
-| **Freshness** | Each data set declares a `max_age` (e.g. 21 days for GeoIP, 72 hours for every blocklist source, fixed, not configurable per source (each source's own last-update time is a stored `{id}.last_updated` file, PART 17); the GeoIP update itself runs weekly, so 21 days is three missed runs, and the timestamp that drives it is `{data_dir}/security/geoip/.last_updated`); the check compares last successful load/update against it |
+| **Freshness** | Each data set declares a `max_age` (e.g. 21 days for GeoIP, 72 hours for every blocklist source, fixed, not configurable per source (each source's own last-update time is a stored `{id}.last_updated` file, PART 17); the GeoIP update itself runs weekly, so 21 days is three missed runs, and each database uses its own `{data_dir}/security/geoip/{database}.last_updated` marker); each check compares that database’s last successful replacement against its max age |
 | **Public-safe** | `ok` / `degraded` / `error` only — no paths, URLs, sizes, record counts, versions, or error text |
 
 **Frontend labels:** the Component Status table shows one row per check. Labels come from i18n keys `health.check.{key}`; a key with no translation uses the translated generic label `health.check.unknown` ("Check: {key}") with the stable key as the `{key}` value (`blocklist_ads` → "Check: blocklist_ads"); the key is data, so no English label is ever built or humanized in code. Dataset rows follow the core rows, grouped under their kind.
@@ -19339,8 +19354,8 @@ type StatsInfo struct {
 | Mode | `.badge` | No | `<span class="badge badge-production">Production</span>` (class is badge-{mode}: badge-production / badge-development / badge-debug) |
 | Timestamp | `<time>` | No | `<time datetime="...">January 15, 2024 at 10:30:00 UTC</time>` |
 | Tor address | `.code-block` | **Yes** | 56-char v3 onion, copy button, horizontal scroll |
-| Feature enabled (one per line) | `.feature-enabled` | No | `<li class="feature-enabled">🌍 GeoIP</li>` |
-| Feature disabled | `.feature-disabled` | No | Muted, strikethrough |
+| Feature enabled (one per line) | `.feature-enabled` | No | `<li class="feature-enabled">🌍 GeoIP (always active)</li>` |
+| Feature disabled | `.feature-disabled` | No | Muted, strikethrough; optional configurable features only—GeoIP is always active and is never listed as disabled |
 | Check ok | `.status.status-ok` | No | `<span class="status status-ok">✅ OK</span>` |
 | Check error | `.status.status-error` | No | `<span class="status status-error">❌ Error</span>` |
 | Stat number | large text | No | Formatted with commas: `1,234,567` |
@@ -19465,7 +19480,7 @@ type StatsInfo struct {
             </button>
           </div>
         </li>
-        <li class="feature-enabled">🌍 GeoIP</li>
+        <li class="feature-enabled">🌍 GeoIP (always active)</li>
         <!-- PROJECT-SPECIFIC: Add project-specific feature flags here if applicable -->
       </ul>
     </section>
@@ -19682,7 +19697,7 @@ Checked:   January 15, 2024 at 10:30:00 UTC
 Features
   Tor:     healthy - abc123xyz456abcdef789xyz456abcdef789xyz456abcdef789xyz.onion
   I2P:     disabled
-  GeoIP:   enabled
+  GeoIP:   active
 
 Checks
   Database:           ok
@@ -19738,7 +19753,7 @@ timestamp: 2024-01-15T10:30:00Z
 # 5. Features - NON-NEGOTIABLE only (show actual status), ONE line per feature
 features.tor: healthy abc123xyz456abcdef789xyz456abcdef789xyz456abcdef789xyz.onion
 features.i2p: healthy abc123def456ghi789jkl012mno345pqr678stu901vwx234yz.b32.i2p provider=i2pd state=running
-features.geoip: enabled
+features.geoip: active
 # 6. Checks
 checks.database: ok
 checks.cache: ok
@@ -19996,7 +20011,7 @@ Plain text, no color. The first line is always `{project_name} {project_version}
 | **Lowercase** | All routes MUST be lowercase | `/api/{api_version}/Items` | `/api/{api_version}/items` |
 | **Hyphens** | Multi-word routes use hyphens | `/api/{api_version}/saved_searches` | `/api/{api_version}/saved-searches` |
 | **No trailing slash** | Routes MUST NOT end with `/` (see PART 15 URL Normalization) | `/api/{api_version}/items/` | `/api/{api_version}/items` |
-| **No verbs** | Routes are nouns, not actions | `/api/{api_version}/getItems` | `GET /api/{api_version}/items` |
+| **Nouns by default** | Resource routes use nouns; a one-off POST action suffix is allowed only when it does not represent resource state (for example, token reveal or rotation) | `/api/{api_version}/getItems` | `GET /api/{api_version}/items` |
 
 ### Unversioned API Exceptions (Exhaustive)
 
@@ -21011,11 +21026,12 @@ func renderNoJSHTML(w http.ResponseWriter, data interface{}) {
 | **Sync with each other** | Both describe the same API: GraphQL is query-only (reads, per the route contract), so every public read operation a client may call appears in both (GraphQL carries public data only and needs no authentication: owner, operator and token-gated reads exist in REST only), while write operations (POST, PUT, PATCH, DELETE) exist in REST and Swagger only. Not every read is a GraphQL field: a route declared `Binary` (an image or a file, which a GraphQL response cannot carry) appears as its metadata and URL only, and the `service`-auth routes and the routes with `Internal` set (metrics, debug) are in neither GraphQL nor MCP |
 | **Auto-generated** | Both specs generated from code (annotations, comments, or schema) |
 | **Never manual** | NEVER manually edit the generated OpenAPI JSON or generated GraphQL output (code-first: the schema built from the code; schema-first: the generated Go types). In schema-first the hand-written `schema.graphqls` is the one source and IS edited |
-| **Build-time generation** | Specs regenerated on every build |
+| **Committed snapshots** | `src/swagger/openapi.json` and `src/graphql/schema.graphql` are generated source assets embedded by the binary; never edit them by hand |
+| **Build-time generation** | Every build, test, and provider workflow generates candidates under `$PROJECT_TMP_DIR/runs/{run-id}/generated-api/` and compares them with the committed snapshots using `cmp`; drift fails the check without modifying the checkout |
 | **Optional routes** | The embedded build-time spec is the full SUPERSET of routes, and every route that depends on a flag or a setting (the root aliases, optional well-known files, optional features) carries `x-mounted-when` naming its condition (for example the setting that enables the feature); INTERNAL routes (metrics, `/debug/*`, Tor control) are never in the OpenAPI document, embedded or served. At startup the server derives the SERVED spec from the embedded one by removing every operation whose condition is false for this run, so the spec a client reads always matches the routes that are actually mounted. The drift test compares the superset with the route table |
 | **JSON only** | OpenAPI spec uses JSON format only (NO YAML) |
 | **Source of truth** | AI.md defines the TEMPLATE routes and the `### API routes` inventory in IDEA.md defines EVERY project-defined route, including any native or compatibility API of the project; together they are the API CONTRACT: routes, methods, auth and shapes. AI.md never enumerates project routes. The code and its annotations implement that contract, and the specs are GENERATED from the code, so they are artifacts, never edited by hand. Drift is detected by a test with three legs: the generated OpenAPI route and method list, the router's registered routes, and the union of the AI.md template routes and the IDEA.md `### API routes` inventory. A route present in one leg and missing from another fails the build, naming the route and the missing place; a project whose IDEA.md has no `### API routes` subsection fails with that message instead of passing vacuously. A deliberate change is made in AI.md or IDEA.md first, then the code, then the specs are regenerated |
-| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path` or `Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`) separated by `/` or `,` (each method of the path is its own route), and the method is always explicit (a row without one is not a route). A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes, the Tor control routes; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is not a separate route (`/api/{api_version}/server/healthz.txt` is the `.txt` form of the inventoried `GET /api/{api_version}/server/healthz`), a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with PART 34, org with PART 35), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases such as `/healthz` and `/metrics` are PAGE-class and are not in the OpenAPI document: their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when server.healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A table without a method column (the frontend page lists, static files, the well-known support matrix) is not a route inventory either: those are `GET`/`HEAD` pages covered by the page registry and conformance tests, not by the drift parser, and any route that accepts a `POST` form is listed in an inventory table with an explicit `POST` row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
+| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path` or `Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`) separated by `/` or `,` (each method of the path is its own route), and the method is always explicit (a row without one is not a route). A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes, the Tor control routes; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is not a separate route (`/api/{api_version}/server/healthz.txt` is the `.txt` form of the inventoried `GET /api/{api_version}/server/healthz`), a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with PART 34, org with PART 35), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases are classified by the handler they invoke: `/healthz` is PAGE-class, while `/metrics` is INTERNAL; both are excluded from OpenAPI, and their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when server.healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A table without a method column (frontend page lists and static-file lists) is not an explicit-method inventory: each row implies `GET` and `HEAD`, and the drift check requires its path in RouteRegistry and its rendered-page metadata in PageRegistry; the well-known support matrix follows the fixed method rule above. Any additional method, including `POST`, is declared in an explicit-method inventory row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
 | **Match site theme** | Both UIs styled to match site theme (light/dark/auto) |
 | **Standardized locations** | ALWAYS `src/swagger/` and `src/graphql/` (NEVER in root `.`) |
 
@@ -21048,11 +21064,13 @@ Build Process
 Both specs automatically in sync with project
 ```
 
+**Snapshot update policy:** An intentional API change generates candidates under the project temp root, reviews them, then promotes them to the committed snapshot paths in the same source change. Routine builds, tests, and provider workflows only generate and compare temp candidates; they never rewrite the checkout.
+
 **Implementation:**
 - Use Go struct tags and comments for documentation
-- Generate OpenAPI spec at build time (e.g., swaggo/swag)
+- Generate OpenAPI and GraphQL snapshot candidates at build time under `$PROJECT_TMP_DIR/runs/{run-id}/generated-api/`; use generators appropriate to the source approach (for OpenAPI, e.g., swaggo/swag)
 - Code-first: build the GraphQL schema from the same structs (for example graphql-go). Schema-first: keep ONE `src/graphql/schema.graphqls` as the only schema source and generate the Go types and resolver stubs from it (for example gqlgen). A project uses one approach, never both
-- Embed generated specs in binary
+- Embed `src/swagger/openapi.json` and `src/graphql/schema.graphql` in the binary after the candidate comparison passes
 - Serve at runtime from embedded files
 - All implementation files in `src/swagger/` and `src/graphql/`
 
@@ -21551,7 +21569,7 @@ Need additional compatible endpoints?"
 | `/server/metrics[/{service}]` | GET | Bearer token (per-service) | Metrics services — `prometheus`, `grafana`, `loki` (PART 19); mounted only while metrics are enabled (`server.metrics.enabled`, default on) |
 | `/metrics[/{service}]` | GET | Bearer token (per-service) | Root alias when `server.metrics.root.enabled` is `true` (default); same handler, never a redirect |
 | `/api/metrics[/{service}]` | GET | Bearer token (per-service) | Metrics — unversioned alias for current `{api_version}`; same handlers |
-| `/api/{api_version}` | GET | None | API root (no trailing slash; `/api/{api_version}/` redirects `301` to it): returns the same envelope document as `/api/autodiscover` |
+| `/api/{api_version}` | GET | None | API root (no trailing slash; `/api/{api_version}/` redirects `301` to it): returns the identical `{"ok":true,"data":{...}}` envelope and `data` schema as `/api/autodiscover`, including `urls` as an array of public-origin strings |
 | `/api/autodiscover` | GET | None | Discovery document for clients and the CLI (non-versioned): `name`, `version`, `api`, `urls`, `onion` and `i2p` (only when exposed), `cli_versions`, `cli_min_version` (see "CLI Auto-Update"); on a Tor request `urls` is empty and `onion` is set only when `server.tor.expose` is `true`; `i2p` follows `server.i2p.expose` the same way; with exposure off the response carries no overlay address, on any request |
 | `/api/swagger` | GET | None | OpenAPI JSON spec — direct alias for current `{api_version}` |
 | `/api/graphql` | POST, GET | None | GraphQL queries — direct alias for current `{api_version}` (POST, and GET with `query` for queries only, exactly like the versioned route) |
@@ -21885,14 +21903,16 @@ DOMAIN=google.co.uk,www.google.co.uk
 ```go
 // GetHostFromRequest - use this for request-time host resolution (preferred)
 func GetHostFromRequest(r *http.Request, projectName string) string {
-    // 1. Reverse proxy headers (highest priority - we prefer to be behind a proxy)
-    for _, header := range []string{"X-Forwarded-Host", "X-Real-Host", "X-Original-Host"} {
-        if host := r.Header.Get(header); host != "" {
-            // Strip port if present (we handle port separately)
-            if h, _, err := net.SplitHostPort(host); err == nil {
-                return h
+    // 1. Honor forwarding headers only when the original TCP peer is trusted.
+    if isTrustedPeer(r) {
+        for _, header := range []string{"X-Forwarded-Host", "X-Real-Host", "X-Original-Host"} {
+            if host := r.Header.Get(header); host != "" {
+                // Strip port if present (we handle port separately)
+                if h, _, err := net.SplitHostPort(host); err == nil {
+                    return h
+                }
+                return host
             }
-            return host
         }
     }
 
@@ -21902,14 +21922,20 @@ func GetHostFromRequest(r *http.Request, projectName string) string {
 
 // GetFQDN - use this when no request context available (startup, background tasks)
 // Returns first domain from DOMAIN env var (comma-separated list supported)
-func GetFQDN(projectName string) string {
+func GetFQDN(projectName, mode string) string {
     // 1. DOMAIN env var (explicit user override, comma-separated)
     if domain := os.Getenv("DOMAIN"); domain != "" {
-        // Return first domain as primary
-        if idx := strings.Index(domain, ","); idx > 0 {
-            return strings.TrimSpace(domain[:idx])
+        for _, candidate := range strings.Split(domain, ",") {
+            candidate = strings.TrimSpace(candidate)
+            lower := strings.ToLower(candidate)
+            if strings.HasSuffix(lower, ".onion") || strings.HasSuffix(lower, ".i2p") || strings.HasSuffix(lower, ".exit") {
+                continue // Overlay hosts are app-managed, never DOMAIN values.
+            }
+            if IsValidHost(candidate, mode == "development", projectName) {
+                return candidate
+            }
         }
-        return domain
+        // The environment loader logs one warning for invalid DOMAIN entries.
     }
 
     // 2. os.Hostname() - cross-platform (Linux, macOS, Windows, BSD)
@@ -22012,28 +22038,31 @@ func GetAllDomains() []string {
     return domains
 }
 
-// GetWildcardDomain infers wildcard from DOMAIN list or learned patterns
-// Returns "*.example.com" if multiple subdomains share same base, else ""
+// GetWildcardDomain infers a wildcard only from an explicit base plus learned
+// trusted-proxy subdomains, or from multiple explicit hosts sharing one base.
 func GetWildcardDomain() string {
     domains := GetAllDomains()
-    if len(domains) < 2 {
-        // Need multiple to infer wildcard
-        return ""
+    if len(domains) <= 1 {
+        // learned_origins is populated only from requests by trusted proxies.
+        domains = append(domains, GetLearnedOriginsBySource("trusted_proxy")...)
     }
+    if len(domains) < 2 { return "" }
 
-    // Extract base domain from first (primary)
-    base := extractBaseDomain(domains[0])
-
-    // Check if all share same base
-    for _, d := range domains[1:] {
-        if extractBaseDomain(d) != base {
-            // Different base domains, no wildcard
-            return ""
+    base := extractBaseDomain(normalizeHostname(domains[0]))
+    hasStrictSubdomain := false
+    for _, d := range domains {
+        host := normalizeHostname(d) // lowercase, remove port and trailing dot
+        if extractBaseDomain(host) != base { return "" }
+        if host != base && strings.HasSuffix(host, "."+base) {
+            hasStrictSubdomain = true
         }
     }
-
+    if !hasStrictSubdomain { return "" }
     return "*." + base
 }
+
+// GetLearnedOriginsBySource reads normalized hosts from learned_origins filtered
+// by source; only source='trusted_proxy' may contribute to wildcard inference.
 
 // extractBaseDomain gets eTLD+1 using publicsuffix
 func extractBaseDomain(domain string) string {
@@ -22150,7 +22179,7 @@ func isDevTLD(host, projectName string) bool {
 
 | Terminal Size | Banner Style | Example |
 |---------------|--------------|---------|
-| **NO_COLOR / TERM=dumb** | With default emoji settings, use plain text: no emojis or ASCII art. Explicit `output.emoji: true` keeps the emoji layout under `NO_COLOR`; `TERM=dumb` always suppresses emojis. Explicit color may add ANSI sequences without changing layout | `AppName v1.0.0` |
+| **NO_COLOR / TERM=dumb** | Use plain text by default. On a non-dumb TTY only, explicit `output.emoji: true` may override `NO_COLOR`; explicit CLI `--color=yes` may override either `NO_COLOR` or `TERM=dumb` for ANSI color only. Non-TTY output stays plain | `AppName v1.0.0` |
 | **≥80 cols** | Full ASCII art + icons + URLs | Full branded banner |
 | **60-79 cols** | Icons + text only, no ASCII art | `🚀 AppName v1.0.0` |
 | **40-59 cols** | Minimal text, abbreviated | `AppName 1.0.0 :8080` |
@@ -22649,7 +22678,7 @@ formatURL(host, 8443, true)
 {PROJECT_NAME} :{port} [SETUP]
 ```
 
-**NO_COLOR / TERM=dumb (Plain text - no emojis, no box drawing, no colors):**
+**NO_COLOR / TERM=dumb (plain by default; on a TTY, explicit `--color=yes` may add ANSI color only):**
 ```
 {PROJECT_NAME} v{project_version}
 Mode: {app_mode}
@@ -22668,7 +22697,7 @@ Started: {startup_datetime}
 
 **--color flag overrides (applies to all sizes):**
 ```bash
-# Force colors on (overrides NO_COLOR)
+# Force colors on (TTY only; overrides NO_COLOR, and TERM=dumb only with CLI --color=yes)
 {project_name} --color=yes
 
 # Force colors off
@@ -23887,7 +23916,7 @@ document.addEventListener('click', function(e) {
       <button class="copy-btn" data-js-copy data-copy="abc123xyz789.b32.i2p">📋</button>
     </div>
   </li>
-  <li class="feature-disabled">📊 GeoIP</li>
+  <li class="feature-enabled">📊 GeoIP (always active)</li>
 </ul>
 ```
 
@@ -24081,13 +24110,14 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 
 ### Utilities
 
-**Single-purpose, one declaration each, in the `utilities` layer. This list is complete: a project adds no other utility.**
+**Single-purpose utilities in the `utilities` layer; each is one rule, and may contain multiple declarations when its documented effect requires them. This list is complete: a project adds no other utility.**
 
 | Utility | Effect |
 |---------|--------|
-| `.visually-hidden` | Hidden visually, available to assistive technology (the `clip` pattern) |
+| `.sr-only` | Hidden visually, available to assistive technology; `.sr-only-focusable` becomes visible on focus |
 | `.text-start`, `.text-center`, `.text-end` | `text-align: start`, `center`, `end` (logical, never `left` or `right`) |
-| `.text-muted`, `.text-mono` | `color: var(--color-muted)`; the monospace family at `0.875rem` |
+| `.text-muted` | `color: var(--color-muted)` |
+| `.text-mono` | Monospace font family and `font-size: 0.875rem` (two declarations) |
 | `.nowrap`, `.break-anywhere`, `.truncate` | `white-space: nowrap`; `overflow-wrap: anywhere`; one line with an ellipsis |
 | `.mt-{0,1,2,3,4,6,8}`, `.mb-{0,1,2,3,4,6,8}` | `margin-block-start` / `margin-block-end` of `--space-{n}` (the number is the scale step, never a size name) |
 | `.gap-{1,2,3,4,6}` | `gap` of `--space-{n}` on a flex or grid parent |
@@ -24360,7 +24390,7 @@ html.theme-light {
 | `base` | Bare element selectors (`body`, `a`, `h1`..`h6`, `label`, `input`) | Typography, color and spacing of plain elements, plus the one page-shell rule (`body` as a column flex container with `min-height: 100dvh`, `main { flex: 1 }`); never the layout or internals of a component |
 | `components` | Every shared component (`.btn`, `.section-card`, `.form-group`, `.toggle`, `.hub-list`, `.badge`, `.table-wrapper`) | Class selectors only, specificity at most `(0,4,1)` (a state selector such as `.toggle input:checked + .toggle-track` is allowed), self-contained: a component sets its own `display`, size and alignment and never relies on its parent for them. A descendant selector is allowed only when its parent is the component's OWN block class and its subject is an element that component owns (`.info-list dt`, `.data-table th`, `.toggle input`); one whose parent is a generic or foreign component (`.form-group label`, `.section-card h2`) is forbidden: write `.form-group-label` or `label:not(.toggle)` |
 | `pages` | Page-specific placement | Grid placement and spacing of shared components through their documented custom properties (`--toggle-size`); a page never restyles a component's internals and never invents a styled class (see "Classes" in the page shell rules) |
-| `utilities` | Single-purpose helpers (`.visually-hidden`, `.text-start`, `.stack-4`) | Win over every other layer; one declaration each |
+| `utilities` | Single-purpose helpers (`.sr-only`, `.sr-only-focusable`, `.text-start`, `.stack-4`) | Win over every other layer; one rule each, with multiple declarations only where the utility catalog requires them |
 
 | Rule | Detail |
 |------|--------|
@@ -26086,6 +26116,8 @@ async function clearClientData() {
 
 **App-specific guest preferences:** the table above is the base set every project needs; a project adds its own guest-scoped preferences as further cookies of the same kind, recorded in IDEA.md `## Business logic` → `### Product scope & non-goals` and never as new rows in this `AI.md` table (a project whose table lacks its `{project_name}_pref_*` cookies is correct, not incomplete): settings a visitor can adjust without an account (default view mode, results-per-page, sort order, syntax-highlighting theme, unit system, etc.). Name them `{project_name}_pref_{key}`, document each one (exact name, allowed values, default, export/import behavior) in IDEA.md `## Business logic` → `### Product scope & non-goals` — `AI.md` is read-only, so the base table above is never edited, and hold them to the same rules as `theme`/`lang`: cookie-only, read per request, never persisted server-side. They belong in this guest-scoped cookie set precisely because no login is involved — once a setting must be tied to an identity (available cross-device without an export code, or gated per-user), it belongs in the authenticated per-account preferences table instead (PART 34's `user_preferences`, if implemented), never here.
 
+**Owner-scoped resource defaults:** when IDEA.md defines a default for resources owned by an identity (for example, whether a paste is public by default), store it durably by `owner_id` and resource type, separate from guest cookies and account UI preferences. An existing owner's create request that omits the setting uses the stored owner default; an explicit valid value updates that default only if IDEA.md says it should. On anonymous first create, the submitted valid value or the IDEA.md default is saved when the request establishes the owner. The default affects future creates only and is never included in guest preference export/import or sync. Native API writes require Bearer authentication; browser owner controls require the owner cookie and CSRF protection; a compatibility route keeps its declared protocol but resolves the same `owner_id`, never guest cookies. Linked and primary tokens share the `owner_id`; rotating or revoking a linked token leaves defaults intact, while revoking or deleting the primary owner removes them. Resetting the setting deletes its row and restores the IDEA.md default. The durable owner-default row is included in full server backups and returns with that owner when its backed-up state is restored; owner deletion removes the setting atomically with the owned rows, while existing backups follow normal retention and are not rewritten.
+
 **Preference writes (JS enhancement — the server sets the same cookies on its POST endpoints):**
 ```javascript
 // Write - the server reads these on the next request
@@ -26567,14 +26599,13 @@ async function requestPersistentStorage() {
 │   │   ├── icon-maskable-192.png # Maskable (Android adaptive)
 │   │   ├── icon-maskable-512.png
 │   │   └── badge-72.png          # Notification badge
-│   ├── splash/                   # iOS splash screens
+│   └── splash/                   # iOS splash screens
 │   │   ├── iphone-1179x2556.png
 │   │   └── iphone-1284x2778.png
-│   └── screenshots/              # Install dialog previews
-│       ├── desktop.png
-│       └── mobile.png
 └── index.html                    # With all meta tags
 ```
+
+Screenshots are optional. Include screenshot files only when `manifest.json` references them.
 
 ### PWA Checklist
 
@@ -26833,7 +26864,7 @@ ERROR: VALIDATION_FAILED: email must be valid
 
 A route opts into bare-value output only by declaring a primary value; there is no per-request switch. Clients that need the structure use JSON.
 
-**Route definition (the one contract every route is registered from).** A route is registered once, as a `Route` value, and the router, Swagger/OpenAPI, llms.txt and the text serializer all read that same value, so nothing is declared twice:
+**Route definition (the one contract every HTTP route is registered from).** The RouteRegistry owns API, PAGE and INTERNAL routes. A route is registered once, as a `Route` value, and the router, Swagger/OpenAPI, llms.txt and the text serializer all read that same value, so nothing is declared twice:
 
 ```go
 type Route struct {
@@ -26853,8 +26884,8 @@ type Route struct {
     Listed bool
     // Internal (visibility only): in neither llms.txt, Swagger, GraphQL nor MCP, whatever Listed and Auth say. Set for the debug routes, the metrics routes and the local-CLI control routes (for example Tor control); it says nothing about whether the route is mounted
     Internal bool
-    // Mount condition (separate from Internal): the route is registered only while the debug flag is on (the debug and diagnostics routes of PART 6); metrics and control routes are not DebugOnly
-    DebugOnly bool
+    // Empty means always mounted; otherwise this stable config predicate also becomes OpenAPI x-mounted-when.
+    MountedWhen string
     // Request and response models; the response struct's declared field order is the text output order
     Request, Response any
     // Name of the response field returned bare in text output; empty means none
@@ -26867,7 +26898,9 @@ type Route struct {
 }
 ```
 
-`registry.Add(Route{...})` is the only way to mount a route; Swagger builds its request and response schemas from `Request` and `Response`, llms.txt lists the `Listed` routes by `Summary`, and the text serializer reads `Response`, `Primary` and `Message`.
+`registry.Add(Route{...})` is the only way to mount an API, PAGE or INTERNAL route; it registers the route only when `MountedWhen` is empty or its named condition is true. The build-time OpenAPI document is the full API-route superset and carries each `MountedWhen` as `x-mounted-when`; startup filters that superset by the same predicate used by the router. `Internal` controls visibility only and does not imply a mount condition. Swagger builds request and response schemas from `Request` and `Response`, llms.txt lists the `Listed` routes by `Summary`, and the text serializer reads `Response`, `Primary` and `Message`.
+
+**Page registry composition:** a global PageRegistry records every rendered PAGE route and its page metadata; the Help and Preferences hub registries are child registries composed into it. RouteRegistry remains authoritative for HTTP methods and mounting, while PageRegistry marks which PAGE routes render pages and drives page navigation, sitemap exclusions and conformance checks. State-changing routes are in RouteRegistry but never in PageRegistry.
 
 **Where the pieces come from:** `{message}` is the response's `message` when the handler set one; otherwise the default for the operation: `Retrieved successfully` (GET), `Created successfully` (POST that creates), `Updated successfully` (PUT, PATCH), `Deleted successfully` (DELETE), `OK` (anything else). `message` is optional in a JSON success body, so these defaults exist only for the text output. A route declares its primary value (`Primary`: the JSON field name, empty when there is none) once, in the same route definition that feeds Swagger and `llms.txt`. Field order is the order of the fields in the Go response struct (the order `encoding/json` writes); a `map` is written with its keys sorted alphabetically, so a response whose order matters is a struct, never a map.
 
@@ -27774,16 +27807,16 @@ Mobile:
 - Profile/preferences and theme toggle stay in header (NOT in menu) - keeps menu clean
 
 **Smart Menu :**
-- If all nav links fit on screen → show inline links, NO hamburger
-- If nav links overflow → show hamburger menu
-- Detection is the `app.js` enhancement described below; the CSS baseline uses the 768px breakpoint and works without JavaScript
-- Don't show hamburger if not needed
+- Below 768px, always show the hamburger drawer, even when the links would fit inline.
+- At 768px and above, show inline links when they fit; when they overflow, the `app.js` enhancement below adds `nav-collapsed` and shows the hamburger drawer.
+- Without JavaScript, CSS keeps the 768px baseline: hamburger below 768px and inline links at or above 768px; wide-screen overflow detection is unavailable.
+- Do not show a hamburger at or above 768px when the links fit.
 
 **No-JS first; a small script is an enhancement only:** the CSS below is the complete baseline and MUST work with JavaScript disabled — hamburger below 768px, inline links from 768px, open and close through the checkbox, the scrim label and the ✕ label. A small script in `app.js` MAY enhance it, and nothing may depend on it:
 
 | Enhancement | Behavior |
 |-------------|----------|
-| **Overflow detection ("Smart Menu")** | On load and resize, if the inline `.nav-links` do not fit at >= 768px, add `nav-collapsed` to `<html>` so the hamburger is used instead. Without the script the 768px breakpoint decides |
+| **Overflow detection ("Smart Menu")** | Only at 768px and above: on load and resize, if inline `.nav-links` do not fit, add `nav-collapsed` to `<html>` so the hamburger is used. Below 768px the CSS always shows the hamburger; without the script the 768px breakpoint decides |
 | **Keyboard** | Esc unchecks the checkbox; focus moves into the panel on open, stays inside while open and returns to the menu checkbox (`#nav-toggle`, the focusable control behind the hamburger label) on close |
 
 ```css
@@ -29247,7 +29280,7 @@ server:
 | Rule | Detail |
 |------|--------|
 | Token in cookie + matching value in form/header | Double-submit cookie pattern. Token cookie is `SameSite=Strict`, `HttpOnly=false` (the form needs to read it), `Secure` per `csrf.secure`. |
-| Forms include hidden `<input name="csrf_token" value="…">` | Server-rendered HTML inserts the token automatically — no manual work in templates. |
+| Forms include hidden `<input name="csrf_token" value="…">` | The server supplies the request token to every server-rendered form context; each state-changing form explicitly renders this field. |
 | Non-GET frontend requests under cookie-session auth check the token | Per the "When CSRF Validation Runs" table above — Bearer, backend (`/api/**`) and read-only requests skip the check; a public FRONTEND form (contact, guest preferences) does not, and a missing or invalid token is `403`. |
 | Token regenerated on login, logout, and privilege change | Prevents fixation. |
 | Validation failure → `403 FORBIDDEN` with canonical error body | `{"ok": false, "error": "CSRF_FAILED", "message": "CSRF token validation failed"}` (PART 13 → "Error Response"). |
@@ -29687,10 +29720,12 @@ message := cfg.Privacy.GetConsentMessage()
     <div class="cookie-buttons">
       <!-- Plain POST forms - the server sets the cookie_consent cookie and redirects back -->
       <form method="post" action="/server/consent">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <input type="hidden" name="choice" value="decline">
         <button class="btn-decline" type="submit">{decline_text}</button>
       </form>
       <form method="post" action="/server/consent">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <input type="hidden" name="choice" value="accept">
         <button class="btn-accept" type="submit">{accept_text}</button>
       </form>
@@ -30278,6 +30313,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
     <!-- Granular preferences rendered inline - plain POST form, works without JS -->
     <div class="manage-cookies" id="cookie-preferences">
       <form method="post" action="/server/consent">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <input type="hidden" name="choice" value="save">
         <label><input type="checkbox" checked disabled> Essential cookies (always on)</label>
         <label><input type="checkbox" name="preferences" {{ if .Consent.Preferences }}checked{{ end }}> Preference cookies</label>
@@ -31248,6 +31284,7 @@ server:
 | `update_failed` | A staged update could not be installed (bad checksum or replace failure) | ✗ |
 | `update_staged` | An update is staged and a restart is needed to apply it | ✗ |
 | `test` | Test email | ✗ |
+| `admin_welcome` | Initial server-admin setup completion; HYBRID has no application-user registration and no `user_welcome` template | ✓ |
 
 ## Sane Defaults
 
@@ -31271,6 +31308,7 @@ server:
 | `update_failed` | `Update Failed - {app_name}` | Includes the version and the failure reason; the old binary keeps running |
 | `update_staged` | `Update Staged - {app_name}` | Includes the staged version and says a restart applies it |
 | `test` | `Test Email - {app_name}` | Simple test message |
+| `admin_welcome` | `Welcome to {app_name} - Admin Setup Complete` | Sent only after initial server-admin setup; gated by `server.notifications.email.events.welcome` |
 
 **Default Sender:**
 - From Name: `{app_name}` (defaults to binary name if not set)
@@ -31286,6 +31324,8 @@ func canSendEmail() bool {
            cfg.Server.Notifications.Email.SMTP.Host != ""
 }
 ```
+
+**Welcome-template scope:** HYBRID has no application-user registration, so it does not define `user_welcome`. Initial server-admin setup uses the separate `admin_welcome` resource above. Templates support plain variable substitution only; there is no recipient-type selector or conditional rendering. The template API `{name}` path selects exactly one resource.
 
 ## Template Format
 
@@ -31876,7 +31916,7 @@ Every project MUST include these scheduled tasks:
 | `geoip_update` | Weekly (Sunday 03:00) | Download/update ip-location-db GeoIP databases | Yes |
 | `blocklist_update` | Daily at 04:00 | Download/update IP/domain blocklists | Yes |
 | `security_cleanup` | Daily at 03:30 | Delete closed security reports `server.security.reports.retention_days` (default `365`) after `closed_at`, and delete the retired PGP private key (`pgp.priv.old.asc.enc`) 30 days after a rotation | No |
-| `keyserver_retry` | Every 15 minutes | Submit the public key again to each keyserver whose persisted `next_attempt` in `keyservers.state` has passed (PGP publishing, PART 11); does nothing when no attempt is due | No |
+| `keyserver_retry` | Every 15 minutes | Retry only persisted pending submissions whose `next_attempt` has passed (PGP publishing, PART 11); skip without a public key or pending publish state, and do nothing when no attempt is due | No |
 | `cve_update` | Daily at 05:00 | Download/update CVE (NVD) and Trivy vulnerability databases — trivy has no separate scheduled task despite its own directory/config; this task owns it too | Yes |
 | `update_check` | Daily at 06:00 | Check release channel for a newer version — notify-only unless `update.auto_install: true` (default false); honors `update.defer_days` | Yes |
 | `token_cleanup` | Every 15 minutes | Remove expired API tokens and sessions, and used or expired simple-captcha challenges | No |
@@ -31935,7 +31975,7 @@ server:
         schedule: "0 5 * * *"
         enabled: true
         retry_on_fail: true
-        retry_delay: 1h
+        retry_delay: 5m
 
       # Daily at 06:00 (after cve_update at 05:00) - check-only unless update.auto_install is true
       update_check:
@@ -32082,6 +32122,8 @@ Execute task
 | `max_retries` | 3 | Maximum retry attempts (fixed, not a config key) |
 | `retry_delay` | 5m | Delay before the first retry (a per-task key, used when `retry_on_fail` is true) |
 | `backoff` | exponential | Delay multiplier (5m, 10m, 20m) (fixed, not a config key) |
+
+**NVD (`cve_update`) failure policy:** Network timeouts, body-read failures or short bodies, `5xx`, `403`, and `429` are retryable. When `server.scheduler.tasks.cve_update.retry_on_fail` is true, the scheduler retries at most three times in that task run, after 5, 10, and 20 minutes; after exhaustion, the next daily scheduled run starts a fresh retry budget. When it is false, the scheduler does not retry. Each attempt downloads pages into temporary state and validates the complete response and merged JSON before atomically replacing `nvd.json`; any failed or incomplete attempt preserves the last-known-good file and `.last_updated`. A first download that never succeeds leaves no partial file. Startup remains non-fatal; health is `degraded` while using a last-known-good copy and `error` only when no valid file has ever loaded (never `critical`). Trivy remains a separate component of `cve_update` and follows its own atomic-update contract.
 
 ### Scheduler Status
 
@@ -32241,7 +32283,7 @@ Shutdown complete
 
 **ALL server-capable projects MUST have built-in GeoIP support using sapics/ip-location-db.**
 
-GeoIP databases are NEVER embedded in the binary — they are downloaded on first run and kept updated via the built-in scheduler (see PART 17: SCHEDULER). First run works with zero config: GeoIP defaults to enabled with no country blocking (`deny_countries`/`allow_countries` both empty).
+GeoIP is always active and has no enable/disable setting. Its databases are NEVER embedded in the binary — they are downloaded on first run and kept updated via the built-in scheduler (see PART 17: SCHEDULER). Defaults are `allow_countries: []` (allow all), `deny_countries: []` (deny none), and `content_restrictions: {}` (no geographic content restrictions). The `geoip_update.enabled` scheduler setting controls database refreshes only; it never gates GeoIP processing. First run works with zero config.
 
 ## GeoIP Is a Risk Signal — Never the Sole Access Gate (NON-NEGOTIABLE)
 
@@ -32253,7 +32295,7 @@ GeoIP databases are NEVER embedded in the binary — they are downloaded on firs
 | **Always alongside, not instead of** | The country check runs after the blocklist and the rate limiter and before authentication (PART 5 → "Middleware Order", positions 6–8 then 9). It only denies; it never replaces authentication or authorization for any request that passes it. |
 | **VPN / proxy / Tor caveat** | Country data is trivially bypassed via VPN, residential proxy, or Tor. Treat any blocking decision based on country as advisory, not authoritative. |
 | **GeoIP-only auth is forbidden** | "Allow if country = US" is not authentication. The operator token and owner tokens are still required regardless of source country. |
-| **Failure mode** | If a GeoIP database is missing, stale, or the lookup fails, the request MUST be processed by the rest of the pipeline normally (fail-open for GeoIP, fail-closed for real auth). Never block a request because a GeoIP lookup errored. **Stale:** a database is stale when `{data_dir}/security/geoip/.last_updated` is older than 21 days (three missed weekly runs, the same rule as the other data sets); a stale database keeps being used and its `geoip_{database}` health check is `degraded`. |
+| **Failure mode** | If a GeoIP database is missing, stale, or the lookup fails, the request MUST be processed by the rest of the pipeline normally (fail-open for GeoIP, fail-closed for real auth). Never block a request because a GeoIP lookup errored. **Stale:** a database is stale when its own `{data_dir}/security/geoip/{database}.last_updated` marker is older than 21 days (three missed weekly runs); a stale database keeps being used and only its `geoip_{database}` health check is `degraded`. |
 | **Private/internal IPs** | RFC 1918 / RFC 4193 / loopback addresses are never looked up or country-blocked. |
 
 ## Database Sources (ip-location-db) — Canonical, Single Source Per Category
@@ -32299,8 +32341,6 @@ All databases come from [sapics/ip-location-db](https://github.com/sapics/ip-loc
 ```yaml
 server:
   geoip:
-    enabled: true
-
     # Update schedule handled by the scheduler (see PART 17: SCHEDULER)
     # Default: weekly, Sunday 03:00 local
 
@@ -32309,9 +32349,15 @@ server:
     #   deny_countries:  block listed countries, allow all others
     #   allow_countries: allow ONLY listed countries, block all others
     # If both are set, allow_countries wins (allowlist mode takes precedence)
-    # Allowlisted IPs (server.security.allowlist) always bypass country blocking
+    # Allowlisted IPs (server.security.allowlist) always bypass country blocking.
     deny_countries: []
     allow_countries: []
+    # Keep these unrestricted even when an allowlist is set unless overridden.
+    unknown_behavior: allow
+    tor_behavior: allow
+    # Map ISO country code to stable content IDs restricted there. Reserved keys
+    # UNKNOWN and TOR explicitly target unlocated and Tor requests. Empty means none.
+    content_restrictions: {}
 
     # Named, operator-authored country lists for reuse across allow/deny
     # fields and environments. Ships empty — see "Country Blocking Presets"
@@ -32321,12 +32367,14 @@ server:
 
 | Config Key | Description |
 |------------|-------------|
-| `geoip.enabled` | Turn GeoIP on/off entirely |
 | `geoip.deny_countries` | ISO 3166-1 alpha-2 codes to block; all others allowed |
 | `geoip.allow_countries` | ISO 3166-1 alpha-2 codes to allow exclusively; wins if both lists are set |
+| `geoip.unknown_behavior` | `allow` (default) or `block` when location is unknown |
+| `geoip.tor_behavior` | `allow` (default) or `block` for Tor requests |
+| `geoip.content_restrictions` | Map country code (or `UNKNOWN`/`TOR`) to restricted content IDs; empty by default |
 | `geoip.presets` | Named operator-authored country lists (`name -> []code`), for reuse; empty by default — see Country Blocking Presets |
 
-**Built in:** the ASN, Country and City databases and their directory (`{data_dir}/security/geoip`) are constants and are never written to `server.yml`. Only `enabled`, the country lists and the presets are configurable.
+**Built in:** GeoIP is always active. The ASN, Country and City databases and their directory (`{data_dir}/security/geoip`) are constants and are never written to `server.yml`. Country and content rules are operator-defined; no regulatory list is bundled.
 
 **Country blocking behavior:**
 
@@ -32341,8 +32389,11 @@ server:
 - ISO 3166-1 alpha-2 country codes only (2 letters, uppercase)
 - Allowlisted IPs (`server.security.allowlist`) always bypass country blocking
 - Country blocking requires the Country database; if it is missing (not downloaded yet), country blocking is skipped with a logged warning (fail-open per the risk-signal rule above)
-- Tor exit nodes are evaluated by exit-node country, not by any inferred user origin
+- `TOR` uses the same detection rule as "Tor Request Detection": after trusted proxy resolution, the request Host must match the runtime `tor.onion_address` read from the active hidden service. If that address is unset, the request is not classified as Tor. Never infer Tor from a client IP, exit-node IP, or untrusted forwarded header. For clearnet requests, GeoIP uses the trusted client IP resolved by Client IP Detection; missing, private, invalid, or unresolvable addresses map to `UNKNOWN`.
+- Tor traffic is unrestricted unless an operator explicitly configures a Tor rule; never infer a visitor's location from the exit node
 - Private/internal IPs (RFC 1918, RFC 4193, loopback) are never looked up or country-blocked
+
+**Restriction defaults and precedence:** An empty `allow_countries` list means allow all; `deny_countries` and `content_restrictions` are empty by default. Operators may define country and country-to-content rules; no regulatory country/content list is bundled. Apply operator rules before visitor preferences, cookies, or other user-controlled settings, which MUST NOT override them. `UNKNOWN` and reliably identified `TOR` requests remain unrestricted unless an operator explicitly configures the corresponding rule. GeoIP lookup/database failures fail open for GeoIP while all other security checks remain active.
 
 ## Country Blocking Presets (Operator-Defined, Never Auto-Applied)
 
@@ -33934,7 +33985,7 @@ groups:
 {project_name} --maintenance backup test [file]
 ```
 
-`backup test` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (chosen by the UTC date in the file name, "Default archive selection") and also tests the daily and hourly incrementals when present, each together with its base: every file the next restore could use (incrementals have fixed names without a date, so they are tested when present, never "dated"). An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. It extracts into a temporary directory, verifies the manifest checksums, reports each result and removes the temporary directory.
+`backup test` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (chosen by the UTC date in the file name, "Default archive selection") and also tests the daily and hourly incrementals when present, each together with its base: every file the next restore could use (incrementals have fixed names without a date, so they are tested when present, never "dated"). An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. It first authenticates and decrypts the ciphertext when the archive is encrypted (the manifest is inside it), then extracts into a temporary directory and verifies every content file against `manifest.json` `sha256`, reports each result and removes the temporary directory.
 
 ### Backup Contents
 
@@ -34017,7 +34068,7 @@ groups:
 | Encrypted archive format | A cleartext header, then the AES-256-GCM ciphertext. Header, in this fixed order and encoding: magic `BKUP1` (5 bytes), `salt` (16 random bytes, new for every archive), `m`, `t`, `p` (each a uint32, big-endian: memory in KiB, iterations, parallelism), the 12-byte `nonce`, `key_id` (8 ASCII lowercase hex characters), then `base_len` (uint16, big-endian; 0 for a full backup) followed by `base_len` bytes of the base file's name (UTF-8, at most 255 bytes, no path separators). The header is exactly the concatenation of these fields (55 bytes plus the name), and a reader rejects a `base_len` above 255 or a header that ends early before it derives any key. Retention and base protection use only this header and the file names, never a password. The whole header is bound to the ciphertext as AES-GCM additional data, so any change to it fails decryption. It holds no password and no key material. `m`, `t` and `p` are attacker-controlled until the archive authenticates, so a reader enforces ceilings BEFORE it derives any key: `m` from 8192 to 1048576 KiB, `t` from 1 to 10, `p` from 1 to 16 (and `m` at least `8 × p`); a value outside them rejects the archive as corrupt without running Argon2id. The writer uses `m` = 65536, `t` = 3, `p` = 4 |
 | `key_id` | The first 8 hex characters of `HMAC-SHA256(derived_key, "key-id")`, where `derived_key` is Argon2id over the password with THAT archive's own salt and parameters. The same password gives the same `key_id` only when derived with the same salt, so comparing against another archive means re-deriving with that archive's salt and parameters |
 | File Extension | `.tar.gz` (unencrypted) or `.tar.gz.enc` (encrypted) |
-| Password Storage | Held only as the `server.backup.encryption_password` config value, so scheduled backups can run unattended. Never written to the database, a log, a manifest or an archive; never returned by any API; never hashed (it is key material, not a login verifier). Restore never reads it: the operator supplies the password |
+| Password Storage | Held only as the `server.backup.encryption_password` config value, so scheduled backups can run unattended. Never written to the database, a log, a manifest or an archive; never returned by any API; never hashed (it is key material, not a login verifier). The archive-decryption password is supplied separately and is never copied into restored configuration |
 
 **How Encryption Works:**
 1. Backup creates `.tar.gz` archive in memory
@@ -34051,8 +34102,8 @@ When compliance mode is on:
 | Action | Location | Notes |
 |--------|----------|-------|
 | Set during initial config | `server.backup.encryption_password` in `secrets.yml` | Optional (unless compliance mode is on) |
-| Set later | `server.backup.encryption_password` in config file | Hot-reloaded; no restart needed |
-| Change password | `server.backup.encryption_password` in config file | New backups use new password |
+| Set later | `server.backup.encryption_password` in `secrets.yml` | Hot-reloaded atomically; the plaintext input is migrated to encrypted-at-rest form |
+| Change password | `server.backup.encryption_password` in `secrets.yml` | New backups use the newly entered value after atomic reload |
 | Storage | `secrets.yml`, key `server.backup.encryption_password` (PART 5), never `server.yml` | The wizard and the admin page write it there; a project without an admin panel edits `secrets.yml` itself |
 | Remove encryption | Only while compliance mode is off | Cannot remove while compliance mode is on |
 
@@ -34206,6 +34257,7 @@ Every backup is verified **immediately after creation** - backups must be 100% w
 | `backup.created` | Backup created and verified | Filename, size, encrypted, verification status |
 | `backup.restored` | Backup restored | Filename |
 | `backup.deleted` | Backup deleted | Filename |
+| `backup.delete_rejected` | Protected backup deletion rejected because retained incrementals depend on it | Backup ID, dependent incremental IDs, actor, reason |
 | `backup.failed` | Backup failed | Error message |
 | `backup.retention_cleanup` | Old backups deleted | Deleted files, reason, remaining count |
 | `backup.verification_failed` | Backup verification failed | Filename, check that failed |
@@ -34409,10 +34461,10 @@ backup only: highest priority wins, and it consumes no monthly, weekly or daily 
 | **Changed-file detection** | Compare each file's size + mtime + SHA-256 against the base manifest's file list (the full's manifest lists `path`, `size`, `mtime` (Unix seconds) and `sha256` for every file). Changed or new files go in the archive, removed ones in `deleted` |
 | **Database** | A SQLite database that changed is stored whole in the incremental (no page-level delta) |
 | **Archive format** | Same `tar.gz[.enc]` and encryption as a full; contains only changed/new files plus `manifest.json` |
-| **Base protection** | Retention never deletes a full that is the `base_backup` of a retained incremental |
+| **Base protection** | Retention and manual/API deletion never remove a full that is the `base_backup` of a retained incremental. Manual/API deletion returns `409 BACKUP_BASE_IN_USE`; delete or replace the dependent incremental first |
 | **Verification** | An incremental is verified like a full, plus: the base file exists and the `sha256` field of ITS manifest equals `base_sha256` |
 | **First run** | No previous full: skip the daily incremental |
-| **Password change** | The base full's `key_id` is read from its cleartext header ("Encrypted archive format", PART 20), never from the encrypted manifest, so it is readable whatever password is configured. The run re-derives a key from the CURRENT password with the base's own salt and Argon2id parameters, computes `key_id` and compares: equal = same password, different = the password changed. A header that does not parse (bad magic or parameters) is a corrupt base, not a change. Either way the run skips the daily incremental (as on the first run), creates a new full under the current password and logs it (INFO for a change, WARN for a corrupt base); the integrity of the old base is the job of `--maintenance backup test`. A restorable pair is one full plus the incremental based on it, and a pair always shares ONE password. The server stores only the CURRENT password, so verifying (`--maintenance backup test`) or restoring an archive made under an older password needs the operator to supply that password. After a change there are two pairs: the old full with its old incremental (old password) until the old full ages out of retention, and the new full (new password) alone until the next run writes an incremental based on it, which then replaces the old incremental, so the daily-incremental slot always holds exactly one file and a run never keeps two |
+| **Password change** | The base full's `key_id` is read from its cleartext header ("Encrypted archive format", PART 20), never from the encrypted manifest, so it is readable whatever password is configured. The run re-derives a key from the CURRENT password with the base's own salt and Argon2id parameters, computes `key_id` and compares: equal = same password, different = the password changed. A header that does not parse (bad magic or parameters) is a corrupt base, not a change. Either way the run skips the daily incremental (as on the first run), creates a new full under the current password and logs it (INFO for a change, WARN for a corrupt base); the integrity of the old base is the job of `--maintenance backup test`. A restorable pair is one full plus the incremental based on it, and a pair always shares ONE password. The server stores only the CURRENT password, so verifying (`--maintenance backup test`) or restoring an archive made under an older password needs the operator to supply that password. Immediately after the password-change run, the old full and its old incremental remain one restorable pair (using the old password), while the new full is restorable alone (using the new password). The next run writes an incremental based on the new full and replaces the old incremental, ending the old pair; its former base remains a standalone full and ages out under normal retention. The daily-incremental slot always contains exactly one file. |
 
 **Restore (`--maintenance restore [file]`):** the file is optional; with none, the newest full backup in `{backup_dir}` ("Default archive selection") is restored after a typed confirmation.
 
@@ -34455,11 +34507,13 @@ An invalid value follows "Invalid → default" (a warning and the default); `0` 
 
 **If backup is encrypted (`.tar.gz.enc`), backup password is required (separate from `server.token`).**
 
+The supplied `password` decrypts and authenticates the archive only. Because `server.backup.encryption_password` is blank in the archive, restore of an encrypted archive also requires a separately entered `scheduled_backup_password` for future backups; it may match the archive password only when the operator enters it again explicitly. CLI prompts for the new value and confirmation (or reads `{PROJECT_NAME}_BACKUP_PASSWORD_NEW` for non-interactive restore); WebUI uses a separate password field; the API requires both values in the request body. Validate both before changing live files, never echo or log them, and write the new scheduled password encrypted at rest. Restoring an unencrypted archive does not set a scheduled-backup password.
+
 | Interface | Password Not Provided | Behavior |
 |-----------|----------------------|----------|
 | **CLI** | Interactive prompt | Prompts: `Enter backup password:` |
 | **WebUI** | Shows dialog | Password input dialog before restore |
-| **API** | Returns 400 error | `{"ok": false, "error": "VALIDATION_FAILED", "message": "Encrypted backup requires password"}` |
+| **API** | Returns 400 error | Missing archive password: `VALIDATION_FAILED`; missing new scheduled password: `SCHEDULED_BACKUP_PASSWORD_REQUIRED` |
 
 **CLI Restore:**
 
@@ -34643,6 +34697,12 @@ server:
 - "Update available" surfaces ONLY to operators: a WARN log line, the `update_available` email event (off by default), and `--update check` / `--status` CLI output (see "Operator Notifications", PART 16)
 - Fires once per version — the WARN log and email are emitted when a new eligible version is first seen, not re-sent on every task run
 - NEVER inject update notices into API responses, headers, or any public endpoint — running-version and update status are Tier 3 information (Public Endpoint Safety Principle, PART 11), and update prompts are operator concerns, not client concerns
+
+### Persisted Update Check Result
+
+A successful manual `--update check` or `update_check` task upserts the singleton `id = 'server'` row in `update_check_state` with the active channel, running version, newest eligible release version, availability, and the UTC Unix time of the successful check. `latest_version` equals `current_version` when no newer eligible release exists. A failed network or parsing attempt leaves the last successful row unchanged and is reported through the scheduler/task error status; it never records a false “current” result.
+
+`--status` performs no network request. It reports the persisted result as `available` or `current` only when `checked_at` is no more than 48 hours old and `current_version` matches the running binary. Otherwise it reports `unknown` with the last successful check time, if any. If the latest `update_check` task attempt failed, `--status` identifies the displayed result as the last successful result and includes the task failure state without replacing that result. This field does not change service health or its exit code.
 
 ## Self-Update Implementation
 
@@ -35706,7 +35766,7 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 
 **The project directory is for SOURCE CODE ONLY. All runtime/test data goes to the OS temp directory.**
 
-**The checkout contains source, not generated artifacts.** Local Make targets write build binaries and release outputs to the single stable language output paths under `$PROJECT_TMP_DIR` (`go/bin` and `go/release`, or `rust/bin` and `rust/release`). Test coverage, logs, runtime data, and disposable output use a run directory under `$PROJECT_TMP_DIR/runs/`. Bind-mount these paths into build containers; do not write generated output into the checkout. CI may create artifacts in its ephemeral job workspace only when the provider's artifact uploader requires workspace-relative paths. `make test` may regenerate declared generated source files only when the template explicitly identifies them as committed source.
+**The checkout contains source and explicitly declared generated source snapshots, never disposable build/test output.** Local Make targets write build binaries and release outputs to the single stable language output paths under `$PROJECT_TMP_DIR` (`go/bin` and `go/release`, or `rust/bin` and `rust/release`). Test coverage, logs, runtime data, and disposable output use a run directory under `$PROJECT_TMP_DIR/runs/`. Bind-mount these paths into build containers; do not write generated candidates into the checkout. Build, test, and provider checks generate candidates under the run directory and compare them with declared snapshots without rewriting tracked files. Only an intentional maintainer update may promote reviewed candidates to the documented source paths. CI may stage final artifacts in its ephemeral job workspace only when the provider's artifact uploader requires workspace-relative paths.
 
 ## AI Docker Compose Rules
 
@@ -35825,7 +35885,7 @@ RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/$INTERNAL_NAME-XXXXXX")
 trap 'rm -rf "$RUN_DIR"' EXIT INT TERM
 ```
 
-`mktemp` is allowed only for a disposable child under this one root when concurrent runs need isolation. Save its exact path and clean only that run directory. Never make run-specific copies of a language cache (`go-cache-fresh`, `test-go-cache`, `build-go-cache`, or similar); every build and test uses the same cache path for that project and language.
+`mktemp` is allowed only for a disposable child under this one root when concurrent runs need isolation. Save its exact path and clean only that run directory. Never make run-specific copies of a language cache (`go-cache-fresh`, `test-go-cache`, `build-go-cache`, or similar); every build and test uses the same cache path for that project and language. Persistence between jobs or runs through a provider cache is optional; every job must succeed from a cold cache.
 
 ### Runtime code uses the same stable root
 
@@ -35881,7 +35941,7 @@ Create run directories only under `project_temp_root(...).join("runs")`; never c
 | Rust | `$PROJECT_TMP_DIR/rust/{cargo,rustup,sccache,target,bin,release}` | Set `CARGO_HOME`, `RUSTUP_HOME`, `SCCACHE_DIR`, and `CARGO_TARGET_DIR` to their matching paths; local binaries and release outputs go in `rust/bin` and `rust/release`. |
 | Android/Kotlin/Java | `$PROJECT_TMP_DIR/android/gradle` and `$PROJECT_TMP_DIR/android/build` | Set `GRADLE_USER_HOME`; configure every module's Gradle build directory under `android/build`. |
 
-Do not put caches or generated outputs in the source checkout, a container workspace, `$HOME/go`, `$HOME/.cache`, `$HOME/.cargo`, `$HOME/.gradle`, or a provider-specific alternate cache path. In containers, bind-mount the canonical host cache directories and set the corresponding tool variables inside the container. CI may use its native cache service only to persist these same canonical paths; it must not create a second cache tree.
+Do not put caches or generated outputs in the source checkout, a container workspace, `$HOME/go`, `$HOME/.cache`, `$HOME/.cargo`, `$HOME/.gradle`, or a provider-specific alternate cache path. All CI agents use `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}` for canonical caches, build outputs, coverage, and releases. In containers, bind-mount the canonical host paths and set the corresponding tool variables inside the container. CI may use its native cache service only to persist these same canonical paths; it must not create a second cache tree. Jenkins `archiveArtifacts` accepts workspace files only, so Jenkins copies only final release files into run-scoped `.ci-tmp/${BUILD_TAG}/.../release` immediately before archiving; `cleanWs()` removes this staging after the build. The source checkout is never the build, cache, or release-output root.
 
 ### Output and cleanup rules
 
@@ -38391,7 +38451,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 |--------|-------------------|-----------------|
 | **Go installation** | Docker `casjaysdev/go:latest` | Docker `casjaysdev/go:latest` |
 | **Caching** | Host cache dirs (`GO_CACHE`/`GO_BUILD`) bind-mounted | Never host paths; a provider-native cache MAY be mounted into `casjaysdev/go:latest` (a cold cache only costs time) |
-| **Build command** | `make build`, `make release` | Direct `go build` with explicit flags |
+| **Build command** | `make build`, `make release` | Direct `go build` with explicit flags inside the `casjaysdev/go:latest` job container |
 | **Testing** | Docker/Incus containers | `casjaysdev/go:latest` job container or explicit `docker run` |
 | **Makefile** | ALWAYS use Makefile targets | NEVER use Makefile (explicit commands) |
 
@@ -38405,7 +38465,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 **CI/CD workflows MUST NOT:**
 - Do not store caches in home directories, bare `/tmp`, or secondary cache trees. Use the canonical paths in "Go Module Caching" locally; CI may persist only those same paths using a provider-native cache service.
 - Use Makefile targets (commands must be explicit for visibility)
-- Depend on local Docker containers for builds (GitHub/Gitea Actions use native Go)
+- Require a runner-host Docker daemon or invoke `docker run` for the toolchain; CI jobs use the configured `casjaysdev/go:latest` job container, which supplies Go without installing it on the runner
 - Cross-cancel different release refs - only older runs for the exact same branch/tag ref may be auto-canceled
 
 | Provider | CI System | Config Location | Self-Hosted |
@@ -39308,6 +39368,8 @@ jobs:
 |-------|------------|------|----------|
 | **Standard** | `docker/Dockerfile` | alpine | App binary only |
 | **Development** | `docker/Dockerfile.dev` | alpine | App binary + debug tooling, `:devel` tag |
+
+**Development image base:** `docker/Dockerfile.dev` builds the current source into a self-contained development image using the same upstream runtime base as `docker/Dockerfile` (for example, `alpine:latest`) and adds development tooling. It MUST NOT use this project’s `:latest`, `{commit_id}`, or other registry tag as its `FROM` image. The `:latest` project tag is published only by a version-tag release, so a scheduled devel build cannot depend on it; the devel job remains independently buildable and does not need to publish a standard image or tag first.
 
 ### Triggers and Tags
 
@@ -40841,7 +40903,7 @@ image-scan:
         - docker/Dockerfile
 
 # =============================================================================
-# BUILD GATE (every main push and merge request: explicit go build, nothing published)
+# BUILD GATE (eligible code-changing main pushes and pull requests: explicit go build, nothing published)
 # =============================================================================
 
 build:check:
@@ -41200,7 +41262,7 @@ release:beta:
     - if: $CI_COMMIT_TAG =~ /^\d{14}-beta$/
 
 # =============================================================================
-# DEVEL BUILDS (Scheduled + main push) - All 8 platforms
+# DEVEL BUILDS (daily schedule + eligible code-changing main push) - All 8 platforms
 # =============================================================================
 
 build:devel:
@@ -41612,12 +41674,15 @@ pipeline {
     environment {
         PROJECT_NAME = '{project_name}'
         PROJECT_ORG = '{project_org}'
-        BINDIR = 'binaries'
-        RELDIR = 'releases'
         INTERNAL_NAME = '{internal_name}'
-        // Jenkins-native Go caches: persistent directories on the agent under JENKINS_HOME, never user home paths
-        GO_CACHE = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod"
-        GO_BUILD = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build"
+        // Configure the same shared absolute TMPDIR on every Jenkins agent; fallback is the agent HOME/.local/tmp.
+        PROJECT_TMP_DIR = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}"
+        BINDIR = "${PROJECT_TMP_DIR}/go/bin"
+        RELDIR = "${PROJECT_TMP_DIR}/go/release"
+        ARCHIVE_DIR = ".ci-tmp/${BUILD_TAG}/${PROJECT_ORG}/${INTERNAL_NAME}/release"
+        // Jenkins Go caches use the canonical project temporary directory shared by agents.
+        GO_CACHE = "${PROJECT_TMP_DIR}/go/mod"
+        GO_BUILD = "${PROJECT_TMP_DIR}/go/build"
 
         // =========================================================================
         // GIT PROVIDER CONFIGURATION
@@ -42037,8 +42102,8 @@ pipeline {
                 '''
                 // Coverage gate, the same 60% as the other providers: the profile goes to a temp dir, never into the workspace
                 sh '''
-                    mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
-                    COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
+                    mkdir -p "${PROJECT_TMP_DIR}/runs"
+                    COVDIR=$(mktemp -d "${PROJECT_TMP_DIR}/runs/${INTERNAL_NAME}-XXXXXX")
                     docker run --rm -v ${WORKSPACE}:/app -v ${COVDIR}:/cov -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -w /app casjaysdev/go:latest sh -c 'mkdir -p /cov/data && TMPDIR=/cov go test -cover ./... -args -test.gocoverdir=/cov/data && go tool covdata textfmt -i=/cov/data -o=/cov/coverage.out'
                     PCT=$(docker run --rm -v ${WORKSPACE}:/app -v ${COVDIR}:/cov -w /app casjaysdev/go:latest go tool cover -func=/cov/coverage.out | awk '/^total:/ {gsub("%","",$3); print int($3)}')
                     rm -rf "$COVDIR"
@@ -42118,7 +42183,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.ci-tmp' \
                         --exclude='*.tar.gz' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -42139,7 +42204,8 @@ pipeline {
                     # the updater downloads sha256.txt and verifies the matching line before installing
                     ( cd ${RELDIR} && FILES="$(ls)" && sha256sum $FILES > sha256.txt && sha512sum $FILES > sha512.txt )
                 '''
-                archiveArtifacts artifacts: 'releases/*', fingerprint: true
+                sh 'mkdir -p "${ARCHIVE_DIR}" && cp -a "${RELDIR}/." "${ARCHIVE_DIR}/"'
+                archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
             }
         }
 
@@ -42159,7 +42225,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.ci-tmp' \
                         --exclude='*.tar.gz' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -42180,7 +42246,8 @@ pipeline {
                     # the updater downloads sha256.txt and verifies the matching line before installing
                     ( cd ${RELDIR} && FILES="$(ls)" && sha256sum $FILES > sha256.txt && sha512sum $FILES > sha512.txt )
                 '''
-                archiveArtifacts artifacts: 'releases/*', fingerprint: true
+                sh 'mkdir -p "${ARCHIVE_DIR}" && cp -a "${RELDIR}/." "${ARCHIVE_DIR}/"'
+                archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
             }
         }
 
@@ -42200,7 +42267,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.ci-tmp' \
                         --exclude='*.tar.gz' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -42221,7 +42288,8 @@ pipeline {
                     # the updater downloads sha256.txt and verifies the matching line before installing
                     ( cd ${RELDIR} && FILES="$(ls)" && sha256sum $FILES > sha256.txt && sha512sum $FILES > sha512.txt )
                 '''
-                archiveArtifacts artifacts: 'releases/*', fingerprint: true
+                sh 'mkdir -p "${ARCHIVE_DIR}" && cp -a "${RELDIR}/." "${ARCHIVE_DIR}/"'
+                archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
             }
         }
 
@@ -42360,6 +42428,7 @@ pipeline {
 
     post {
         always {
+            // Removes the run-scoped .ci-tmp artifact staging after archiveArtifacts.
             cleanWs()
         }
     }
@@ -42375,7 +42444,8 @@ pipeline {
 | Agent labels | `amd64` and `arm64` MUST be available |
 | Docker | Required for builds (casjaysdev/go:latest) |
 | Docker buildx | Required on amd64 runner for multi-arch builds |
-| Go caches | `${GO_CACHE}` and `${GO_BUILD}`, directories under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/go/` |
+| Project temporary directory | `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}`; configure the same absolute `TMPDIR` on all Jenkins agents |
+| Go caches and outputs | `${PROJECT_TMP_DIR}/go/{mod,build,bin,release}`; `.ci-tmp/${BUILD_TAG}/.../release` holds only final artifact copies required by `archiveArtifacts` and is removed by `cleanWs()` |
 
 ### Credentials Setup (Jenkins → Credentials → Add Credentials)
 
@@ -42877,7 +42947,7 @@ extra:
 ```yaml
 # ReadTheDocs configuration
 # https://docs.readthedocs.io/en/stable/config-file/v2.html
-# NOTE: Update os/python to latest LTS versions periodically
+# Keep the pinned versions current only after verifying Read the Docs support and testing the documentation dependencies.
 
 version: 2
 
@@ -42885,8 +42955,8 @@ build:
   # Use latest Ubuntu LTS
   os: ubuntu-24.04
   tools:
-    # Use latest stable Python
-    python: "3.12"
+    # Python 3.14 is currently listed by Read the Docs; change this pin only after verifying the replacement is supported and compatible with MkDocs dependencies.
+    python: "3.14"
 
 mkdocs:
   configuration: mkdocs.yml
@@ -47544,7 +47614,7 @@ func RegisterAdminRoutes(r *mux.Router) {
 
 ## The Server Admin Account
 
-**There is exactly ONE server admin account — the main server admin. It is an ADMINISTRATIVE ACCOUNT for managing the application. It is NOT an application user account: application user accounts do not exist; identity is the operating system (PART 8), and system users authenticate with their per-system-user `sys_` tokens.**
+**There is exactly ONE server admin account — the main server admin. It is an ADMINISTRATIVE ACCOUNT for managing the application, not an application user account. By default, application identity is the operating system (PART 8), and system users authenticate with their per-system-user `sys_` tokens. A project that implements optional PART 34 Multi-User adds application accounts and their user routes alongside this admin and the operating-system users; those routes are mounted only when Multi-User is enabled.**
 
 ### Server Admin vs System Users
 
@@ -47682,7 +47752,7 @@ On first run, a one-time setup token is generated and displayed in console. Admi
 | Setting | Default | Recommended | Description |
 |---------|---------|-------------|-------------|
 | Backup encryption passphrase (`backup.encryption.password`) | (none) | **SET ONE** | Encrypts all backups (AES-256-GCM); not an account credential |
-| Enable 2FA for this admin | No | Yes | Adds TOTP to the admin account. Choosing Yes opens the enrollment panel in the wizard, the same flow and routes as the profile security page: `POST .../{admin_username}/profile/security/totp/setup` returns the secret and QR payload, the admin enters the 6-digit code, `POST .../totp/enable` verifies it, enables TOTP and returns the recovery keys ONCE (shown with an acknowledgment checkbox before the wizard continues). TOTP is never active before the code is verified; an unverified enrollment leaves 2FA off |
+| Enable 2FA for this admin | No | Yes | Adds TOTP to the admin account. Choosing Yes opens the enrollment panel in the wizard, the same flow and routes as the profile security page: `POST .../{admin_username}/profile/security/totp/setup` returns the secret and QR payload; `POST .../totp/verify` verifies the 6-digit code and returns recovery keys ONCE plus an opaque `acknowledgement_id` while TOTP remains pending; the admin must acknowledge saving them with the checkbox, which posts to `.../profile/security/recovery-keys/ack` before TOTP becomes active and login enforcement begins. Unverified or unacknowledged enrollment leaves 2FA off |
 
 **Step 5: Optional Services**
 | Setting | Description |
@@ -47700,7 +47770,7 @@ On first run, a one-time setup token is generated and displayed in console. Admi
 - Generated on first run ONLY
 - Displayed in console ONCE (never stored in plain text)
 - Single use - invalidated after setup complete
-- If lost, run `{project_name} --maintenance setup` as root: while no admin exists it regenerates the token and `{config_dir}/setup_token.txt` after a confirmation; the database is never reset for this
+- If the first-run token is lost before setup completes, root may use `{project_name} --maintenance setup` to regenerate only the pending setup token after typed confirmation; installed-server recovery follows the separate primary-admin recovery flow. Existing configuration and database state are never reset
 - Format: 32 hexadecimal characters (128-bit random)
 
 ### Relationship to the Operator Token (`server.token`) and the Setup Wizard
@@ -47711,7 +47781,7 @@ On first run, a one-time setup token is generated and displayed in console. Admi
 
 ## Single Server Admin
 
-**There is exactly one server admin account — the main server admin, backed by `server.token`.** There is no mechanism to add, invite, or sync additional admin accounts. If the token is lost, rotate it in `secrets.yml` or recover via `--maintenance setup`.
+**There is exactly one server admin account — the main server admin, backed by `server.token`.** There is no mechanism to add, invite, or sync additional admin accounts. If the token is lost, rotate it in `secrets.yml` or use the privileged primary-admin recovery flow in `--maintenance setup`; setup never resets existing configuration.
 
 ## Server Admin Security
 
@@ -47740,8 +47810,8 @@ On first run, a one-time setup token is generated and displayed in console. Admi
 
 | Scenario | Recovery Method |
 |----------|-----------------|
-| Lost admin token | Read or rotate `server.token` in `secrets.yml` on the host (PART 11), or run `--maintenance setup` |
-| Lost 2FA | Use recovery keys, or run `--maintenance setup` on the host to reset MFA |
+| Lost admin token | Read or rotate `server.token` in `secrets.yml` on the host (PART 11), or use the privileged primary-admin recovery flow in `--maintenance setup` |
+| Lost 2FA | Use recovery keys, or use the separately confirmed, audited MFA recovery action in `--maintenance setup` |
 
 ### Server Admin Account Security Details
 
@@ -47756,7 +47826,44 @@ On first run, a one-time setup token is generated and displayed in console. Admi
 | **Device-bound** | Each passkey tied to specific device/authenticator |
 | **Naming** | Admin names each passkey for identification |
 | **Revocation** | Admin can revoke individual passkeys |
-| **Backup** | Recovery keys provided when first passkey registered |
+| **Backup** | A fresh recovery-key set is returned once per new passkey registration and must be acknowledged before that passkey can log in |
+
+**Admin passkey ceremony:** `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` verifies the current password, creates a single-use server-side WebAuthn challenge bound to the admin and expected origin/RP ID, and returns options plus an opaque challenge ID (five-minute expiry). `POST .../passkey/register` consumes that challenge, validates attestation, origin, RP ID, user verification and credential uniqueness, stores the credential as `pending_ack`, and returns a fresh recovery-key set and opaque `acknowledgement_id` ONCE. The passkey cannot authenticate until the admin acknowledges saving the keys at `POST .../profile/security/recovery-keys/ack` (CSRF-protected web form or Bearer-authenticated API); the pending credential expires after 15 minutes. Invalid, expired, replayed, or mismatched challenges fail closed.
+
+
+**Pending credential acknowledgement contract:** Each account may have one pending MFA enrollment at a time; starting another invalidates the earlier pending ceremony. TOTP verification and passkey registration return recovery keys once plus a random, single-use `acknowledgement_id`. The server stores only its hash, bound to the account, the exact pending credential and a digest of that recovery-key set; it expires with the pending credential after 15 minutes. `POST .../recovery-keys/ack` accepts `{ "acknowledgement_id": "…", "acknowledged": true }`; it consumes the ID once and activates only the bound credential. Recovery keys are never sent back in the acknowledgment request. Invalid, expired, replayed, mismatched, or false acknowledgments fail closed and leave the credential inactive. Browser forms and Bearer API calls use the same server-side pending state and service operation; the browser includes the ID in a CSRF-protected hidden field, not a separate session or state machine.
+
+### Admin MFA API Routes
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/setup` | POST | Start TOTP enrollment; current password required; returns secret and QR payload |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/verify` | POST | Verify pending TOTP code; returns recovery keys and an opaque `acknowledgement_id` once and leaves TOTP pending acknowledgement |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` | POST | Start WebAuthn registration; current password required; returns options and server-side challenge ID |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/register` | POST | Complete WebAuthn registration; returns recovery keys once and leaves the passkey pending acknowledgement |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` | POST | Acknowledge with `{ "acknowledgement_id": "…", "acknowledged": true }` and activate only the bound credential |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/disable` | POST | Disable TOTP; current TOTP code or one unused recovery key required |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{passkey_id}` | PATCH | Rename a passkey |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{passkey_id}` | DELETE | Revoke a passkey |
+
+### Optional Multi-User Security API Routes (PART 34)
+
+These user routes exist only when the project implements Multi-User; each carries `x-mounted-when: Multi-User enabled`. When absent, user accounts and these routes do not exist.
+
+| Endpoint | Method | Description | `x-mounted-when` |
+|----------|--------|-------------|------------------|
+| `/api/{api_version}/users/security/2fa` | GET | Read the user's TOTP status | Multi-User enabled |
+| `/api/{api_version}/users/security/2fa/start` | POST | Start TOTP enrollment; current password required; returns secret and QR payload, pending for 15 minutes | Multi-User enabled |
+| `/api/{api_version}/users/security/2fa/verify` | POST | Verify pending TOTP code; returns recovery keys and an opaque `acknowledgement_id` once and leaves TOTP pending acknowledgement | Multi-User enabled |
+| `/api/{api_version}/users/security/passkeys/registration/start` | POST | Start WebAuthn registration; current password required; returns options and server-side challenge ID | Multi-User enabled |
+| `/api/{api_version}/users/security/passkeys/registration/complete` | POST | Complete WebAuthn registration; returns recovery keys once and leaves the passkey pending acknowledgement | Multi-User enabled |
+| `/api/{api_version}/users/security/recovery-keys/ack` | POST | Acknowledge with `{ "acknowledgement_id": "…", "acknowledged": true }` and activate only the bound credential | Multi-User enabled |
+| `/api/{api_version}/users/security/2fa/disable` | POST | Disable TOTP; current TOTP code or one unused recovery key required | Multi-User enabled |
+| `/api/{api_version}/users/security/passkeys/{passkey_id}` | DELETE | Revoke a passkey | Multi-User enabled |
+
+**User TOTP ceremony:** `POST /api/{api_version}/users/security/2fa/start` accepts the current password and creates a 15-minute `pending_setup` secret; it returns `{secret, qr_code}`. `POST .../2fa/verify` accepts the six-digit code, consumes the pending setup, and returns recovery keys ONCE plus an opaque `acknowledgement_id` in state `pending_ack`; it does not enable login enforcement. `POST /api/{api_version}/users/security/recovery-keys/ack` with `{ "acknowledgement_id": "…", "acknowledged": true }` activates TOTP and begins login enforcement. The web page performs the same sequence through CSRF-protected forms.
+
+**User passkey ceremony:** `POST /api/{api_version}/users/security/passkeys/registration/start` accepts the current password, creates a single-use server-side WebAuthn challenge bound to the user and expected origin/RP ID, and returns creation options plus an opaque `challenge_id`; the challenge expires after five minutes. `POST .../registration/complete` accepts `{ "challenge_id": "…", "credential": {…}, "name": "…" }`, consumes and validates the challenge, attestation, origin, RP ID, user verification and credential uniqueness, stores the passkey as `pending_ack`, rotates recovery keys and returns them ONCE with an opaque `acknowledgement_id`. The passkey cannot authenticate until the user acknowledges the keys at `/api/{api_version}/users/security/recovery-keys/ack`; the pending credential expires after 15 minutes. Invalid, expired, replayed, or mismatched ceremonies fail closed. The web page follows the same ceremony with CSRF-protected forms.
 
 #### TOTP Two-Factor Authentication
 
@@ -48221,7 +48328,7 @@ On first run, a one-time setup token is generated and displayed in console. Admi
 | `update.branch` | Dropdown | `stable` | No | Release channel: `stable` / `beta` / `devel`. Channels are cumulative; also set by `--update branch {name}` (config is the single source of truth) |
 | `update.auto_install` | Toggle | Off | No | Run the full `--update yes` flow from the `update_check` task for eligible releases. Off = notify only; never touches the binary |
 | `update.defer_days` | Number | `0` | No | 0-365. A release is eligible for the scheduled task only once it is this many days old; manual `--update check` / `--update yes` ignore it. See Defer Semantics for per-channel behavior |
-| `server.update.cli_min_version` | Text | (empty) | No | Minimum CLI version the server accepts. Returned verbatim as `cli_min_version` by `/api/autodiscover`; empty means no minimum is enforced. Never derived from the server version |
+| `server.update.cli_min_version` | Text | (empty) | No | Minimum CLI version the server accepts, using the active channel's version format; returned verbatim as `cli_min_version` by `/api/autodiscover`. Empty means no minimum is enforced. Never derived from the server version |
 
 #### Email/SMTP Section (`/server/{admin_path}/email`)
 
@@ -48284,9 +48391,11 @@ On first run, a one-time setup token is generated and displayed in console. Admi
 
 | Setting | Control | Default | Restart | Description |
 |---------|---------|---------|---------|-------------|
-| `geoip.enabled` | Toggle | On | No | Enable GeoIP lookups |
 | `geoip.deny_countries` | Tags | (empty) | No | Block these countries (ISO 3166-1 alpha-2) |
 | `geoip.allow_countries` | Tags | (empty) | No | Allow ONLY these countries (overrides deny) |
+| `geoip.content_restrictions` | Rules | (empty) | No | Operator-defined country-to-content restrictions |
+| `geoip.unknown_behavior` | Select | allow | No | Allow or block requests with unknown location |
+| `geoip.tor_behavior` | Select | allow | No | Allow or block Tor requests |
 | Update schedule | Readonly | - | - | Shown from the `geoip_update` scheduler task; it is changed on the Scheduler page, never here |
 | Database status | Readonly | - | - | Last update, size |
 
@@ -48901,7 +49010,7 @@ The admin panel MUST include a scheduler section with:
 | `/api/{api_version}/server/{admin_path}/web/security` | PATCH | Update security.txt |
 | `/api/{api_version}/server/{admin_path}/web/security/preview` | GET | Preview security.txt |
 | `/api/{api_version}/server/{admin_path}/web/well-known` | GET | Get well-known namespace settings and supported entries |
-| `/api/{api_version}/server/{admin_path}/web/well-known` | PATCH | Update the `security.txt` fields (`contact`, `expires`; body `{"contact": [...], "expires": "RFC 3339"}`); every other entry is generated and read-only, and an operator file in `{data_dir}/web/.well-known/` overrides a generated entry |
+| `/api/{api_version}/server/{admin_path}/web/well-known` | PATCH | Update `expires` and canonical `contact` inputs (body `{"contact": [...], "expires": "RFC 3339"}`): `contact` maps `web.security.report_url` and the optional `mailto:` to `server.contact.security.email`; the generated form URL is read-only. Other entries are generated and read-only; an operator file in `{data_dir}/web/.well-known/` overrides a generated entry |
 | `/api/{api_version}/server/{admin_path}/web/well-known/preview/{name}` | GET | Preview the exact rendered body for one well-known entry |
 
 **`/api/{api_version}/server/{admin_path}/web` includes `server.healthz.root.enabled` and well-known namespace status in its settings payload.**
@@ -48952,16 +49061,16 @@ The admin panel MUST include a scheduler section with:
 | `/api/{api_version}/server/{admin_path}/backup` | GET | List backups |
 | `/api/{api_version}/server/{admin_path}/backup` | POST | Create backup |
 | `/api/{api_version}/server/{admin_path}/backup/{id}` | GET | Get backup details |
-| `/api/{api_version}/server/{admin_path}/backup/{id}` | DELETE | Delete backup |
+| `/api/{api_version}/server/{admin_path}/backup/{id}` | DELETE | Delete backup; if it is the `base_backup` of any retained incremental, reject with `409 BACKUP_BASE_IN_USE` and identify the dependent incremental(s). Delete the incremental first (or replace it with a new incremental); never cascade-delete a dependent backup; emit `backup.delete_rejected` with the backup and dependent incremental IDs; do not emit `backup.deleted` |
 | `/api/{api_version}/server/{admin_path}/backup/{id}/download` | GET | Download backup file |
-| `/api/{api_version}/server/{admin_path}/backup/restore` | POST | Restore from backup |
+| `/api/{api_version}/server/{admin_path}/backup/restore` | POST | Restore from backup; body includes `backup_file`, `password` when the archive is encrypted, and a separately supplied `scheduled_backup_password` for an encrypted archive (see "Restore Password Handling"); validate before changing live files and never log either secret |
 
 ### Admin - Logs (`/api/{api_version}/server/{admin_path}/logs/`)
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/{api_version}/server/{admin_path}/logs` | GET | List log files |
-| `/api/{api_version}/server/{admin_path}/logs/{type}` | GET | Get log entries |
+| `/api/{api_version}/server/{admin_path}/logs/{type}` | GET | Get newest-first log entries; query `limit` (default 100, maximum 500), `cursor` (opaque next-page cursor), `q` (case-insensitive literal substring over the rendered message and structured non-secret fields), and optional UTC RFC 3339 `since`/`until` (inclusive lower/exclusive upper bounds). Response is `{entries, next_cursor}`; no regex, arbitrary sort, or unbounded result. Auto-refresh requests the first page with the same filters |
 | `/api/{api_version}/server/{admin_path}/logs/{type}/download` | GET | Download log file |
 | `/api/{api_version}/server/{admin_path}/logs/{type}` | DELETE | Truncate the log file (every type except `audit`; for `audit` it answers `403` with the code `FORBIDDEN`, because the audit log is append-only) |
 
@@ -49164,7 +49273,7 @@ All gates run inside the project Docker image — never on the host.
 - [ ] No unsafe downloaded-code execution
 - [ ] `govulncheck` and license checks remain enabled in CI
 - [ ] Tor hidden service (if the `tor` binary is present) logs with `SafeLogging` enabled and never leaks the .onion private key or control-port cookie
-- [ ] Rate limiting, blocklists, and IP/country blocking (if enabled) were exercised against a real request, not just unit-tested in isolation
+- [ ] Rate limiting, blocklists, and IP/country blocking (when operator rules are configured) were exercised against a real request, not just unit-tested in isolation
 - [ ] Backup files, if they contain database dumps or secrets, are encrypted at rest or excluded from unencrypted transport
 
 ## Release Checklist
