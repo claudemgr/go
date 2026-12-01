@@ -48188,6 +48188,16 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `/server/{admin_path}/updates` | GET | Updates | Check/apply updates |
 | `/server/{admin_path}/info` | GET | Server Info | Version, environment, deps |
 | `/server/{admin_path}/pages/help` | GET | Help | Edit help page content (matches the `{admin_path}/pages/help` API route below and the `/server/{admin_path}/pages` grouping used by About/Privacy/Contact/Terms) |
+| `/server/{admin_path}/seo` | GET | SEO | Verification codes, sitemap and feed settings |
+| `/server/{admin_path}/announcements` | GET | Announcements | Manage site announcements |
+| `/server/{admin_path}/footer` | GET | Footer | Footer HTML with sanitized and rendered previews |
+| `/server/{admin_path}/web` | GET | Web Settings | Web section index (CORS preview, `/web/security`, `/web/robots`, `/web/well-known`) |
+| `/server/{admin_path}/url` | GET | URL Detection | Resolved public origin and its sources |
+| `/server/{admin_path}/metrics` | GET | Metrics | Metrics dashboard |
+| `/server/{admin_path}/logs/audit` | GET | Audit Log | Searchable audit entries |
+| `/server/{admin_path}/compliance` | GET | Compliance | Compliance standards, score and controls |
+| `/server/{admin_path}/security/reports` | GET | Security Reports | Researcher report triage list |
+| `/server/{admin_path}/notifications` | GET | Notifications | Admin push settings (only when IDEA.md requires closed-app notifications) |
 
 **Page registry and HTML action registry are distinct.** This table is the exhaustive registry of mounted HTML admin pages; every listed page route is `GET`. The union of explicit-method HTML action rows in the owning feature contracts is the canonical action registry: each non-`GET`/`HEAD` server-rendered action is a separate row with its exact path and method, owning page/action, form fields, CSRF requirement, content type/encoding, and paired API route (or `N/A`). A form may `POST` to the same path as its `GET` page; list both methods as separate rows. Every mutating HTML form is `POST` and CSRF-protected. No action may be prose-only or inferred from an API route, and no unlisted action route may be mounted. Route tests compare all mounted page and action registrations with their respective inventories. **Auth and body format — these WEB routes are NOT the same handler as the API mirror below.** Every page and action is session-cookie authenticated (admin login session, see "Authentication Methods by Route Family" above); mutations use plain HTML `<form method="post" enctype="application/x-www-form-urlencoded">` submissions (a form that carries a file, such as the Branding image upload, uses `enctype="multipart/form-data"` and is still a plain form) — never JSON-only (no `ShouldBindJSON`-only handler), per PART 16 "No-JS-first": the admin panel MUST be fully usable with JavaScript disabled. The separate `/api/{api_version}/server/{admin_path}/{section}/*` routes are the machine-readable mirror: JSON body, `Authorization: Bearer adm_*` token, no session cookie. Do not point a WEB form at the Bearer-only API route or reuse one handler for both — a browser form POST has no `Authorization` header and will 401 against a Bearer-only endpoint.
 ### System Users Page (`/server/{admin_path}/system-users`)
@@ -48411,7 +48421,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `import.max_file_size` | Text | `"512M"` | No | Max size of any single extracted file |
 | `import.max_ratio` | Number | `100` | No | Max expanded-to-compressed ratio (`100` = `100:1`); extraction aborts above it |
 
-#### Update Section (`/server/{admin_path}/update`)
+#### Update Section (`/server/{admin_path}/updates`)
 
 | Setting | Control | Default | Restart | Description |
 |---------|---------|---------|---------|-------------|
