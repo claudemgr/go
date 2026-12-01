@@ -4373,7 +4373,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | `server.ssl.dns01.provider`, `server.ssl.letsencrypt.provider` | `server.ssl.letsencrypt.dns_provider` (canonical provider ID); if both aliases are present and differ while the canonical key is absent, preserve both and skip their migration with degraded configuration health; equal aliases migrate once. An existing canonical value wins and both aliases are removed. |
 | `server.ssl.dns01.credentials_encrypted`, `server.ssl.letsencrypt.credentials_encrypted` | decrypt `enc:v1:` using the existing `server.security.encryption_key`, parse a JSON object whose keys are lego environment-variable names and values are strings, then merge them into the single flat `server.ssl.letsencrypt.dns_credentials` map. Store the provider separately in `dns_provider`; never nest credentials under a provider key. Reject collisions with existing credential names. Never write plaintext to disk or logs. If provider, decryption, JSON validation, or merge validation fails, preserve the legacy value in the original source file and `server.yml.bak`, leave that path unmigrated, log an error, and mark configuration health degraded; never write plaintext or silently delete the value. |
 | `server.security.installation_secret`, `.installation_secret_previous`, `.installation_secret_previous_expires`, `.encryption_key_previous`, `.encryption_key_previous_expires` | imported into the database `app_secrets` row of the same name when that row is missing (the legacy `..._previous_expires` keys become the canonical `{name}_previous_until` rows), then removed from the file (PART 11 → "Rotation contract") |
-| Settings that no longer exist | removed: `web.llms.enabled`, `server.privacy.content.*`, `server.mcp`, `server.rate_limit.enabled`, `server.rate_limit.requests`, `server.rate_limit.window`, `server.scheduler.enabled`, `server.maintenance_mode`, `server.i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `server.geoip.dir`, `.databases`, `.country_mode`, `server.database.sqlite`, `server.metrics.endpoint`, `server.notifications.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
+| Settings that no longer exist | removed: `web.llms.enabled`, `server.privacy.content.*`, `server.mcp`, `server.rate_limit.enabled`, `server.rate_limit.requests`, `server.rate_limit.window`, `server.scheduler.enabled`, `server.maintenance_mode`, `server.i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `server.geoip.enabled`, `.dir`, `.databases`, `.country_mode`, `server.database.sqlite`, `server.metrics.endpoint`, `server.notifications.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
 
 **Scheduler tasks.** A task under `server.scheduler.tasks` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`; the lock lease is twice the configured timeout with a 10-minute minimum) (backup retention is NOT a task key: it lives only in `server.backup.retention`, PART 20). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
 
@@ -4385,8 +4385,8 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 
 | Rule | Behavior |
 |------|----------|
-| **Keys** | Only these, for every one the project has: `server.token`; `server.security.encryption_key` and `server.security.encryption_key_version`; `server.notifications.email.smtp.password`; `server.cache.password`; `server.builds.egress_proxy_token`; `server.database.password` and `server.database.token`; `server.database.url` and `server.cache.url` (each only while the URL carries a credential); `server.pages.contact.captcha_secret_key`; `server.ssl.letsencrypt.dns_credentials`; `data.cve.api_key`; `server.backup.encryption_password`; `server.metrics.auth.tokens.{prometheus,grafana}`; `server.logs.remote.loki.auth.{bearer_token,username,password}`; every webhook URL and its `_secret` under `server.contact.{role}.webhooks`. `server.tokens.*` is token policy, not a secret. Every other key stays in its area file |
-| **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.token`; `server.security.encryption_key` (with `encryption_key_version: 1`); `server.metrics.auth.tokens.prometheus` and `.grafana`; and a `server.contact.{role}.webhooks.{transport}_secret` whenever its webhook URL `server.contact.{role}.webhooks.{transport}` is set. A nonempty `server.token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved and startup fails closed with a redacted configuration error; never replace it automatically. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
+| **Keys** | Only these, for every one the project has: `server.token`; `server.security.encryption_key` and `server.security.encryption_key_version`; `server.notifications.email.smtp.password`; `server.cache.password`; `server.builds.egress_proxy_token`; `server.database.password` and `server.database.token`; `server.database.url` and `server.cache.url` (each only while the URL carries a credential); `server.pages.contact.captcha_secret_key`; `server.ssl.letsencrypt.dns_credentials`; `data.cve.api_key`; `server.backup.encryption_password`; `server.metrics.auth.tokens.{prometheus,grafana,loki}`; `server.logs.remote.loki.auth.{bearer_token,username,password}`; every webhook URL and its `_secret` under `server.contact.{role}.webhooks`. `server.tokens.*` is token policy, not a secret. Every other key stays in its area file |
+| **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.token`; `server.security.encryption_key` (with `encryption_key_version: 1`); `server.metrics.auth.tokens.prometheus`, `.grafana`, and `.loki`; and a `server.contact.{role}.webhooks.{transport}_secret` whenever its webhook URL `server.contact.{role}.webhooks.{transport}` is set. A nonempty `server.token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved and startup fails closed with a redacted configuration error; never replace it automatically. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
 | **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `server.notifications.email.smtp.password`, `server.cache.password`, `server.builds.egress_proxy_token`, `server.database.password` and `server.database.token`, `server.database.url` and `server.cache.url` with a credential in them, `server.pages.contact.captcha_secret_key`, `server.ssl.letsencrypt.dns_credentials`, `data.cve.api_key`, `server.backup.encryption_password` and the webhook URLs; remote Loki credentials (`server.logs.remote.loki.auth.bearer_token`, `.username` and `.password`) |
 | **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
 | **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.token`, `server.security.encryption_key` with its version, and its rotation (`--maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to `server.db` and nowhere else; a rotation of `installation_secret` (`--maintenance secret rotate installation_secret`) updates its row there |
@@ -9554,7 +9554,7 @@ Authorization: Bearer own_xxxxxxxxxxxxxxxxxxxx   (owner)
 | `adm_` | Server admin | The OPERATOR token `server.token`, kept in `secrets.yml` (never in the database) | Printed once, to the console, at first start ("First-start disclosure") | The operator token IS the admin token: this project has no admin accounts, so it is the only `adm_` token. It works without the database, so it also authorizes `/debug/*`, `--maintenance` confirmations and secret rotation |
 | `own_` | Owner (primary or linked) | `api_tokens` table, resolved through `owner_id` | Recoverable only through an explicit reveal action; masked by default | A primary owns the identity and never expires; linked tokens share its owner and obey their own scope and expiry |
 | `sys_` | System user | `system_users` table (hash only); raw token in `{user_config_dir}/user.token` | Once, at the user's first run | One OS user's context only, never operator scope ("Per-System-User Tokens") |
-| `mtr_` | Metrics scraper | `server.metrics.auth.tokens.{prometheus,grafana}` in `secrets.yml` | Read from the file | `GET /server/metrics` only |
+| `mtr_` | Metrics scraper | `server.metrics.auth.tokens.{prometheus,grafana,loki}` in `secrets.yml` | Read from the file | `GET /server/metrics` and `GET /server/metrics/{service}` for the token's matching service only |
 
 **Not bearer credentials:** `sec_{16 hex}` report tracking ids (an identifier, not a secret), the rotating `{security_id}`, the contact `form_token` and `review_token`, the `owner_token` cookie (it carries an owner token and is only a transport), and one-shot link tokens in emailed links ("Auth Token Presentation").
 
@@ -15853,7 +15853,7 @@ Sends `Content-Security-Policy-Report-Only` instead of the enforcing header. Vio
 
 ### Reports Endpoint
 
-**See PART 11 → "Reporting API (Modern + Legacy)" for the canonical reports endpoint pattern (`/api/{api_version}/server/reports/{name}`). All browser-emitted reports — CSP, NEL, deprecation, intervention, crash, default — share the same scope and shape.**
+**See PART 11 → "Reporting API (Modern + Legacy)" for the canonical reports endpoint pattern (`/api/{api_version}/server/reports/{name}`). All browser-emitted reports — CSP, NEL, deprecation, intervention, crash, error, default — share the same scope and shape.**
 
 All report types share one per-IP token bucket. `web.reports.rate_limit_per_minute` is the sustained refill rate (default 60 tokens/minute, refilled continuously at one token/second); `rate_limit_per_ip_burst` is its capacity (default 10 tokens). A bucket starts full, refills only to capacity, and a request without a token receives `429`; burst capacity is not added to a separate per-minute quota. CSP sampling is controlled separately by `web.csp.reports_sample_rate`.
 
@@ -16238,9 +16238,9 @@ web:
 | Responses | A single `application/json` object per request; an SSE stream only when a tool needs to stream progress AND the client's `Accept` lists `text/event-stream` (a client that does not accept it gets the one JSON object, the tool's final result without progress). Server-initiated requests are never sent |
 | Sessions | None. An `Mcp-Session-Id` header, if sent by an older client, is ignored — never minted, never echoed |
 | `Origin` | If an `Origin` header is present it MUST be the request's own origin, a configured public origin (PART 8 → "Resolution Order"), or an explicit entry of the resolved CORS allow-list (PART 16 → "CORS Allow-list Resolution Order"); the `*` default of that list does NOT authorize MCP origins; anything else → `403` (DNS-rebinding protection required by the spec). Requests without an `Origin` header (non-browser clients) are unaffected |
-| Header checks | Every `POST` carries `MCP-Protocol-Version` (equal to `_meta` `io.modelcontextprotocol/protocolVersion` in the body) and `Mcp-Method` (equal to the body `method`); `tools/call`, `resources/read` and `prompts/get` also carry `Mcp-Name` (equal to `params.name` or `params.uri`; a value that is not plain ASCII arrives as `=?base64?…?=` and is decoded before it is compared). A missing, malformed or mismatched header → `400` with JSON-RPC error code `-32020` (`HeaderMismatch`) |
+| Header checks | Every non-`initialize` `POST` carries `MCP-Protocol-Version` (equal to `_meta` `io.modelcontextprotocol/protocolVersion` in the body) and `Mcp-Method` (equal to the body `method`); `tools/call`, `resources/read` and `prompts/get` also carry `Mcp-Name` (equal to `params.name` or `params.uri`; a value that is not plain ASCII arrives as `=?base64?…?=` and is decoded before it is compared). A legacy `initialize` request is exempt from these modern headers and is rejected during protocol-version validation before header checks. For every other POST, a missing, malformed or mismatched required header → `400` with JSON-RPC error code `-32020` (`HeaderMismatch`) |
 | Unknown method | A method the server does not implement → `404` with JSON-RPC error code `-32601` (`Method not found`) |
-| Validation order | 1. `Origin` (`403`). 2. Bearer token (`401`). 3. Protocol version: an `initialize` request (the legacy handshake, which carries no `_meta` and none of the modern headers) or an `MCP-Protocol-Version` naming another revision → `400` with `UnsupportedProtocolVersionError` listing `2026-07-28`, and nothing further is checked. 4. Header presence and match (`400`, `-32020` `HeaderMismatch`). 5. Unknown method (`404`, `-32601`). A legacy request therefore always gets the version error, never `HeaderMismatch` |
+| Validation order | 1. `Origin` (`403`). 2. Bearer token (`401`). 3. Protocol version: any legacy `initialize` handshake (which carries no `_meta` or modern routing headers), or an `MCP-Protocol-Version` naming another revision, → `400` with `UnsupportedProtocolVersionError` listing `2026-07-28`; for `initialize`, return this error before modern header validation. 4. Header presence and match for non-`initialize` requests (`400`, `-32020` `HeaderMismatch`). 5. Unknown method (`404`, `-32601`). A legacy `initialize` therefore always gets the version error, never `HeaderMismatch` |
 
 #### Authentication — reuse, never new
 
@@ -16691,7 +16691,7 @@ Remote delivery is optional and disabled by default. Local log files remain the 
 
 **Loki sink.** Send batches with `POST` to the configured full push URL, which MUST end in `/loki/api/v1/push`. The standard JSON request uses `Content-Type: application/json` and the Loki `{"streams":[{"stream":{...},"values":[["<unix-epoch-nanoseconds>","<log-line>"]] }]}` shape; timestamps are decimal nanosecond strings. An implementation may use Loki's Snappy-compressed Protocol Buffer request format instead. Use low-cardinality labels only (for example `service`, `environment`, and `level`); never use request IDs, user IDs, IP addresses, or paths as labels. Send tenant identity in `X-Scope-OrgID` when configured. Loki authorization is deployment-specific: support bearer and HTTP Basic credentials, store credentials only in `secrets.yml`, and never place them in the URL. HTTPS is recommended; HTTP is allowed only for a trusted network.
 
-**Remote syslog sink.** The existing `security.log` `syslog` option is a built-in RFC 5424 **format**; by itself it does not send anything to a remote collector. This sink adds remote transport. Emit RFC 5424 messages regardless of the local file format, including its PRI value (`facility * 8 + severity`), timestamp, hostname, app name, process ID, message ID, structured data and correctly escaped message. Map application levels to syslog severity consistently (`error` to `err`, `warn` to `warning`, `info` to `informational`, and `debug`/`trace` to `debug`); security events may use a more severe event-specific mapping. Support UDP per RFC 5426 (default port 514; one message per datagram, best-effort delivery), plain TCP with octet-counting framing per RFC 6587, and TLS over TCP per RFC 5425 (default port 6514). TLS certificate and hostname verification are enabled by default; require TLS 1.2 or newer and support an optional custom CA and mutual TLS client certificate. Resolve `ca_file`, `client_cert_file` and `client_key_file` inside `{config_dir}/ssl/`; the client private key is mode `0600`. Back up referenced files and restore them to the same paths. In cluster mode, provision these files on each node individually; cluster join does not copy syslog transport files or private client keys. Plain UDP/TCP carry no confidentiality or peer authentication; TLS is the recommended transport. Call the setting `tls`, never `SSL`.
+**Remote syslog sink.** The existing `security.log` `syslog` option is a built-in RFC 5424 **format**; by itself it does not send anything to a remote collector. This sink adds remote transport. Emit RFC 5424 messages regardless of the local file format, including its PRI value (`facility * 8 + severity`), timestamp, hostname, app name, process ID, message ID, structured data and correctly escaped message. Map application levels to syslog severity consistently (`error` to `err`, `warn` to `warning`, `info` to `informational`, and `debug`/`trace` to `debug`); security events may use a more severe event-specific mapping. Support UDP per RFC 5426 (default port 514; one message per datagram, best-effort delivery), plain TCP with octet-counting framing per RFC 6587 (default port 514), and TLS over TCP per RFC 5425 (default port 6514). If `address` omits a port, use the transport default; an explicit port overrides it. TLS certificate and hostname verification are enabled by default; require TLS 1.2 or newer and support an optional custom CA and mutual TLS client certificate. Resolve `ca_file`, `client_cert_file` and `client_key_file` inside `{config_dir}/ssl/`; the client private key is mode `0600`. Back up referenced files and restore them to the same paths. In cluster mode, provision these files on each node individually; cluster join does not copy syslog transport files or private client keys. Plain UDP/TCP carry no confidentiality or peer authentication; TLS is the recommended transport. Call the setting `tls`, never `SSL`.
 
 ```yaml
 server:
@@ -17869,7 +17869,7 @@ Expires: {expiry_date}
 
 Rate limiting is the primary abuse defense. It is always on: there is no `enabled` setting, and the numbers below are its tunables. Anonymous requests are limited per IP; requests carrying a valid Bearer token (REST and MCP alike) are limited per token, so clients that share an egress IP (hosted assistants, NAT) never throttle one another, and failed authentication is always counted per IP. Counters use a sliding window stored in `server.db` by default; when an external cache (Valkey/Redis) is configured, the counters live in the cache instead (see the cache usage table in PART 12).
 
-**Counter backend unavailable.** Rate limiting never fails open. When the external cache is unreachable the counters fall back to the in-process memory counter (per instance, loaded from the last `server.db` flush, enforcing the same limits), one `warn` is logged, the cache health check stays `ok` (the service works) and `features.cache.fallback` is `true`; core checks are never `degraded`. The failed-authentication lockout and the strict token actions keep their limits through the fallback, so an unavailable cache never lifts a lockout; the in-memory counters, seeded from the last `server.db` flush, take over while the cache is unreachable, and the counters never reset on a process restart.
+**Counter backend unavailable.** Rate limiting never fails open. When the external cache is unreachable the counters fall back to the in-process memory counter (per instance, loaded from the last `server.db` flush, enforcing the same limits), one `warn` is logged, set `checks.cache` to `error` to report the configured backend outage and `features.cache.fallback` to `true`; overall status is `degraded` while local counters serve, and this optional-cache failure alone never makes the service `unhealthy`. The failed-authentication lockout and the strict token actions keep their limits through the fallback, so an unavailable cache never lifts a lockout; the in-memory counters, seeded from the last `server.db` flush, take over while the cache is unreachable, and a restart restores the last 30-second durable flush, with at most the unflushed interval lost.
 
 ```yaml
 server:
@@ -18564,7 +18564,7 @@ server:
     # ============================================================
     consent:
       # Show on public frontend pages until user acknowledges; /server/preferences has its own consent controls
-      # The banner renders while cookie_consent is absent except on /server/preferences; false is invalid and resets to true
+      # When true, render until a valid consent cookie is acknowledged. When false, suppress the banner on public pages and do not collect non-essential consent there; the preferences page remains available. Invalid values reset to true.
       show_until_acknowledged: true
 
       # Non-essential cookies and tracking are OPT-IN: nothing non-essential runs until the visitor accepts
@@ -19373,7 +19373,7 @@ type StatsInfo struct {
 | Check | Probe | `error` when |
 |-------|-------|--------------|
 | `checkDatabase()` | A trivial query on the write handle and on the read handle, each under a 2 s deadline | Either query fails or times out |
-| `checkCache()` | `SET`, `GET` and `DEL` of the key `healthz:probe` on the configured cache (the in-process cache is probed the same way), 1 s timeout | Any step fails or the value read back differs |
+| `checkCache()` | `SET`, `GET` and `DEL` of `healthz:probe` on the configured cache; with no external cache configured, probe the in-process backend; 1 s timeout | Any step fails or the value read back differs. If the configured external cache fails, set `checks.cache` to `error` and `features.cache.fallback` to `true` while local rate-limit counters serve; overall status is `degraded`, not `unhealthy`. |
 | `checkDisk()` | Create and remove a probe file in `{data_dir}`, then read the free space of that volume | The probe write fails, or less than 64 MiB is free |
 | `checkScheduler()` | The scheduler goroutine's heartbeat is newer than twice the shortest task interval | The heartbeat is older, or the scheduler is not running |
 
@@ -19393,7 +19393,7 @@ type StatsInfo struct {
 | **Registry, not hand-coding** | Each data set registers itself once at load time: `health.Register(key, critical, fn)`. `buildHealthResponse()` iterates the registry — adding a data set MUST NOT require editing the health handler |
 | **Values** | `ok` = loaded, parsed, non-empty, and within its maximum age · `degraded` = loaded but stale (update failing, past its max age) or running on the last known good copy · `error` = missing, empty, or unparseable with no usable copy (the one exception: GeoIP and the other enrichment datasets whose features fail open, such as blocklists and `extra_sources`, report `degraded` with no usable copy, because they never make the service unhealthy) |
 | **Disabled features** | Optional disabled features are omitted from `checks`; GeoIP is always active and its dataset checks are registered even when data is missing (reported `degraded`) |
-| **Aggregation** | `error` on `database` or `disk` → `unhealthy`. A dataset check at `degraded` → `degraded`, whether or not it is `critical`. A dataset check at `error` → `degraded`, unless it was registered `critical` (the app cannot do its core job without it; downloaded datasets such as GeoIP, blocklists and CVE data and third-party upstreams such as search engines are never critical, "Startup Never Fails"), which makes the service `unhealthy` |
+| **Aggregation** | `error` on `database` or `disk` → `unhealthy`. `error` on `cache` from an unavailable optional external backend → `degraded` while `features.cache.fallback` is true and local rate-limit counters serve; cache failure alone never makes the service `unhealthy`. A dataset check at `degraded` → `degraded`, whether or not it is `critical`. A dataset check at `error` → `degraded`, unless it was registered `critical` (the app cannot do its core job without it; downloaded datasets such as GeoIP, blocklists and CVE data and third-party upstreams such as search engines are never critical, "Startup Never Fails"), which makes the service `unhealthy` |
 | **Overlay networks** | A Tor or I2P check at `degraded` → overall `degraded`. It is never `critical` and never makes the overall status `unhealthy` (see "Overlay Network Health") |
 | **Stable keys** | `{kind}_{id}` is a stable snake_case identifier — NEVER a file path, URL, or filename (public-safe; see Security) |
 | **Order** | Core checks first (`database`, `cache`, `disk`, `scheduler`), then `tor`, `i2p`, then dataset checks in registration order. JSON emits keys in exactly this order (custom marshaller — never an unordered map) |
@@ -20836,9 +20836,9 @@ func isHttpTool(r *http.Request) bool {
         }
     }
 
-    // No User-Agent = likely HTTP tool (non-interactive)
+    // An empty User-Agent follows the browser HTML default.
     if ua == "" {
-        return true
+        return false
     }
 
     return false
@@ -21647,7 +21647,7 @@ Need additional compatible endpoints?"
 | `/healthz` | GET | None | Optional direct alias to `/server/healthz` when `server.healthz.root.enabled` is `true` |
 | `/server/docs/swagger` | GET | None | Swagger UI (interactive REST explorer; fetches the spec from `/api/{api_version}/server/swagger`) |
 | `/server/docs/graphql` | GET | None | GraphiQL UI (interactive GraphQL explorer; POSTs to `/api/{api_version}/server/graphql`) |
-| `/server/metrics[/{service}]` | GET | Bearer token (per-service) | Metrics services — `prometheus` and `grafana` (PART 19); mounted only while metrics are enabled (`server.metrics.enabled`, default on) |
+| `/server/metrics[/{service}]` | GET | Bearer token (per-service) | Metrics services — `prometheus`, `grafana`, and `loki` (PART 19); mounted only while metrics are enabled (`server.metrics.enabled`, default on) |
 | `/metrics[/{service}]` | GET | Bearer token (per-service) | Root alias when `server.metrics.root.enabled` is `true` (default); same handler, never a redirect |
 | `/api/metrics[/{service}]` | GET | Bearer token (per-service) | Metrics — unversioned alias for current `{api_version}`; same handlers |
 | `/api/{api_version}` | GET | None | API root (no trailing slash; `/api/{api_version}/` redirects `301` to it): returns the identical `{"ok":true,"data":{...}}` envelope and `data` schema as `/api/autodiscover`, including `urls` as an array of public-origin strings |
@@ -23123,7 +23123,7 @@ func URLNormalizeMiddleware(next http.Handler) http.Handler {
 
 ## Smart Content Detection
 
-**Frontend routes (`/**`) MUST automatically detect request type and respond appropriately.**
+**Frontend routes (`/**`) MUST automatically detect request type and respond appropriately.** With neither `Accept` nor `User-Agent`, default to browser HTML; an empty User-Agent alone never classifies a request as an HTTP tool. Explicit `Accept` negotiation has first priority, including `*/*` which falls through to the browser default.
 
 ### Detection Logic (MUST Support Full CRUD)
 
@@ -23155,7 +23155,7 @@ func detectClientType(r *http.Request) string {
         return "html"
     }
 
-    // 4. Known HTTP tools and an empty User-Agent get formatted text (see isHttpTool)
+    // 4. Known HTTP tools get formatted text; an empty User-Agent defaults to HTML.
     if isHttpTool(r) {
         return "text"
     }
@@ -23497,7 +23497,7 @@ footer p {
 | **Opaque surfaces** | Modals, drawers, dropdowns and popovers have solid backgrounds; page content never shows through |
 | **No overlap, no touching** | No two text-bearing or interactive elements overlap; boxes may intersect only for an intended overlay (modal, drawer, toast, popover, a badge on a tile). Sibling cards and sections are separated by `--space-6`, form groups by `--space-4`, and a button row is followed by `--space-6`: two adjacent blocks with a gap of 0 are a defect |
 | **Controls render as designed** | A custom control (toggle, tile picker, segmented control, custom select) renders every part at its declared size and inside its container; no absolutely positioned part (a thumb, a check mark, a badge) overlaps the control's own label. Every `[role="switch"]`, `[role="radio"]` and `[role="tab"]` has a visible, non-collapsed visual and a hit area of at least 44 x 44 px |
-| **No raw keys or placeholders** | Visible text never matches a translation-key shape (`^[a-z0-9_]+(\.[a-z0-9_]+)+$`) and never contains `undefined`, `null`, `NaN`, `[object Object]`, `{{`, `}}` or `TODO` |
+| **No raw keys or placeholders** | Visible text never matches a translation-key shape (`^([a-z_][a-z0-9_]*\.)+[a-z_][a-z0-9_]*$`) and never contains `undefined`, `null`, `NaN`, `[object Object]`, `{{`, `}}` or `TODO` |
 | **Clickable looks clickable** | A link in running text is underlined or otherwise distinguishable beyond color; a link list entry (hub, nav, table action) shows an underline or a chevron; every interactive element has hover and `:focus-visible` states; a disabled control looks disabled and says why (help text or `title`) |
 | **One alignment per column** | Headings, labels, descriptions and controls of a column share one start edge and are start-aligned (`text-align: start`); centered text is for hero blocks, empty states and the footer only. A centered paragraph inside a left-aligned card is a defect |
 | **Icons are sized** | Every `<svg>` is sized by the base rule or a size class ("Icons and SVG"); none renders larger than `--icon-hero` unless it is an `.illustration`; the main content (the form or result the page exists for) starts within the first viewport |
@@ -29760,7 +29760,7 @@ When the admin panel is enabled (PART 28) the footer HTML is also editable at `/
 
 ### Banner Behavior
 
-**The server decides whether to render the banner: no `cookie_consent` cookie → render it; cookie present → skip it entirely.** Accept/Decline/Save are standard `<form method="post">` submits handled server-side (set the cookie, redirect back) - the banner works fully without JavaScript. External JS is a no-reload enhancement only.
+**The server renders the banner only when `server.privacy.consent.show_until_acknowledged` is true and no valid `cookie_consent` exists.** When false, suppress the public-page banner; all non-essential categories remain off until an affirmative consent value exists. A valid cookie suppresses the banner regardless of this setting. Accept/Decline/Save are standard `<form method="post">` submits handled server-side (set the cookie, redirect back) - the banner works fully without JavaScript. External JS is a no-reload enhancement only.
 
 | Action | Result |
 |--------|--------|
@@ -31116,7 +31116,7 @@ When the admin panel is enabled (PART 28) all pages are editable at `/server/{ad
 | `/api/{api_version}/server/contact` | GET | Contact form description (JSON, no auth): `fields` (list of `{name, type, required, max_length, required_when, max_length_when}`, see "Length limits"), `captcha` (`{provider: "simple", captcha_id, question}` for `simple`; `{provider, site_key, fallback}` for `recaptcha` and `hcaptcha`, where `fallback` is the same `{provider: "simple", captcha_id, question}` object; a new challenge on every call), `security_url`, `abuse_email`. Nothing else about recipients |
 | `/api/{api_version}/server/contact` | POST | Submit the report form in two calls (the first returns the `review` and a `review_token` and delivers nothing; the second repeats every field with `review_token` and `confirmed: true` and delivers): the fields above (including `type` and the fields that type requires), the `form_token` from the `GET`, no `website`, plus ONE captcha proof (`captcha_response`, or `captcha_id` + `captcha_answer`; see "No-JavaScript fallback and the simple challenge") |
 | `/api/{api_version}/server/auth/check` | GET | Token check (machine-only, no page; `Authorization: Bearer` required): `200` with `{kind}` when the token is valid (`kind` is `operator`, `owner` or, where the project has accounts, `user`), `401` otherwise. Side-effect free, rate-limited like other auth endpoints, never echoes the token |
-| `/api/{api_version}/server/reports/{name}` | POST | Browser report intake (machine-only, no page, no auth): `{name}` is `csp`, `nel` or `default`; accepts `application/csp-report` and `application/reports+json`, answers `204 No Content`, rate-limited per IP (PART 11, "Reporting API") |
+| `/api/{api_version}/server/reports/{name}` | POST | Browser report intake (machine-only, no page, no auth): `{name}` is `csp`, `nel`, `default`, `deprecation`, `intervention`, `crash`, or `error`; uses route-specific media types (`csp`: `application/csp-report` or `application/reports+json`; `error`: `application/json`; other names: `application/reports+json`), answers `204 No Content` for supported media types, rate-limited per IP (PART 11, "Reporting API") |
 | `/api/{api_version}/server/help` | GET | Help page (JSON, no auth): `title`, `content` (Markdown source of `server.pages.help.content` in the resolved request language, falling back as above), `format` (always `markdown`) and `pages` (the registered help pages, each `{title, path}`, in hub order) |
 | `/api/{api_version}/server/help/mcp` | GET | MCP help (JSON, no auth; the same content as the help page): `enabled`, `url`, `aliases`, `auth`, `tools` and `project` — field names are fixed, see "/server/help/mcp" |
 | `/api/{api_version}/server/terms` | GET | Terms of service (JSON, no auth): `title`, `content` (the source of `server.branding.content.terms` for the request's language, or the built-in terms in Markdown when there is no entry) and `format` (`markdown`, `html` or `text`) |
@@ -32398,7 +32398,7 @@ GeoIP is always active and has no enable/disable setting. Its databases are NEVE
 
 All databases come from [sapics/ip-location-db](https://github.com/sapics/ip-location-db), distributed as GitHub Release assets (`https://github.com/sapics/ip-location-db/releases/download/latest/{file}`; upstream moved distribution there on June 18, 2026) — no API key, account, or license agreement required at download time. The old jsDelivr `@ip-location-db/*` npm packages stopped updating on June 17, 2026 and MUST NOT be used. Upstream's published `.sha256` sidecars are known to contain incorrect values and MUST NOT be fetched, parsed, or compared. Do not use a checksum gate for these assets: it rejects valid databases and is the wrong validation mechanism. A downloaded file is validated by opening it as an MMDB instead: it must open, carry the expected `database_type`, have sane `build_epoch`, `node_count` and `record_size` metadata, and answer a lookup of a known public address (`8.8.8.8`, or `2001:4860:4860::8888` for an IPv6 database) without error. A valid file replaces the live database atomically (written under a temporary name in the same directory, then renamed). An invalid or failed download keeps the live database and reports the check `degraded`; with no live database the feature runs as GeoIP unavailable (`degraded`) and the download is retried on the next update, so a download fault never turns health into `503`. Every downloaded data URL, including each `extra_sources` blocklist (a list can disappear, for example a 404), follows "Startup Never Fails": a failed or missing source degrades only its own feature and never stops the server.
 
-**Go library:** use `github.com/oschwald/maxminddb-golang` — NOT `geoip2-golang`. `github.com/oschwald/maxminddb-golang` — NOT `geoip2-golang`. Decode into project-defined structs matching the field tables below. Validate each file using the exact source-specific `database_type` stated here. `origin-asn.mmdb` must report `ASN (compat=GeoLite2-ASN)` and `user-country.mmdb` must report `Country (compat=GeoLite2-Country)`; the `geoip2` wrappers reject these compatibility metadata values.
+**Go library:** use `github.com/oschwald/maxminddb-golang` — NOT `geoip2-golang`. Decode into project-defined structs matching the field tables below. Validate each file using the exact source-specific `database_type` stated here. `origin-asn.mmdb` must report `ASN (compat=GeoLite2-ASN)` and `user-country.mmdb` must report `Country (compat=GeoLite2-Country)`; the `geoip2` wrappers reject these compatibility metadata values.
 
 | Category | Package / File | CDN URL | Fields | Health check / database ID |
 |----------|-----------------|---------|--------|--------------------------|
@@ -32406,6 +32406,8 @@ All databases come from [sapics/ip-location-db](https://github.com/sapics/ip-loc
 | Country | `user-country` → `user-country.mmdb` | `https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb` | `country.iso_code` (read this canonical GeoLite2-compatible field; do not use the deprecated top-level `country_code`) | `geoip_country` / `country` |
 | City (IPv4) | `dbip-city` → `dbip-city-ipv4.mmdb` | `https://github.com/sapics/ip-location-db/releases/download/latest/dbip-city-ipv4.mmdb` | `city`, `country_code`, `state1`, `state2`, `postcode`, `latitude`, `longitude`, `timezone` | `geoip_city_ipv4` / `city_ipv4` |
 | City (IPv6) | `dbip-city` → `dbip-city-ipv6.mmdb` | `https://github.com/sapics/ip-location-db/releases/download/latest/dbip-city-ipv6.mmdb` | (same fields as City IPv4) | `geoip_city_ipv6` / `city_ipv6` |
+
+Both `dbip-city-ipv4.mmdb` and `dbip-city-ipv6.mmdb` must report the MMDB `database_type` `DBIP-Location (compat=City)`.
 
 **No separate "WHOIS" database.** This project has no dataset that provides a WHOIS or RDAP registrant record. The `user-country` file provides `country.iso_code`; its result is an IP-geolocation estimate, not a registrant address. The `origin-asn` file provides `autonomous_system_number` and `autonomous_system_organization`; the organization value identifies an AS holder, not an RDAP/WHOIS registrant. Do not label either value "WHOIS" in code, config, or docs.
 
@@ -32534,13 +32536,14 @@ it in a compliance-sensitive form.
 
 ## Endpoints
 
-**The metrics endpoint lives in the `/server` namespace, mirroring the healthz layout, with two service-specific sub-endpoints.**
+**The metrics endpoint lives in the `/server` namespace, mirroring the healthz layout, with three service-specific sub-endpoints.**
 
 | Endpoint | Method | Auth | Description |
 |----------|--------|------|-------------|
 | `/server/metrics` | GET | Bearer token (`prometheus`) | Prometheus text exposition (same handler as `/server/metrics/prometheus`) |
 | `/server/metrics/prometheus` | GET | Bearer token (`prometheus`) | Complete Prometheus text exposition — every exported metric |
 | `/server/metrics/grafana` | GET | Bearer token (`grafana`) | Complete importable Grafana dashboard JSON covering every exported metric |
+| `/server/metrics/loki` | GET | Bearer token (`loki`) | JSON delivery status for the configured outbound Loki sink; no log content, target URL, or credentials |
 | `/api/{api_version}/server/metrics[/{service}]` | GET | Same per-service token | Versioned API path — same handlers; mounted only while metrics are enabled (`server.metrics.enabled`, default on) |
 | `/api/metrics[/{service}]` | GET | Same per-service token | Unversioned machine-friendly alias for current `{api_version}` — same handlers |
 | `/metrics[/{service}]` | GET | Same per-service token | Root alias, gated on `server.metrics.root.enabled: true` (default **true** — Prometheus scrapers default to `/metrics`); same handler, NEVER a redirect |
@@ -32554,6 +32557,9 @@ it in a compliance-sensitive form.
 |---------|--------------|------|
 | `prometheus` | `text/plain; version=0.0.4` | Full Prometheus text exposition — all required + project metrics |
 | `grafana` | `application/json` | A complete, importable Grafana dashboard definition (Classic dashboard-model JSON for Grafana 12.0 and newer: `schemaVersion` 42; `timeseries`, `stat` and `gauge` panels; older Grafana versions are not supported) with panels covering every metric category this specification requires (HTTP, database, cache, scheduler, system, business); datasource left as a template variable so it imports against any Prometheus datasource |
+
+**Loki Delivery Status contract:** `GET /server/metrics/loki` is a read-only status resource, not a Loki-compatible push/query API. It returns `application/json` with exactly `enabled` (boolean), `state` (`disabled`, `idle`, `sending`, or `error`), `queue_depth` (nonnegative integer), `last_success_at` (RFC 3339 UTC timestamp or `null`), and `last_failure_code` (stable non-secret code or `null`). The handler reads the latest local delivery state and performs no network probe; it never returns log lines, Loki URLs, tenant IDs, credentials, or raw error text. It uses the Loki service bearer token and the existing firewalled unauthenticated exception, when explicitly enabled. The versioned and unversioned API aliases use the same handler; `/metrics/loki` is available only when the root aliases are enabled.
+
 
 ## Access Control
 
@@ -32572,7 +32578,7 @@ it in a compliance-sensitive form.
 
 | Rule | Detail |
 |------|--------|
-| **Per-service tokens** | Each service (`prometheus` and `grafana`) has its own token in `secrets.yml` — rotating one service's token never breaks the others |
+| **Per-service tokens** | Each service (`prometheus`, `grafana`, and `loki`) has its own token in `secrets.yml` — rotating one service's token never breaks the others |
 | **Header only** | `Authorization: Bearer {token}` — query-string tokens are FORBIDDEN (they leak into access logs and proxies) |
 | **Constant-time compare** | Token comparison uses constant-time equality |
 | **Tokens are generated** | A service token that is empty at start is generated and written to `secrets.yml` ("Secrets File"), so a missing token never disables a service; the operator reads the value from `secrets.yml` |
@@ -32619,6 +32625,7 @@ server:
       tokens:
         prometheus: ""
         grafana: ""
+        loki: ""
 
     # Include system metrics (CPU, memory, disk, goroutines)
     include_system: true
@@ -34058,7 +34065,7 @@ groups:
 | Include system metrics | `server.metrics.include_system` | Include CPU/memory/disk |
 | Include runtime metrics | `server.metrics.include_runtime` | Include Go runtime stats |
 | Unauthenticated access | `server.metrics.auth.allow_unauthenticated` | Skip token checks (firewalled internal networks only; default: false) |
-| Per-service tokens | `server.metrics.auth.tokens.{prometheus\|grafana}` | Bearer token per service (generated at start when empty, never empty afterward) |
+| Per-service tokens | `server.metrics.auth.tokens.{prometheus\|grafana\|loki}` | Bearer token per service (generated at start when empty, never empty afterward) |
 
 ---
 
@@ -34819,9 +34826,9 @@ A successful manual `--update check` or `update_check` task upserts the singleto
 
 **Stage, restart, swap (started as root):**
 
-1. The `update_check` task, running as the service user, performs steps 1 to 3 of the Update Flow into `{data_dir}/update/` (`{project_name}.new`; its SHA256 file is informational only) and records `update.staged` (version only).
+1. The `update_check` task, running as the service user, performs steps 1 to 3 of the Update Flow into `{data_dir}/update/` (`{project_name}.new`; its SHA256 file is informational only) and records `update.staged` (version only). This directory is untrusted staging space: the service may replace, rename, or symlink any entry there.
 2. The server shuts down gracefully (PART 8 → shutdown) and exits with code `75` (`EX_TEMPFAIL`), a failure exit, so the supervisor restarts it.
-3. The restart runs as root. Startup step 7b computes the SHA-256 of the staged `{project_name}.new` and compares it with the digest the root phase itself re-fetches for that version from the official release URL over HTTPS (TLS verified, short timeout, never from `{data_dir}/update/`: the service account can write every file there, so a staged digest proves nothing). A fetch failure or a mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, runs `replaceBinary()` (step 4), deletes only the staged `{project_name}.new` and digest, writes the internal update-attempt marker, retains the readiness marker area, pending record, and `.previous`, then re-executes the new binary (step 5), which continues at step 6 as the new version.
+3. The restart runs as root. Startup step 7b opens the staged `{project_name}.new` without following symlinks, requires a regular file owned by the expected service UID, and copies its bytes through that open file descriptor into a newly created, root-owned, owner-only temporary file in the protected install directory. It never executes, renames, or trusts a path supplied by the service after opening the file. The root phase independently fetches the official digest for that version over HTTPS (TLS verified, short timeout; never from `{data_dir}/update/`) and verifies the protected copy against it. A fetch failure, staging-file validation failure, or digest mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, fsyncs the protected copy, preserves the current binary as `.previous`, runs `replaceBinary()` using only the protected copy (step 4), deletes only the staged `{project_name}.new` and digest, writes the internal update-attempt marker, retains the readiness marker area, pending record, and `.previous`, then re-executes the new binary (step 5), which continues at step 6 as the new version.
 4. Any failure (bad checksum, rename error): the staged files are deleted, the old binary keeps running, `update.failed` is recorded and the Server Admins get the `update_failed` notification. The same version is not staged again until the next release.
 
 **Restart support:** systemd (`Restart=on-failure`), launchd (`KeepAlive`), runit, s6 and rc.d (`daemon -r` restarts the server whenever it exits) restart the service after exit `75`. OpenRC and SysV do not supervise it: the staged update waits for the next start (boot or `--service restart`) and the Server Admins get the `update_staged` notification (restart to apply).
@@ -34831,7 +34838,7 @@ A successful manual `--update check` or `update_check` task upserts the singleto
 **A verified replacement remains pending until the new server reaches readiness once.** The candidate must bind its configured listeners and pass the local readiness check within 60 seconds; its startup watchdog exits nonzero if that deadline expires. Rollback occurs on the next elevated startup if the candidate exited before writing its ready marker. A failure after the first successful readiness is an ordinary runtime failure and does not trigger automatic version rollback.
 
 - Resolve `{current_binary}` as the absolute installed executable path after resolving symlinks. Before replacement, the elevated updater preserves the current binary as a root/Administrator-owned sibling `{current_binary}.previous` on the same filesystem and atomically writes the root-owned, mode-`0600` `{current_binary}.update-pending.json` record beside it with the previous version, attempted version, and install path. It removes any prior `.previous` only after the prior update was finalized and clears any stale `{new_version}.ready` marker.
-- The staged `{project_name}.new` and its informational digest remain in `{data_dir}/update/`; startup step 7b still independently verifies the release checksum before replacement. After the atomic swap, delete the staged binary and digest but retain the pending record and `.previous`.
+- The staged `{project_name}.new` and its informational digest remain in untrusted `{data_dir}/update/`. Startup step 7b opens the staged file without following symlinks, requires a regular file owned by the expected service UID, copies it through the open descriptor into an exclusive root-owned temporary file beside `{current_binary}`, and verifies that protected copy against the release checksum fetched independently over verified HTTPS. The replacement uses only that protected copy; after the atomic swap, delete the staged binary and digest but retain the pending record and `.previous`.
 - Re-exec the candidate with the internal `{PROJECT_NAME}_UPDATE_ATTEMPT={new_version}` environment marker, set only by the elevated updater for that child. The candidate skips pending-update recovery only for that matching attempt, starts a 60-second watchdog, and after its listeners are bound and local readiness check succeeds writes `{data_dir}/update/{new_version}.ready`. If not ready by the deadline it exits nonzero; the service manager or next manual elevated start then enters recovery. The ready marker is an availability signal only, never authorization or checksum evidence. Do not emit `update_installed` before readiness.
 - On the next elevated startup, startup step 7b checks `{current_binary}.update-pending.json` before applying another staged version. A matching `{new_version}.ready` marker finalizes the update: record `update.installed` with previous/new versions, remove the marker, pending record and `.previous`, then continue startup. If the marker is absent or does not match, stop the service, restore `.previous`, remove the failed candidate and pending state, record `update.rollback_started` and `update.rolled_back` with `previous_version`, `attempted_version`, `failure_stage`, and `reason`, and send Server Admins the existing `update_failed` notification with both versions and the failure stage/reason. Never include filesystem paths or secrets in the notification.
 - A new update is not staged or applied while a prior update is pending. Both candidate and previous binaries remain on the same filesystem to preserve atomic rename semantics. A failed or mismatched restore leaves the pending record and backup intact, fails startup closed, and alerts Server Admins for manual recovery.
@@ -47768,7 +47775,7 @@ func RegisterAdminRoutes(r *mux.Router) {
 ┌───────────────────────────────────────────────────────────┐
 │  🔑 SETUP REQUIRED                                        │
 ├───────────────────────────────────────────────────────────┤
-│  Setup Token: {setup_token}                               │
+│  Setup token disclosed separately once on an interactive operator TTY only. │
 │                                                           │
 │  Go to {proto}://{fqdn}/server/{admin_path}/setup  │
 │  and enter this token to complete setup.                  │
@@ -47805,11 +47812,11 @@ func RegisterAdminRoutes(r *mux.Router) {
 
 ### Setup Flow
 
-On first run, a one-time setup token is generated and displayed in console. Admin setup follows this flow:
+On first run, a one-time setup token is generated and displayed once only to an interactive operator TTY over process stdout. This is credential delivery, never a log event: do not send it to a logger, file, journal, service-manager capture, or non-interactive stdout. If no secure TTY is available, keep it pending for root-authorized CLI retrieval. Admin setup follows this flow:
 
 | Step | Action |
 |------|--------|
-| 1 | Server generates one-time setup token (displayed in console ONCE) |
+| 1 | Server generates one-time setup token (shown once on an interactive operator TTY; never logged or written to a file) |
 | 2 | User navigates to `/server/{admin_path}` |
 | 3 | User enters setup token |
 | 4 | The token form POSTs to `/server/{admin_path}/setup`; validate it and render the first wizard page with `200` at that same URL (do not redirect) |
@@ -48167,12 +48174,17 @@ These user routes exist only when the project implements Multi-User; each carrie
 
 ### Required Admin Pages
 
+**This table is the exhaustive registry for mounted HTML admin pages. Optional-feature rows exist only when enabled. Every registered page appears here and in its owning route contract; route tests compare registrations against this list.**
+
 | Route | Page | Description |
 |-------|------|-------------|
-| `/server/{admin_path}` | Dashboard | Admin dashboard; unauthenticated requests redirect to `/server/auth/login` (there is no separate admin login page) |
-| `/server/{admin_path}` | Dashboard | Overview, stats, quick actions |
+| `/server/{admin_path}` | Dashboard | Overview and stats; unauthenticated requests redirect to `/server/auth/login` (there is no separate admin login page) |
 | `/server/{admin_path}/settings` | Server Settings | Port, mode, FQDN, etc. |
 | `/server/{admin_path}/branding` | Branding | Title, logo, favicon, colors |
+| `/server/{admin_path}/billing` | Billing | Plans, invoices, and provider status (when billing is enabled) |
+| `/server/{admin_path}/network` | Network | Network settings and listener status |
+| `/server/{admin_path}/privacy` | Privacy | Privacy controls and policy settings |
+| `/server/{admin_path}/security` | Security | Security overview and policy controls |
 | `/server/{admin_path}/ssl` | SSL/TLS | Certificates, Let's Encrypt |
 | `/server/{admin_path}/scheduler` | Scheduler | View/edit scheduled tasks |
 | `/server/{admin_path}/email` | Email | SMTP settings, templates |
@@ -48498,7 +48510,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 
 **Transmission-style IP/domain blocklist management. Download, parse, and enforce external blocklists from configurable URLs.**
 
-**Supported Formats** (detected from the content; the PART 19 line format is the only one: one IP, CIDR or hostname per line. Range formats such as PeerGuardian P2P and eMule DAT, and lists whose lines are not one entry (DShield's block.txt, URL lists such as URLhaus), are not supported):
+**Supported Formats** (`format` is persisted configuration, default `auto`; in `auto`, only line syntax is detected. The PART 19 line format is the only one: one IP, CIDR or hostname per line. Range formats such as PeerGuardian P2P and eMule DAT, and lists whose lines are not one entry (DShield's block.txt, URL lists such as URLhaus), are not supported):
 
 | Format | Extension | Example | Description |
 |--------|-----------|---------|-------------|
@@ -48508,7 +48520,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 
 **Comment lines** (starting with `#`) and blank lines are ignored in all formats.
 
-**Config** (`auto_update`, `action`, `reject_message` and `log_blocked` are keys of `server.security.blocklists` itself and apply to every source; each `extra_sources` entry has only `id`, `type`, `url` and `enabled`, PART 19):
+**Config** (`auto_update`, `action`, `reject_message` and `log_blocked` are keys of `server.security.blocklists` itself and apply to every source; each `extra_sources` entry has `id`, `type`, `url`, `format`, and `enabled`, PART 19):
 
 ```yaml
 server:
@@ -48543,7 +48555,7 @@ server:
 
 **Built-in and suggested sources:** the built-in source `firehol_level1` is a constant: it is always active, is never written to `server.yml`, and is listed first and read-only in the admin panel (no Remove, no disable; `PATCH` or `DELETE` on it returns `403 FORBIDDEN`). These sources are NOT shipped and NOT written to `server.yml`; an operator adds the ones they want:
 
-| `id` | URL | Format (detected from the content, informational) |
+| `id` | URL | Format (configured; defaults to `auto`) |
 |------|-----|--------|
 | `spamhaus_drop` | `https://www.spamhaus.org/drop/drop.txt` | `cidr` |
 | `blocklist_de` | `https://lists.blocklist.de/lists/all.txt` | `plain` |
@@ -48553,11 +48565,12 @@ server:
 ```go
 // BlocklistSource represents a configured blocklist URL
 type BlocklistSource struct {
-    // the config fields of PART 19: id, type, url, enabled (the list format is detected from the content, never a field)
+    // the config fields of PART 19: id, type, url, format, enabled; format defaults to auto and is persisted
     ID          string    `yaml:"id" json:"id"`
     // ip or domain
     Type        string    `yaml:"type" json:"type"`
     URL         string    `yaml:"url" json:"url"`
+    Format      string    `yaml:"format" json:"format"`
     Enabled     bool      `yaml:"enabled" json:"enabled"`
     // number of IP ranges/CIDRs parsed
     RuleCount   int       `json:"rule_count"`
@@ -48692,13 +48705,16 @@ func BlocklistMiddleware(lookup *BlocklistLookup, cfg BlocklistConfig) func(http
 |----------|--------|-------------|
 | `/api/{api_version}/server/{admin_path}/network/blocklists` | GET | List all blocklist sources with stats |
 | `/api/{api_version}/server/{admin_path}/network/blocklists` | PATCH | Update blocklist settings (enabled, action, etc.) |
-| `/api/{api_version}/server/{admin_path}/network/blocklists/sources` | POST | Add new blocklist source |
-| `/api/{api_version}/server/{admin_path}/network/blocklists/sources/{name}` | PATCH | Update source (enable/disable, URL, format) |
-| `/api/{api_version}/server/{admin_path}/network/blocklists/sources/{name}` | DELETE | Remove blocklist source |
+| `/api/{api_version}/server/{admin_path}/network/blocklists/sources` | POST | Add source with required `id`, `type`, and HTTPS `url`; optional persisted `format` and `enabled` |
+| `/api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` | PATCH | Update source (enable/disable, type, URL, format) |
+| `/api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` | DELETE | Remove blocklist source |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/update` | POST | Trigger immediate update of all enabled sources |
-| `/api/{api_version}/server/{admin_path}/network/blocklists/update/{name}` | POST | Trigger update of specific source |
+| `/api/{api_version}/server/{admin_path}/network/blocklists/update/{id}` | POST | Trigger update of specific source |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/stats` | GET | Get aggregate blocklist statistics |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/check/{ip}` | GET | Check if an IP is in any blocklist |
+
+**Blocklist write contract:** Source POST requires `{ "id": "…", "type": "ip|domain", "url": "https://…" }`; `format` is optional (`auto|plain|cidr|hosts`, default `auto`) and `enabled` defaults to true. IDs use lowercase `[a-z0-9][a-z0-9_-]{0,63}`; `firehol_level1` is reserved. `cidr` and `hosts` require `type: ip`; `type` or `format` changes through PATCH trigger full validation before atomic persistence. URLs reject credentials, fragments, private/loopback/link-local destinations, and redirects to them. Each source has a fixed 72-hour freshness limit and a one-hour minimum update interval; `force` bypasses only the interval, never validation or safety checks. All changes persist before the in-memory configuration is published; failures preserve the prior state and use the canonical error envelope.
+
 
 **API Response Examples:**
 
@@ -48713,7 +48729,7 @@ Response `data` (inside the standard `{"ok": true, "data": ...}` envelope) for `
   "blocked_today": 147,
   "sources": [
     {
-      "name": "blocklist_de",
+      "id": "blocklist_de",
       "url": "https://lists.blocklist.de/lists/all.txt",
       "format": "plain",
       "enabled": true,
@@ -48723,7 +48739,7 @@ Response `data` (inside the standard `{"ok": true, "data": ...}` envelope) for `
       "file_size": 2847291
     },
     {
-      "name": "spamhaus_drop",
+      "id": "spamhaus_drop",
       "url": "https://www.spamhaus.org/drop/drop.txt",
       "format": "cidr",
       "enabled": true,
