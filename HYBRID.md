@@ -159,7 +159,7 @@ A feature that builds or runs user-supplied source (a PaaS build path) also defi
 
 | IDEA.md MAY | IDEA.md MAY NOT |
 |-------------|-----------------|
-| Define the product's features, data models, business rules and audience, and its API surface: the `### API routes` inventory of what callers can do (method, path, auth, purpose, request/response summary), never how a handler is written | Remove, weaken or waive a mandatory AI.md requirement (server baseline, configuration, security, health, build, CI/CD, i18n, accessibility, documentation, testing) |
+| Define product features, conceptual data models (entities, fields, sensitivity, and ownership in product terms), business rules and audience, and its API surface: the `### API routes` inventory of what callers can do (method, path, auth, purpose, request/response summary), never how a handler is written | Remove, weaken or waive a mandatory AI.md requirement (server baseline, configuration, security, health, build, CI/CD, i18n, accessibility, documentation, testing) |
 | Choose which of the template's explicitly OPTIONAL capabilities the project uses (the PARTs the template labels optional; for PARTS 34-36 IDEA.md only DESCRIBES the feature, and SPEC.md alone activates it) | Change how a mandatory requirement is implemented |
 | State non-goals in product terms (for example "no user accounts") | Use a non-goal as a reason to skip a mandatory part |
 
@@ -5754,7 +5754,7 @@ COMMIT_ID := $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo "N/A")
 # Sources (in order of precedence):
 #   1. File: site.txt in project root (single line, URL only)
 #   2. Environment variable: OFFICIAL_SITE=<url>
-#   3. Empty (self-hosted deployments - users must use --server flag / config)
+#   3. Empty (no public-site metadata configured)
 # NEVER infer from project name, domain, or any other source
 OFFICIAL_SITE := $(shell [ -f site.txt ] && cat site.txt || echo "${OFFICIAL_SITE:-}")
 
@@ -7379,9 +7379,9 @@ jobs:
 
 - Optional single-line URL file in project root — the official site, homepage, docs root, support page, or update landing page
 - Never guess it — must be explicitly created by the user; never derive it from the project name, org, FQDN or a git remote, and never write an `example.com` or placeholder host into it or into `official_site`. Unset means unset: no key, no file, empty `OFFICIAL_SITE`, empty embedded `OfficialSite`
-- If `site.txt` exists, it wins over `IDEA.md`, README, environment variables, and CI secrets
-- If `site.txt` and `IDEA.md` disagree, `site.txt` wins; update IDEA.md to match or remove the stale variable
-- If not present, users of the embedded client/CLI mode must always specify a `--server` flag or equivalent config value (self-hosted deployments have no default site)
+- If `site.txt` exists, it is a user-supplied public-site metadata value; it never configures a CLI or Agent server connection.
+- `site.txt` and IDEA.md `official_site` serve different metadata purposes and may differ; do not update either merely to make them match
+- If no CLI connection URL resolves, the interactive CLI prompts; noninteractive use requires an explicit URL through `--server`, environment, or `cli.yml`
 
 **Illustration only** (`example.com` is a reserved documentation domain; never write it into a project as a value. The one exception is a reserved-name BLOCKLIST, such as the custom-domain `reserved:` list with `*.example`, `*.test`, `*.invalid`, which contains these names precisely to refuse them):
 ```
@@ -7425,7 +7425,7 @@ var (
     // BuildEpoch is the Unix build timestamp (seconds, UTC); "0" when unset
     // overridden by: -ldflags="-X main.BuildEpoch=$(date -u +%s)"
     BuildEpoch   = "0"
-    // overridden by: -ldflags="-X main.OfficialSite=$(cat site.txt)" — empty = users must use --server
+    // overridden by: -ldflags="-X main.OfficialSite=$(cat site.txt)" — public-site metadata only; CLI server URL is configured separately
     OfficialSite = ""
 )
 
@@ -7470,11 +7470,11 @@ Every binary MUST have these values embedded at build time:
 | `CommitID` | `a1b2c3d` | Git short commit hash |
 | `BuildDate` | `2025-12-04T13:05:13Z` | Derived from `BuildEpoch` in `init()` (RFC 3339 UTC) — not an ldflag |
 | `BuildEpoch` | `1765112713` | Unix build timestamp (seconds, UTC), the single captured time source — used by the updater's devel-channel check and to derive `BuildDate` |
-| `OfficialSite` | the user's URL, or empty | Default server URL (empty when no official site is defined) |
+| `OfficialSite` | user-supplied public-site metadata, or empty | Build/documentation metadata only; never a CLI or Agent server connection default |
 
 **Build date format:** always RFC 3339 in UTC, derived from `BuildEpoch`; the system timezone and `TZ` never affect it (only human-readable display strings use the server's `TZ`).
 
-**OfficialSite usage:** If set, the embedded client mode / companion CLI client uses this as the default `--server` value. If empty, users must provide `--server` flag or configure it in `cli.yml` / config file.
+**OfficialSite usage:** This value is public-site/build metadata only. It never configures a CLI or Agent server connection. Interactive CLI use prompts when no connection URL resolves; noninteractive use requires an explicit configured URL.
 
 ## Go Module Caching
 
@@ -9765,7 +9765,7 @@ func buildHealthResponse() *HealthResponse {
 
         // Features (PUBLIC only - do NOT include /server/metrics)
         Features: FeaturesInfo{
-            GeoIP:         true,
+            GeoIP:         "active",
             Tor: TorInfo{
                 // true when a tor binary was found (no toggle)
                 Enabled:  torManager.Enabled(),
@@ -10810,13 +10810,13 @@ userAgent := fmt.Sprintf("%s-cli/%s", projectName, version)
 
 | Flag | Description |
 |------|-------------|
-| `--server URL` | Server base URL (required if not in cli.yml) |
+| `--server URL` | Server base URL; when unset, interactive CLI prompts if no configured URL resolves |
 
 **Server sources (priority order):**
 1. `--server` flag (explicit)
 2. Environment variable: `{PROJECT_NAME}_SERVER_PRIMARY`
 3. Config file: `cli.yml` → `server.primary: https://...`
-4. Compiled default (if IDEA.md specifies one)
+4. If no URL resolves, prompt only in an interactive CLI; fail with setup instructions otherwise
 
 **Usage:**
 ```bash
@@ -12717,7 +12717,7 @@ func resolveYamlExtension(path string) string {
 
 # Server connection
 server:
-  # Server URL (empty = use {official_site} or prompt)
+  # Empty prompts only in an interactive CLI; noninteractive use requires an explicit connection URL
   primary: ""
   # API version prefix (default: v1, must match server)
   api_version: v1
@@ -12819,8 +12819,8 @@ defaults:
 1. `--server` flag (if provided)
 2. `{PROJECT_NAME}_SERVER_PRIMARY` environment variable (if set; nothing is saved)
 3. `server.primary` in `cli.yml` (if set)
-4. `{official_site}` compiled default (if project has official site)
-5. Error with setup instructions
+4. `server.cluster` nodes (only if the primary fails)
+5. Prompt only in interactive CLI; fail with setup instructions in noninteractive use
 
 **Behavior:**
 
@@ -12829,8 +12829,8 @@ defaults:
 | `--server` flag used | Use that server, **save to `server.primary` in cli.yml only if empty/invalid** |
 | `{PROJECT_NAME}_SERVER_PRIMARY` set (and no `--server`) | Use that server; nothing is saved |
 | `server.primary` in cli.yml | Use configured primary server |
-| Project has `{official_site}` | Use official site as default |
-| No server available | Error with setup instructions |
+| No server URL resolves and CLI has an interactive TTY | Prompt for a URL, validate it, then save to `server.primary` only if that value is empty or invalid |
+| No server URL resolves in noninteractive use | Fail with setup instructions; require `--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `server.primary`, or a configured `server.cluster` node; never prompt or infer a URL from public-site metadata |
 
 **Config save rule: Validate everything, only save valid, never clear valid.**
 
@@ -12858,61 +12858,26 @@ func saveIfUnset(current, newValue string, validate func(string) bool) (string, 
 | **Only save valid** | Never save invalid values to config |
 | **Never clear valid** | Don't overwrite existing valid config |
 
-**Error when no server configured (projects without official site):**
+**No server URL resolves:** The interactive CLI prompts for a URL and saves a validated answer only when `server.primary` is empty or invalid. Noninteractive use fails with setup instructions; it never prompts or derives a server URL from IDEA.md `official_site`.
 
-```bash
-$ {project_name}-cli list
-Error: no server configured
+**Help behavior:** `--server` has no compiled default. Never synthesize a connection URL from `site.txt`, `OFFICIAL_SITE`, IDEA.md `official_site`, or `{project_name}`.
 
-To configure a server, run:
-  {project_name}-cli --server https://your-server.example.com list
+**Public-site metadata and server connections are separate.** `site.txt`, `OFFICIAL_SITE`, and IDEA.md `official_site` are public-site/build metadata; `IDEA.md` `official_site` may be a source repository URL. None is a CLI or Agent server address. Connection URLs come only from `--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `server.primary`, or configured `server.cluster` nodes when that feature exists. If none resolves, the interactive CLI prompts and saves a validated URL only when `server.primary` is empty or invalid; noninteractive use fails with setup instructions.
 
-This will save the server address for future commands.
-Or edit ~/.config/{internal_org}/{internal_name}/cli.yml directly.
-```
+**What official-site metadata affects:**
+- README.md and documentation links/examples when a public URL is explicitly supplied
+- Build metadata that explicitly consumes `site.txt` or `OFFICIAL_SITE`; these values never configure CLI or Agent server connections
 
-**Projects with official site show default in help:**
-
-```bash
-$ {project_name}-cli --help
-...
-Flags:
-      --server string    Server address (default: https://{project_name}.example.com)
-...
-```
-
-**The operational official site (the CLI's compiled default server) is taken from `site.txt` when that file exists, otherwise from the `OFFICIAL_SITE` environment variable or CI secret (PART 26 -> "Official Site File"). `IDEA.md` `official_site` only resolves the `{official_site}` placeholder in README and docs; it is never a CLI default.**
-
-**What official site affects:**
-- README.md: Default production site URL in examples
-- CLI: Default `--server` URL (so users don't need to specify)
-
-**What official site does NOT affect:**
+**What official-site metadata does NOT affect:**
+- CLI or Agent server connection defaults
 - Docker labels (use `{project_org}`, `{project_name}`, `{fqdn}`)
-- Documentation structure or content
-- Build artifacts or binary metadata
-- Any runtime behavior (just a compiled default)
+- Runtime connection behavior
 
-Sources for the operational official site (check in order):
-1. `site.txt`: single line URL `https://...`
-2. `OFFICIAL_SITE` environment variable or CI secret
-3. AI asks the user, and when a URL is given the user creates `site.txt` (never written by AI)
-4. If the user selects "none", the project has no default server and the CLI requires `--server`
+For public-site metadata, use a URL explicitly supplied by the user. `site.txt` may override documentation URL examples; it never supplies a CLI or Agent connection URL. If no public URL is supplied, leave the metadata unset.
 
-**Conflict rule:** if `site.txt` and `IDEA.md` `official_site` both exist and disagree, `site.txt` wins; update `IDEA.md` to match (it documents the same value) or remove the stale `official_site` entry.
+**Metadata rule:** `site.txt` and IDEA.md `official_site` have documentation/build metadata roles and may differ. Do not change either value merely to make them match, and never use either as a server connection URL.
 
-**AI should ask if not defined:**
-```
-Official site not found in site.txt or OFFICIAL_SITE.
-What is the official site for this project?
-
-1) https://projectname.example.com
-2) https://api.example.com/projectname
-3) None (users must configure with --server)
-4) Other (specify URL)
-
-Enter choice [1-4]:
-```
+**Public project URL metadata:** If IDEA.md `official_site` is unset, ask whether to include the exact source-repository URL or public project homepage. It may be a repository URL; allow the user to leave it unset. Never invent a URL. This value does not configure the CLI server connection.
 
 ### Standard Flags
 
@@ -19876,7 +19841,8 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | `go_version` | Go runtime version |
 | `build.commit` | Git commit hash (short) |
 | `build.date` | Build timestamp |
-| `features.*` | Enabled features (bool or object) |
+| `features.*` | Feature status; shape is feature-specific |
+| `features.geoip` | Always the literal string `active`; dataset availability appears only in `checks.geoip_*` |
 | `features.tor.enabled` | The `tor` binary was found, so the hidden service is active on this instance (there is no toggle) |
 | `features.tor.running` | The hidden service is serving |
 | `features.tor.state` | Full lifecycle for operators: `disabled`, `no_provider`, `starting`, `building`, `running`, `error` (the same values as CLI `--status`, PART 32.1) |
@@ -22290,14 +22256,14 @@ type ServerBannerInfo struct {
     I2PAddress      string
     // empty when SMTP is not configured
     SMTPAddress     string
-    // first-run setup token, shown ONCE; empty after the first run
+    // first-run setup token; disclosed only once to an interactive operator TTY
     SetupToken      string
     ForceColor      *bool
     Lang            string
 }
 
-// The Full and Compact levels print, after the URL list and in this order, every non-empty field of StartupDatetime, OnionAddress, I2PAddress,
-// SMTPAddress and SetupToken through printServerBannerExtras(info, lang); the Plain, Minimal and Micro levels print no extras (only the lines their own renderers draw).
+// Full and Compact print non-empty StartupDatetime, OnionAddress, I2PAddress and SMTPAddress through printServerBannerExtras; SetupToken is excluded.
+// Plain, Minimal and Micro print no extras. SetupToken is disclosed separately only to an interactive operator TTY.
 func PrintServerStartupBanner(info ServerBannerInfo) {
     appName, version, appMode, urls, forceColor, lang := info.AppName, info.Version, info.AppMode, info.URLs, info.ForceColor, info.Lang
     // Full and Compact receive the whole info so they can print the extras; the other levels receive only the fields they draw
@@ -22315,6 +22281,7 @@ func PrintServerStartupBanner(info ServerBannerInfo) {
     // Plain mode: no emojis (NO_COLOR, TERM=dumb, or --color=no)
     if !useEmojis {
         printServerBannerPlain(appName, version, appMode, urls, lang)
+        printServerSetupTokenOnce(info.SetupToken)
         return
     }
 
@@ -22328,6 +22295,7 @@ func PrintServerStartupBanner(info ServerBannerInfo) {
     default:
         printServerBannerMicro(appName, urls)
     }
+    printServerSetupTokenOnce(info.SetupToken)
 }
 
 func printServerBannerPlain(appName, version, appMode string, urls []string, lang string) {
@@ -22391,12 +22359,17 @@ func printServerBannerExtras(info ServerBannerInfo, lang string) {
         {"cli.banner_onion_label", info.OnionAddress},
         {"cli.banner_i2p_label", info.I2PAddress},
         {"cli.banner_smtp_label", info.SMTPAddress},
-        {"cli.banner_setup_token_label", info.SetupToken},
     }
     for _, e := range extras {
         if e.value != "" {
             fmt.Printf("  %s: %s\n", i18n.T(lang, e.key), e.value)
         }
+    }
+}
+
+func printServerSetupTokenOnce(token string) {
+    if token != "" && term.IsTerminal(int(os.Stdout.Fd())) {
+        fmt.Printf("Setup token (shown once): %s\n", token)
     }
 }
 
@@ -32525,7 +32498,7 @@ it in a compliance-sensitive form.
 
 ## Overview
 
-**ALL projects MUST have built-in Prometheus-compatible metrics support for production monitoring.**
+**All projects MUST provide built-in monitoring services: Prometheus-compatible exposition under the `prometheus` service, a Grafana dashboard JSON document, and a read-only Loki delivery-status JSON endpoint.**
 
 | Feature | Description |
 |---------|-------------|
@@ -43387,11 +43360,11 @@ docker run -d --name "{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr 
 ## Links
 
 - [Repository]({PLATFORM_REPO_URL})
-- [Live Demo]({official_site}) (if applicable)
-- [API Documentation]({official_site}/server/docs/swagger) (Swagger UI)
-- [GraphiQL]({official_site}/server/docs/graphql)
+- [Project site or source repository]({official_site}) (when supplied)
+- API documentation route: `/server/docs/swagger` (link only when an explicit deployment URL is supplied)
+- GraphiQL route: `/server/docs/graphql` (link only when an explicit deployment URL is supplied)
 
-Documentation is hosted away from the running server, so a root-relative `/server/docs/...` link would resolve on the documentation host. Link to the runtime pages only through `{official_site}`; with no `official_site` (never invented), name the path as plain code text without a link.
+Documentation is hosted away from the running server, so a root-relative `/server/docs/...` link would resolve on the documentation host. Link to runtime pages only when a distinct deployed server URL has been explicitly supplied; otherwise show the route as plain code text.
 
 ## License
 
@@ -43504,11 +43477,11 @@ Document:
 
 ## Swagger UI
 
-Interactive API documentation: `{official_site}/server/docs/swagger` (linked only when `official_site` is set)
+Interactive API documentation route: `/server/docs/swagger` (link only when an explicit deployment URL is supplied)
 
 ## GraphQL
 
-GraphiQL: `{official_site}/server/docs/graphql` (linked only when `official_site` is set)
+GraphiQL route: `/server/docs/graphql` (link only when an explicit deployment URL is supplied)
 
 ### Schema
 
@@ -47812,7 +47785,7 @@ func RegisterAdminRoutes(r *mux.Router) {
 
 ### Setup Flow
 
-On first run, a one-time setup token is generated and displayed once only to an interactive operator TTY over process stdout. This is credential delivery, never a log event: do not send it to a logger, file, journal, service-manager capture, or non-interactive stdout. If no secure TTY is available, keep it pending for root-authorized CLI retrieval. Admin setup follows this flow:
+On first run, a one-time setup token is generated and displayed once only to an interactive operator TTY over process stdout. This is credential delivery, never a log event: do not send it to a logger, file, journal, service-manager capture, or non-interactive stdout. If no secure TTY is available, keep only its SHA-256 hash pending; an authorized root must later rotate it through the TTY-only `--maintenance setup-token` command. Admin setup follows this flow:
 
 | Step | Action |
 |------|--------|
@@ -47870,7 +47843,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 - Generated on first run ONLY
 - Displayed in console ONCE (never stored in plain text)
 - Single use - invalidated after setup complete
-- If the first-run token is lost before setup completes, root may use `{project_name} --maintenance setup` to regenerate only the pending setup token after typed confirmation; installed-server recovery follows the separate primary-admin recovery flow. Existing configuration and database state are never reset
+- If the first-run token is lost before setup completes, root may use `{project_name} --maintenance setup-token` to rotate only the pending setup token from an interactive TTY; the previous token becomes invalid immediately, and setup state/configuration are not reset; installed-server recovery follows the separate primary-admin recovery flow. Existing configuration and database state are never reset
 - Format: 32 hexadecimal characters (128-bit random)
 
 ### Relationship to the Operator Token (`server.token`) and the Setup Wizard
@@ -48176,37 +48149,36 @@ These user routes exist only when the project implements Multi-User; each carrie
 
 **This table is the exhaustive registry for mounted HTML admin pages. Optional-feature rows exist only when enabled. Every registered page appears here and in its owning route contract; route tests compare registrations against this list.**
 
-| Route | Page | Description |
-|-------|------|-------------|
-| `/server/{admin_path}` | Dashboard | Overview and stats; unauthenticated requests redirect to `/server/auth/login` (there is no separate admin login page) |
-| `/server/{admin_path}/settings` | Server Settings | Port, mode, FQDN, etc. |
-| `/server/{admin_path}/branding` | Branding | Title, logo, favicon, colors |
-| `/server/{admin_path}/billing` | Billing | Plans, invoices, and provider status (when billing is enabled) |
-| `/server/{admin_path}/network` | Network | Network settings and listener status |
-| `/server/{admin_path}/privacy` | Privacy | Privacy controls and policy settings |
-| `/server/{admin_path}/security` | Security | Security overview and policy controls |
-| `/server/{admin_path}/ssl` | SSL/TLS | Certificates, Let's Encrypt |
-| `/server/{admin_path}/scheduler` | Scheduler | View/edit scheduled tasks |
-| `/server/{admin_path}/email` | Email | SMTP settings, templates |
-| `/server/{admin_path}/logs` | Logs | View access, error, audit logs |
-| `/server/{admin_path}/security/auth` | Authentication | Admin token, MFA, sessions |
-| `/server/{admin_path}/security/tokens` | API Tokens | Generate, revoke tokens |
-| `/server/{admin_path}/security/ratelimit` | Rate Limiting | Configure rate limits |
-| `/server/{admin_path}/security/firewall` | Firewall | IP allow/block lists |
-| `/server/{admin_path}/security/allowlist` | Allowlist | Trusted IPs (bypass blocklist/ratelimit/geoip) |
-| `/server/{admin_path}/network/tor` | Tor | View .onion address, status (auto-enabled if installed) |
-| `/server/{admin_path}/network/i2p` | I2P | Enable toggle, view .b32.i2p address, provider status (opt-in) |
-| `/server/{admin_path}/network/geoip` | GeoIP | Country blocking, database updates |
-| `/server/{admin_path}/network/blocklists` | Blocklists | IP/domain blocklists |
-| `/server/{admin_path}/system-users` | System Users | Read-only view of `system_users` (username, uid, token status, last_used_at, rotated_at) |
-| `/server/{admin_path}/backup` | Backup | Create/restore backups |
-| `/server/{admin_path}/maintenance` | Maintenance | Read-only status and fix guidance of the maintenance state (PART 5): maintenance is entered automatically after a critical failure and left by self-healing or the CLI, never by a toggle on this page; the self-healing pacing is edited under the Maintenance settings |
-| `/server/{admin_path}/updates` | Updates | Check/apply updates |
-| `/server/{admin_path}/info` | Server Info | Version, environment, deps |
-| `/server/{admin_path}/pages/help` | Help | Edit help page content (matches the `{admin_path}/pages/help` API route below and the `/server/{admin_path}/pages` grouping used by About/Privacy/Contact/Terms) |
+| Route | Method | Page | Description |
+|-------|--------|------|-------------|
+| `/server/{admin_path}` | GET | Dashboard | Overview and stats; unauthenticated requests redirect to `/server/auth/login` (there is no separate admin login page) |
+| `/server/{admin_path}/settings` | GET | Server Settings | Port, mode, FQDN, etc. |
+| `/server/{admin_path}/branding` | GET | Branding | Title, logo, favicon, colors |
+| `/server/{admin_path}/billing` | GET | Billing | Plans, invoices, and provider status (when billing is enabled) |
+| `/server/{admin_path}/network` | GET | Network | Network settings and listener status |
+| `/server/{admin_path}/privacy` | GET | Privacy | Privacy controls and policy settings |
+| `/server/{admin_path}/security` | GET | Security | Security overview and policy controls |
+| `/server/{admin_path}/ssl` | GET | SSL/TLS | Certificates, Let's Encrypt |
+| `/server/{admin_path}/scheduler` | GET | Scheduler | View/edit scheduled tasks |
+| `/server/{admin_path}/email` | GET | Email | SMTP settings, templates |
+| `/server/{admin_path}/logs` | GET | Logs | View access, error, audit logs |
+| `/server/{admin_path}/security/auth` | GET | Authentication | Admin token, MFA, sessions |
+| `/server/{admin_path}/security/tokens` | GET | API Tokens | Generate, revoke tokens |
+| `/server/{admin_path}/security/ratelimit` | GET | Rate Limiting | Configure rate limits |
+| `/server/{admin_path}/security/firewall` | GET | Firewall | IP allow/block lists |
+| `/server/{admin_path}/security/allowlist` | GET | Allowlist | Trusted IPs (bypass blocklist/ratelimit/geoip) |
+| `/server/{admin_path}/network/tor` | GET | Tor | View .onion address, status (auto-enabled if installed) |
+| `/server/{admin_path}/network/i2p` | GET | I2P | Enable toggle, view .b32.i2p address, provider status (opt-in) |
+| `/server/{admin_path}/network/geoip` | GET | GeoIP | Country blocking, database updates |
+| `/server/{admin_path}/network/blocklists` | GET | Blocklists | IP/domain blocklists |
+| `/server/{admin_path}/system-users` | GET | System Users | Read-only view of `system_users` (username, uid, token status, last_used_at, rotated_at) |
+| `/server/{admin_path}/backup` | GET | Backup | Create/restore backups |
+| `/server/{admin_path}/maintenance` | GET | Maintenance | Read-only status and fix guidance of the maintenance state (PART 5): maintenance is entered automatically after a critical failure and left by self-healing or the CLI, never by a toggle on this page; the self-healing pacing is edited under the Maintenance settings |
+| `/server/{admin_path}/updates` | GET | Updates | Check/apply updates |
+| `/server/{admin_path}/info` | GET | Server Info | Version, environment, deps |
+| `/server/{admin_path}/pages/help` | GET | Help | Edit help page content (matches the `{admin_path}/pages/help` API route below and the `/server/{admin_path}/pages` grouping used by About/Privacy/Contact/Terms) |
 
-**Auth and body format — these WEB routes are NOT the same handler as the API mirror below.** Every route in this table is session-cookie authenticated (admin login session, see "Authentication Methods by Route Family" above) and its mutations (`Save`, `Create`, `Delete`, etc.) are plain HTML `<form method="post" enctype="application/x-www-form-urlencoded">` submissions (a form that carries a file, such as the Branding image upload, uses `enctype="multipart/form-data"` and is still a plain form) — never JSON-only (no `ShouldBindJSON`-only handler), per PART 16 "No-JS-first": the admin panel MUST be fully usable with JavaScript disabled. The separate `/api/{api_version}/server/{admin_path}/{section}/*` routes are the machine-readable mirror: JSON body, `Authorization: Bearer adm_*` token, no session cookie. Do not point a WEB form at the Bearer-only API route or reuse one handler for both — a browser form POST has no `Authorization` header and will 401 against a Bearer-only endpoint.
-
+**Page registry and HTML action registry are distinct.** This table is the exhaustive registry of mounted HTML admin pages; every listed page route is `GET`. The union of explicit-method HTML action rows in the owning feature contracts is the canonical action registry: each non-`GET`/`HEAD` server-rendered action is a separate row with its exact path and method, owning page/action, form fields, CSRF requirement, content type/encoding, and paired API route (or `N/A`). A form may `POST` to the same path as its `GET` page; list both methods as separate rows. Every mutating HTML form is `POST` and CSRF-protected. No action may be prose-only or inferred from an API route, and no unlisted action route may be mounted. Route tests compare all mounted page and action registrations with their respective inventories. **Auth and body format — these WEB routes are NOT the same handler as the API mirror below.** Every page and action is session-cookie authenticated (admin login session, see "Authentication Methods by Route Family" above); mutations use plain HTML `<form method="post" enctype="application/x-www-form-urlencoded">` submissions (a form that carries a file, such as the Branding image upload, uses `enctype="multipart/form-data"` and is still a plain form) — never JSON-only (no `ShouldBindJSON`-only handler), per PART 16 "No-JS-first": the admin panel MUST be fully usable with JavaScript disabled. The separate `/api/{api_version}/server/{admin_path}/{section}/*` routes are the machine-readable mirror: JSON body, `Authorization: Bearer adm_*` token, no session cookie. Do not point a WEB form at the Bearer-only API route or reuse one handler for both — a browser form POST has no `Authorization` header and will 401 against a Bearer-only endpoint.
 ### System Users Page (`/server/{admin_path}/system-users`)
 
 **Read-only view of the `system_users` table (PART 8 → Per-System-User Tokens). Accounts are operating-system accounts; the panel never creates, edits, or deletes them.**
