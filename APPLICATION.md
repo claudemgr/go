@@ -3035,7 +3035,7 @@ daemon:
 | Rule | Detail |
 |------|--------|
 | **Disabled = no HTTP listener** | When `sidecar.enabled: false` (default), the daemon opens no HTTP socket at all |
-| **Same contract as the server specs** | When enabled, the sidecar serves `/server/healthz` and `/server/metrics[/{service}]` with the exact same JSON shape, status semantics, and per-service bearer-token auth defined by the API/SERVER specifications |
+| **Same contract as the server specs** | When enabled, the sidecar serves `/server/healthz` and `/server/metrics/{service}` for `prometheus`, `grafana`, and `loki` with the exact JSON shapes, status semantics, and per-service bearer-token auth defined by the API/SERVER specifications. The Loki route returns only local sink delivery status and never proxies Loki queries or log pushes |
 | **Loopback bind** | `127.0.0.1` by default; binding a non-loopback address requires explicit config |
 | **Never on protocol sockets** | Health/metrics never ride the protocol listeners — even when the daemon's protocol is HTTP itself, the sidecar is a separate listener |
 
@@ -3061,6 +3061,6 @@ daemon:
 - [ ] `--config-test` validates the config and exits 0/1
 - [ ] Privileged ports use bind-then-drop; the daemon never runs steady-state as root
 - [ ] IPv4+IPv6 listeners with IANA defaults, all configurable
-- [ ] Sidecar is OFF by default; when enabled it binds loopback and matches the server specs' healthz/metrics contract
+- [ ] Sidecar is OFF by default; when enabled it binds loopback and matches the server specs' healthz and `prometheus`, `grafana`, and `loki` metrics contracts
 - [ ] Transaction logs use the protocol's standard format; console is silent in normal operation
 - [ ] Interop smoke tests pass against real clients in Docker
