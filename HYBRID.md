@@ -16881,6 +16881,8 @@ server:
     audit:
       # Basic options (same as other logs)
       enabled: true
+      # The file name inside {log_dir}. Every other section writes `audit.log` for this configured name; permissions, rotation,
+      # the hash-chain anchor, backup and retention all follow it, and a changed name takes effect at the next start
       filename: audit.log
       # json only - must be machine-parseable
       format: json
@@ -35811,7 +35813,7 @@ docker run --rm \
 - Never spawn unbounded goroutines — always cap with a semaphore, worker pool, or context cancellation
 - **MUST sustain at least 500,000 concurrently OPEN connections with no degradation** (no dropped connections, unbounded latency growth, crashes, or OOM) via non-blocking I/O, bounded worker pools, backpressure, and idle-connection reaping — this is an idle-capable target (keep-alive connections mostly idle between requests), NOT 500,000 requests executing in parallel, which stays CPU-bound and must go through the same capped worker pool; scale horizontally behind a load balancer once a single instance hits its OS file-descriptor or hardware ceiling — this is why the security and resource-safety rules in this spec (bounded queues, closed handles, capped goroutines, panic/recover boundaries) are non-negotiable
 
-**Connection-capacity acceptance contract:** Open 500,000 real HTTP/1.1 keep-alive connections to the production HTTP server. Each connection first makes `GET /server/healthz`, then sends that same existing health request at staggered intervals shorter than half the configured `server.limits.idle_timeout` (60 seconds when it is 120 seconds). Count only connections that remain established and receive a valid response; do not count timed-out sockets or add a test-only endpoint. Hold the target for the explicitly selected capacity-check duration. Run the 24-hour soak as a separate, explicitly started performance run; neither check is part of routine `make test`.
+**Connection-capacity acceptance contract:** Open 500,000 real HTTP/1.1 keep-alive connections to the production HTTP server. Each connection first makes `GET /server/healthz`, then sends that same existing health request at staggered intervals shorter than half the configured `server.limits.idle_timeout` (60 seconds when it is 120 seconds). Count only connections that remain established and receive a valid response; do not count timed-out sockets or add a test-only endpoint. Hold the target for the explicitly selected capacity-check duration. Run the 24-hour soak as a separate, explicitly started performance run; neither check is part of routine `make test`. The load generator's source addresses are on the allowlist (`server.security.allowlist`) for the run, so the per-IP limiter does not distort the measurement; the limits themselves are never raised for it.
 
 
 ---
@@ -48445,6 +48447,18 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `update.defer_days` | Number | `0` | No | 0-365. A release is eligible for the scheduled task only once it is this many days old; manual `--update check` / `--update yes` ignore it. See Defer Semantics for per-channel behavior |
 | `server.update.cli_min_version` | Text | (empty) | No | Minimum CLI version the server accepts, using the active channel's version format; returned verbatim as `cli_min_version` by `/api/autodiscover`. Empty means no minimum is enforced. Never derived from the server version |
 
+**Update page routes.** The page is `GET`; its settings and actions are paired web forms (CSRF, admin session, `303` back to the page, no JavaScript needed) and API routes (admin token):
+
+| Web action | Form fields | Paired API route |
+|------------|-------------|------------------|
+| `POST /server/{admin_path}/updates` | the settings above (`update.branch`, `update.auto_install`, `update.defer_days`, the two minimum versions) | `PATCH /api/{api_version}/server/{admin_path}/updates` |
+| `POST /server/{admin_path}/updates/check` | none | `POST /api/{api_version}/server/{admin_path}/updates/check`: runs the update check and returns `{ "current", "latest", "channel", "update_available" }` |
+| `POST /server/{admin_path}/updates/apply` | `confirm` (the typed word `UPDATE`) | `POST /api/{api_version}/server/{admin_path}/updates/apply`: stages the release as in "Update Flow" and restarts; `409 NOT_ELEVATED` (with the manual command) when the server was not started elevated |
+| `POST /server/{admin_path}/restart` | `confirm` (the typed word `RESTART`) | `POST /api/{api_version}/server/{admin_path}/restart` |
+
+`GET /api/{api_version}/server/{admin_path}/updates` returns the current version, the channel, the staged version and the pending-update state.
+
+
 #### Email/SMTP Section (`/server/{admin_path}/email`)
 
 | Setting | Control | Default | Restart | Description |
@@ -49121,6 +49135,21 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 | `/api/{api_version}/server/{admin_path}/network/tor/vanity/apply` | POST | Apply vanity address |
 | `/api/{api_version}/server/{admin_path}/network/tor/import` | POST | Import external keys |
 
+**Tor and I2P web actions (HTML, no JavaScript).** Each row is a CSRF-protected form `POST` from an admin session, `303` back to the page, calling the same service as the paired API route. The Tor page is registered whenever the `tor` binary was found; the I2P page is ALWAYS registered (I2P is built into every server), and the opt-in toggle lives on that page, so an operator can reach a disabled eepsite to enable it.
+
+| Web action | Form fields | Paired API route |
+|------------|-------------|------------------|
+| `POST /server/{admin_path}/network/tor` | the Tor settings fields | `PATCH .../network/tor` |
+| `POST /server/{admin_path}/network/tor/regenerate` | `confirm` (the typed word `REGENERATE`) | `POST .../network/tor/regenerate` |
+| `POST /server/{admin_path}/network/tor/vanity` | `prefix` | `POST .../network/tor/vanity` |
+| `POST /server/{admin_path}/network/tor/vanity/cancel` | none | `DELETE .../network/tor/vanity` |
+| `POST /server/{admin_path}/network/tor/vanity/apply` | none | `POST .../network/tor/vanity/apply` |
+| `POST /server/{admin_path}/network/tor/import` | the key files (`multipart/form-data`) | `POST .../network/tor/import` |
+| `POST /server/{admin_path}/network/i2p` | the I2P settings fields including the `enabled` toggle | `PATCH .../network/i2p` |
+| `POST /server/{admin_path}/network/i2p/regenerate` | `confirm` (the typed word `REGENERATE`) | `POST .../network/i2p/regenerate` |
+| `POST /server/{admin_path}/network/i2p/restart` | none | `POST .../network/i2p/restart` |
+
+
 ### Admin - I2P (`/api/{api_version}/server/{admin_path}/network/i2p/`)
 
 **OPT-IN:** all endpoints return `enabled: false` / `provider: none` until I2P is enabled.
@@ -49297,7 +49326,7 @@ export {PROJECT_NAME}_TOKEN="sys_abc123..."
 | `%APPDATA%\{internal_org}\{internal_name}\cli.yml` (Windows) | ACL: only the running user (no `Everyone`, no `Users`) | Same warning + refusal |
 | `%APPDATA%\{internal_org}\{internal_name}\token` (Windows) | Same | Same |
 
-**The CLI's `login` command writes new files with the correct perms via `os.WriteFile(..., 0600)` then `os.Chmod(..., 0600)` (defense in depth — Windows ignores the mode bit, ACL inheritance handles it). The check on read uses `os.Stat()` and bails if `info.Mode().Perm() & 0o077 != 0`.**
+**The CLI's `login` command writes new files with the correct perms via `os.WriteFile(..., 0600)` then `os.Chmod(..., 0600)` (defense in depth — Windows ignores the mode bit, ACL inheritance handles it). The check on read: on Unix it uses `os.Stat()` and bails if `info.Mode().Perm() & 0o077 != 0`; on Windows, where mode bits say nothing, it reads the file's DACL (`GetNamedSecurityInfo`) and bails when any ACE grants access to `Everyone`, `BUILTIN\Users` or any principal other than the running user, `SYSTEM` and `BUILTIN\Administrators`.**
 
 ## CLI Token Revocation Handling
 
