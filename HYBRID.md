@@ -1002,11 +1002,11 @@ Structure (PART 3) · Core app + server features (PART 2, 4, 8, 9, 10, 12–21 a
 | Step | Requirement |
 |------|-------------|
 | 1. Review | The main instance reads the full diff, so the commit says what the diff really does |
-| 2. Gates | The project's test and lint gates run once, after the full diff is reviewed (never by a subagent). A failing gate is fixed, never skipped or overridden |
+| 2. Gates | Run the project's local test and lint gates after reviewing the full diff and before every commit, including Markdown/spec-only changes. CI path filters and `[skip ci]` only suppress provider workflows; they never waive local gates. Fix failures and rerun the affected gate before committing |
 | 3. TODO | `TODO.AI.md` is made true in the same change ("TODO Hygiene") |
 | 4. Message | `.git/COMMIT_MESS` is written and re-read |
 | 5. Commit | `gitcommit --dir {project_dir} all`, after the branch gate passes |
-| 6. Verify | The committed scope is clean in `git status --porcelain`, the push succeeded, and CI for the pushed commit is green. Never report done while it is red or still running |
+| 6. Verify | The committed scope is clean in `git status --porcelain` and the push succeeded. If CI ran, it must be green; if CI was filtered or skipped, confirm that fact. A skipped workflow never substitutes for the local gates in step 2 |
 
 **Subagents.** A subagent's report is a hand-back, never completion. The main instance runs steps 1-6 right after the report arrives, without waiting for the user to ask. An instance that was itself started as an agent is the main instance for this purpose and runs the steps too.
 
@@ -38592,7 +38592,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 
 **Pull requests and merges:** a pull request (from a fork or a bot branch, the only kind there is) with code or non-documentation changes runs `ci.yml` only (build, test, lint, coverage, secret scan, workflow policy); markdown-only/documentation-only PRs are filtered and start no workflow — it never publishes an image or a release, and a fork PR receives no secrets. Merging into `main` is simply a push to that branch, so code-changing merges trigger `ci.yml`, `devel.yml` (the rolling `devel` release) and `docker.yml` (the `{commit_id}` image and the `:devel` image). A beta is a pushed tag `YYYYMMDDHHMMSS-beta` (created by the maintainer), a stable release is a pushed `v*` tag, and neither is ever a merge. A PR and its target branch have different refs, so their concurrency groups never cancel each other.
 
-**Markdown-only changes start no branch workflow.** The branch triggers of `ci.yml`, `devel.yml`, `docker.yml` and `docker-aio.yml` carry `paths-ignore` for `**.md`, `docs/**` and `.claude/**`; therefore markdown-only/documentation-only pushes and pull requests skip the entire workflow, including build, test, workflow-policy and secret-scan jobs. Tag pushes, `workflow_dispatch` and scheduled runs are not filtered, so the weekly full-history secret scan remains the backstop; a commit that also changes code still runs CI. GitLab CI and Jenkins have no negated path filter, so markdown-only commit messages end with `[skip ci]`, which GitHub, Gitea, Forgejo and GitLab honor natively and Jenkins honors through the SCM Skip plugin. A project that syncs its spec from a template therefore adds no CI load.
+**Markdown-only changes start no branch workflow.** The branch triggers of `ci.yml`, `devel.yml`, `docker.yml` and `docker-aio.yml` carry `paths-ignore` for `**.md`, `docs/**` and `.claude/**`; therefore markdown-only/documentation-only pushes and pull requests skip the entire workflow, including build, test, workflow-policy and secret-scan jobs. Tag pushes, `workflow_dispatch` and scheduled runs are not filtered, so the weekly full-history secret scan remains the backstop; a commit that also changes code still runs CI. GitLab CI and Jenkins have no negated path filter, so markdown-only commit messages end with `[skip ci]`, which GitHub, Gitea, Forgejo and GitLab honor natively and Jenkins honors through the SCM Skip plugin. A project that syncs its spec from a template therefore adds no CI load. This skips provider workflows only; it does not waive the local test and lint gates required before committing Markdown or spec changes.
 
 **Artifact retention:** Every `actions/upload-artifact` step MUST set a finite `retention-days` — no infinite retention of build outputs:
 
