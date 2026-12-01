@@ -1943,7 +1943,7 @@ require (
 | **YAML** | `gopkg.in/yaml.v3` | Config file parsing |
 | **UUID** | `github.com/google/uuid` | Standard UUID generation |
 | **Markdown** | `github.com/yuin/goldmark` | The one renderer for every Markdown surface (configured branding and page content, help pages, OpenAPI descriptions, tool descriptions): CommonMark, pure Go. Raw HTML passthrough stays OFF (never `html.WithUnsafe`) and the output ALWAYS goes through the bluemonday policy before it is served |
-| **HTML sanitizer** | `github.com/microcosm-cc/bluemonday` | The allow-list policy applied to rendered Markdown and to operator HTML (PART 16 "Custom HTML Validation") |
+| **HTML sanitizer** | `github.com/microcosm-cc/bluemonday` | The allow-list policy applied to rendered Markdown and to operator HTML (PART 15 "Custom HTML Validation") |
 ### Network/HTTP
 
 | Purpose | Library | Notes |
@@ -7605,7 +7605,7 @@ if name, ok := commandHelp(os.Args[1:], "shell", "service", "maintenance", "upda
 }
 ```
 
-The client binary applies the same pre-scan to its own command flags (PART 32). Plain `--help` / `-h` with no command flag still prints the main help.
+The client binary applies the same pre-scan to its own command flags (PART 29). Plain `--help` / `-h` with no command flag still prints the main help.
 
 ## Output Streams & Exit Codes (ALL Binaries and Scripts)
 
@@ -7737,7 +7737,7 @@ output:
   emoji: true
 ```
 
-**Note:** For disabling ANSI color and terminal-control sequences, use `TERM=dumb`; only `--color=yes` may restore color on a terminal. See PART 7 "TERM=dumb Handling".
+**Note:** For disabling ANSI color and terminal-control sequences, use `TERM=dumb`; only `--color=yes` may restore color on a terminal. See PART 8 "NO_COLOR Support (ALL Binaries)".
 
 **Testing:**
 ```bash
@@ -14119,7 +14119,7 @@ Server Version: {project_version} (compatible)
 | **Bookmark Manager** | Linkding, Shaarli | Batch import/export |
 | **Time Tracking** | Toggl CLI, Clockify CLI | `mycli start "task"` without context switch |
 
-**Projects that need only the minimum client (PART 32 still requires the client; these products add no product-specific commands):**
+**Projects that need only the minimum client (PART 29 still requires the client; these products add no product-specific commands):**
 
 | Project Type | Example Names | Why Minimal |
 |--------------|---------------|------------|
@@ -14169,7 +14169,7 @@ Is your target user comfortable in a terminal?
 | Interactive mode | None | TUI for browsing |
 
 **If users would just use curl anyway, CLI is worthwhile.**
-**If users would never touch a terminal, the client still ships (PART 32 has no skip case) with its required commands only; do not invest in product-specific commands, TUI screens or GUI beyond that.**
+**If users would never touch a terminal, the client still ships (PART 29 has no skip case) with its required commands only; do not invest in product-specific commands, TUI screens or GUI beyond that.**
 
 #### Quick Decision
 
@@ -14509,7 +14509,7 @@ update. The fix is mandatory URL stamping:
 |------|--------|
 | **`asset()` template helper** | Every static asset reference in every template goes through a shared helper that appends the build stamp: `/static/css/common.css?v={project_version}-{short_commit}`. Hand-written bare `/static/...` URLs in templates are a bug. |
 | **`immutable` only on a matching stamp** | The static handler sends `public, max-age=31536000, immutable` ONLY when the request's `?v=` equals the running build's stamp. Missing or mismatched stamp → `no-cache` + `ETag` (the bytes still serve — cached HTML from an old version never breaks, it just revalidates). |
-| **HTML is never cached** | All HTML documents: `Cache-Control: no-store` plus an `ETag` derived from the build stamp, so any intermediary that ignores `no-store` still revalidates. The one exception is the service worker's offline copy of a public page (PART 16 -> "Offline copies are for public pages only"): it lives in the Cache API, is only ever a fallback after a failed network fetch, and never replaces a fresh response. |
+| **HTML is never cached** | All HTML documents: `Cache-Control: no-store` plus an `ETag` derived from the build stamp, so any intermediary that ignores `no-store` still revalidates. The one exception is the service worker's offline copy of a public page (PART 15 -> "Offline copies are for public pages only"): it lives in the Cache API, is only ever a fallback after a failed network fetch, and never replaces a fresh response. |
 | **Service worker (if the project adds one)** | Cache name MUST embed the full build stamp `{project_version}-{short_commit}` (`{asset_stamp}`); `activate` deletes all caches from other versions. `/sw.js` and `/manifest.json` are served `no-cache` + build-stamp `ETag` — a cached service worker script delays every other update mechanism. |
 | **Version-change purge (`Clear-Site-Data`)** | Recovery layer for already-poisoned browsers — see "Version-Change Purge" below. Value is `"cache", "storage"` ONLY; `"cookies"` would destroy the session and cookie-stored preferences. |
 
@@ -15443,7 +15443,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 | Generated | First start. Stored in `server.db` row `app_secrets.installation_secret`, base64-encoded. |
 | Scope | Server-wide. Generated on first start and persisted to `server.db`. NEVER appears in a request, response, or log. |
 | Used by | `{security_id}` HMAC (PART 11 → "Security Reports"); PGP private-key KDF (PART 11 → "GPG Keypair Management"); future derived material (cookie signing salts, etc.). |
-| Rotation | Manual via `--maintenance secret rotate installation_secret` (PART 5 → "Secret Rotation"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.installation_secret_rotated`. Rotation re-encrypts the PGP private key and switches every new HMAC to the new secret (security ids are stateless HMACs: nothing stored is re-keyed, and ids issued under the previous secret keep validating during the grace). The previous secret is kept for 7 days to validate any in-flight `{security_id}` URLs that referenced it. |
+| Rotation | Manual via `--maintenance secret rotate installation_secret` (PART 11 → "Secret Rotation"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.installation_secret_rotated`. Rotation re-encrypts the PGP private key and switches every new HMAC to the new secret (security ids are stateless HMACs: nothing stored is re-keyed, and ids issued under the previous secret keep validating during the grace). The previous secret is kept for 7 days to validate any in-flight `{security_id}` URLs that referenced it. |
 | Backup | Always — see PART 20 → "Backup Contents". Required for any restore: without it, the PGP private key in the backup is undecryptable. |
 | Loss = catastrophic | Lost = cannot decrypt PGP private key (and therefore cannot decrypt in-flight encrypted security reports); cannot validate `{security_id}` URLs on existing security.txt copies until the file regenerates. Recovery requires the operator to: regenerate keypair, regenerate `installation_secret`, accept that all in-flight encrypted reports are unreadable. |
 
@@ -15458,7 +15458,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Key | Length | Storage | Purpose | Rotation |
 |-----|--------|---------|---------|----------|
-| `server.security.encryption_key` | 32 bytes (AES-256-GCM) | `secrets.yml` (auto-generated on first run) | At-rest encryption for ALL sensitive server data: API token hashes, security report bodies (used as the AES fallback when no PGP keypair exists, see PART 11 → "Security Reports"), and any future at-rest encrypted data. | Manual via `--maintenance secret rotate encryption_key` (PART 5 → "Secret Rotation"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.encryption_key_rotated`. 30-day grace for in-flight encrypted data. |
+| `server.security.encryption_key` | 32 bytes (AES-256-GCM) | `secrets.yml` (auto-generated on first run) | At-rest encryption for ALL sensitive server data: API token hashes, security report bodies (used as the AES fallback when no PGP keypair exists, see PART 11 → "Security Reports"), and any future at-rest encrypted data. | Manual via `--maintenance secret rotate encryption_key` (PART 11 → "Secret Rotation"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.encryption_key_rotated`. 30-day grace for in-flight encrypted data. |
 
 ### Secret Rotation (`--maintenance secret` / `server.token`)
 
@@ -16160,7 +16160,7 @@ web:
 
 **`custom_sections` shape and rendering.** Each item is `{ title, content }`: `title` is 1–80 characters, `content` is Markdown of at most 4096 characters. The sections follow the generated ones in list order, each as `## {title}` followed by its content. Content is rendered as Markdown text only: HTML tags are escaped, never interpreted, and links are limited to `https://` and relative paths. At most 10 sections; an item that breaks a limit is skipped with one warning.
 
-**Examples are illustrations.** Every `Authentication:` and endpoint line is generated from the project's actual routes and auth contract: the login and user-token lines above appear only when the project has accounts (PART 34); an API project names its owner-token route, and a product with no accounts or no authenticated routes names none (`Authentication: none` when every route is public).
+**Examples are illustrations.** Every `Authentication:` and endpoint line is generated from the project's actual routes and auth contract: the login and user-token lines above appear only when the project has accounts (the optional Multi-User feature); an API project names its owner-token route, and a product with no accounts or no authenticated routes names none (`Authentication: none` when every route is public).
 
 **Auto-Generation Rules:**
 - Project name and description from `IDEA.md` or config
@@ -16202,7 +16202,7 @@ web:
 | Methods | `POST` only. `GET` and `DELETE` → `405 Method Not Allowed` (the server keeps no sessions and opens no standalone stream) |
 | Responses | A single `application/json` object per request; an SSE stream only when a tool needs to stream progress AND the client's `Accept` lists `text/event-stream` (a client that does not accept it gets the one JSON object, the tool's final result without progress). Server-initiated requests are never sent |
 | Sessions | None. An `Mcp-Session-Id` header, if sent by an older client, is ignored — never minted, never echoed |
-| `Origin` | If an `Origin` header is present it MUST be the request's own origin, a configured public origin (PART 8 → "Resolution Order"), or an explicit entry of the resolved CORS allow-list (PART 16 → "CORS Allow-list Resolution Order"); the `*` default of that list does NOT authorize MCP origins; anything else → `403` (DNS-rebinding protection required by the spec). Requests without an `Origin` header (non-browser clients) are unaffected |
+| `Origin` | If an `Origin` header is present it MUST be the request's own origin, a configured public origin (PART 8 → "Resolution Order"), or an explicit entry of the resolved CORS allow-list (PART 15 → "CORS Allow-list Resolution Order"); the `*` default of that list does NOT authorize MCP origins; anything else → `403` (DNS-rebinding protection required by the spec). Requests without an `Origin` header (non-browser clients) are unaffected |
 | Header checks | Every non-`initialize` `POST` carries `MCP-Protocol-Version` (equal to `_meta` `io.modelcontextprotocol/protocolVersion` in the body) and `Mcp-Method` (equal to the body `method`); `tools/call`, `resources/read` and `prompts/get` also carry `Mcp-Name` (equal to `params.name` or `params.uri`; a value that is not plain ASCII arrives as `=?base64?…?=` and is decoded before it is compared). A legacy `initialize` request is exempt from these modern headers and is rejected during protocol-version validation before header checks. For every other POST, a missing, malformed or mismatched required header → `400` with JSON-RPC error code `-32020` (`HeaderMismatch`) |
 | Unknown method | A method the server does not implement → `404` with JSON-RPC error code `-32601` (`Method not found`) |
 | Validation order | 1. `Origin` (`403`). 2. Bearer token (`401`). 3. Protocol version: any legacy `initialize` handshake (which carries no `_meta` or modern routing headers), or an `MCP-Protocol-Version` naming another revision, → `400` with `UnsupportedProtocolVersionError` listing `2026-07-28`; for `initialize`, return this error before modern header validation. 4. Header presence and match for non-`initialize` requests (`400`, `-32020` `HeaderMismatch`). 5. Unknown method (`404`, `-32601`). A legacy `initialize` therefore always gets the version error, never `HeaderMismatch` |
@@ -19845,7 +19845,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | `features.geoip` | Always the literal string `active`; dataset availability appears only in `checks.geoip_*` |
 | `features.tor.enabled` | The `tor` binary was found, so the hidden service is active on this instance (there is no toggle) |
 | `features.tor.running` | The hidden service is serving |
-| `features.tor.state` | Full lifecycle for operators: `disabled`, `no_provider`, `starting`, `building`, `running`, `error` (the same values as CLI `--status`, PART 32.1) |
+| `features.tor.state` | Full lifecycle for operators: `disabled`, `no_provider`, `starting`, `building`, `running`, `error` (the same values as CLI `--status`, PART 27.1) |
 | `features.tor.status` | `disabled`, `starting`, `healthy` or `unavailable`; never free text (see "Overlay Network Health") |
 | `features.tor.hostname` | Onion address (if running) |
 | `features.i2p.enabled` | The resolved `server.i2p.enabled` is true (on by default in an application container, opt-in elsewhere) AND a provider was found |
@@ -20074,7 +20074,7 @@ Plain text, no color. The first line is always `{project_name} {project_version}
 
 ### Frontend-Backend Integration
 
-**API is the source of truth. Frontend consumes the API. Not every API needs a frontend route (PART 1 → "Endpoint Pattern" defines which).**
+**API is the source of truth. Frontend consumes the API. Not every API needs a frontend route (the system-only exception in the table below defines which).**
 
 | API Type | Frontend Required | Example |
 |----------|-------------------|---------|
@@ -21078,7 +21078,7 @@ func renderNoJSHTML(w http.ResponseWriter, data interface{}) {
 | **Optional routes** | The embedded build-time spec is the full SUPERSET of routes, and every route that depends on a flag or a setting (the root aliases, optional well-known files, optional features) carries `x-mounted-when` naming its condition (for example the setting that enables the feature); INTERNAL routes (metrics, `/debug/*`, Tor control) are never in the OpenAPI document, embedded or served. At startup the server derives the SERVED spec from the embedded one by removing every operation whose condition is false for this run, so the spec a client reads always matches the routes that are actually mounted. The drift test compares the superset with the route table |
 | **JSON only** | OpenAPI spec uses JSON format only (NO YAML) |
 | **Source of truth** | AI.md defines the TEMPLATE routes and the `### API routes` inventory in IDEA.md defines EVERY project-defined route, including any native or compatibility API of the project; together they are the API CONTRACT: routes, methods, auth and shapes. AI.md never enumerates project routes. The code and its annotations implement that contract, and the specs are GENERATED from the code, so they are artifacts, never edited by hand. Drift is detected by a test with three legs: the generated OpenAPI route and method list, the router's registered routes, and the union of the AI.md template routes and the IDEA.md `### API routes` inventory. A route present in one leg and missing from another fails the build, naming the route and the missing place; a project whose IDEA.md has no `### API routes` subsection fails with that message instead of passing vacuously. A deliberate change is made in AI.md or IDEA.md first, then the code, then the specs are regenerated |
-| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path` or `Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`) separated by `/` or `,` (each method of the path is its own route), and the method is always explicit (a row without one is not a route). A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes, the Tor control routes; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is not a separate route (`/api/{api_version}/server/healthz.txt` is the `.txt` form of the inventoried `GET /api/{api_version}/server/healthz`), a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with PART 34, org with PART 35), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases are classified by the handler they invoke: `/healthz` is PAGE-class, while `/metrics` is INTERNAL; both are excluded from OpenAPI, and their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when server.healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A table without a method column (frontend page lists and static-file lists) is not an explicit-method inventory: each row implies `GET` and `HEAD`, and the drift check requires its path in RouteRegistry and its rendered-page metadata in PageRegistry; the well-known support matrix follows the fixed method rule above. Any additional method, including `POST`, is declared in an explicit-method inventory row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
+| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path` or `Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`) separated by `/` or `,` (each method of the path is its own route), and the method is always explicit (a row without one is not a route). A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes, the Tor control routes; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is not a separate route (`/api/{api_version}/server/healthz.txt` is the `.txt` form of the inventoried `GET /api/{api_version}/server/healthz`), a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with the optional Multi-User feature, org with the optional Organizations feature), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases are classified by the handler they invoke: `/healthz` is PAGE-class, while `/metrics` is INTERNAL; both are excluded from OpenAPI, and their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when server.healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A table without a method column (frontend page lists and static-file lists) is not an explicit-method inventory: each row implies `GET` and `HEAD`, and the drift check requires its path in RouteRegistry and its rendered-page metadata in PageRegistry; the well-known support matrix follows the fixed method rule above. Any additional method, including `POST`, is declared in an explicit-method inventory row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
 | **Match site theme** | Both UIs styled to match site theme (light/dark/auto) |
 | **Standardized locations** | ALWAYS `src/swagger/` and `src/graphql/` (NEVER in root `.`) |
 
@@ -21144,7 +21144,7 @@ See the **"Themes (NON-NEGOTIABLE - PROJECT-WIDE)"** section for the complete th
 - Theme switching is synchronized across all components (no page reload)
 - BOTH light AND dark themes MUST be easy to read with no color conflicts
 - File locations: `src/swagger/theme.go` and `src/graphql/theme.go`
-- Every color below is the value of a `ThemePalette` role ("Unified Color Palette") or of a page-only role of `common.css` (hover, active, code and tint backgrounds, `on-error`, elevated surfaces; PART 16 → "CSS Variable Reference"), and the Go `ThemePalette` definition is authoritative for shared semantic roles; `common.css` maps those roles to the same literal values (a unit test asserts that every palette role equals its `common.css` token in both themes), the page-only roles live only in `common.css`, and the generated theme files (`swagger-theme.css`, `graphql-theme.css`) read `theme.ThemePaletteDark` and `theme.ThemePaletteLight` instead of defining their own hex values
+- Every color below is the value of a `ThemePalette` role ("Unified Color Palette") or of a page-only role of `common.css` (hover, active, code and tint backgrounds, `on-error`, elevated surfaces; PART 15 → "CSS Variable Reference"), and the Go `ThemePalette` definition is authoritative for shared semantic roles; `common.css` maps those roles to the same literal values (a unit test asserts that every palette role equals its `common.css` token in both themes), the page-only roles live only in `common.css`, and the generated theme files (`swagger-theme.css`, `graphql-theme.css`) read `theme.ThemePaletteDark` and `theme.ThemePaletteLight` instead of defining their own hex values
 - Any value in the examples below that is not exactly a palette role (for example `#959bad`, `#f1fa8c`, or a light-theme value that differs from `ThemePaletteLight`) is illustrative only: the real theme file takes the nearest role (`Border`, `Muted`, `Primary`, `Warning`) and never ships such a literal
 
 ---
@@ -22896,7 +22896,7 @@ Startup (for configured FQDN)
 
 | Requirement | Description |
 |-------------|-------------|
-| **Fully Functional** | ALL user-facing features work in browser - not just API (system-only endpoints are API-only, PART 1 → "Endpoint Pattern") |
+| **Fully Functional** | ALL user-facing features work in browser - not just API (system-only endpoints are API-only, PART 13 → "Frontend-Backend Integration") |
 | **Professional UI/UX** | Clean, modern, polished design |
 | **Mobile Support** | Full responsive design with touch-friendly targets |
 | **HTML5** | Full web standards compliance |
@@ -26168,7 +26168,7 @@ async function clearClientData() {
 
 **This page must be editable, not read-only:** every cookie above except `{project_name}_build` needs a control on `/server/preferences` that the visitor can act on directly — a theme selector, a language selector, cookie-consent category toggles (reachable here, not only from the first-visit banner), a CCPA opt-out toggle, and a control for every app-specific `{project_name}_pref_*` setting below. Rendering the current values as plain text with no way to change them turns a preferences page into a status page — the entire point of this page is letting the guest change these settings in place. The page layout, buttons and save behavior are fixed by rules 13–17 of the sync contract below. `{project_name}_build` is the one exemption from the control requirement: it is an automatic, device-local cache-purge stamp set by the server on the first HTML response — it has no control, is never exported or imported, and is removed only by Reset.
 
-**App-specific guest preferences:** the table above is the base set every project needs; a project adds its own guest-scoped preferences as further cookies of the same kind, recorded in IDEA.md `## Business logic` → `### Product scope & non-goals` and never as new rows in this `AI.md` table (a project whose table lacks its `{project_name}_pref_*` cookies is correct, not incomplete): settings a visitor can adjust without an account (default view mode, results-per-page, sort order, syntax-highlighting theme, unit system, etc.). Name them `{project_name}_pref_{key}`, document each one (exact name, allowed values, default, export/import behavior) in IDEA.md `## Business logic` → `### Product scope & non-goals` — `AI.md` is read-only, so the base table above is never edited, and hold them to the same rules as `theme`/`lang`: cookie-only, read per request, never persisted server-side. They belong in this guest-scoped cookie set precisely because no login is involved — once a setting must be tied to an identity (available cross-device without an export code, or gated per-user), it belongs in the authenticated per-account preferences table instead (PART 34's `user_preferences`, if implemented), never here.
+**App-specific guest preferences:** the table above is the base set every project needs; a project adds its own guest-scoped preferences as further cookies of the same kind, recorded in IDEA.md `## Business logic` → `### Product scope & non-goals` and never as new rows in this `AI.md` table (a project whose table lacks its `{project_name}_pref_*` cookies is correct, not incomplete): settings a visitor can adjust without an account (default view mode, results-per-page, sort order, syntax-highlighting theme, unit system, etc.). Name them `{project_name}_pref_{key}`, document each one (exact name, allowed values, default, export/import behavior) in IDEA.md `## Business logic` → `### Product scope & non-goals` — `AI.md` is read-only, so the base table above is never edited, and hold them to the same rules as `theme`/`lang`: cookie-only, read per request, never persisted server-side. They belong in this guest-scoped cookie set precisely because no login is involved — once a setting must be tied to an identity (available cross-device without an export code, or gated per-user), it belongs in the authenticated per-account preferences table instead (the optional Multi-User `user_preferences` table, if implemented), never here.
 
 **Owner-scoped resource defaults:** when IDEA.md defines a default for resources owned by an identity (for example, whether a paste is public by default), store it durably by `owner_id` and resource type, separate from guest cookies and account UI preferences. An existing owner's create request that omits the setting uses the stored owner default; an explicit valid value updates that default only if IDEA.md says it should. On anonymous first create, the submitted valid value or the IDEA.md default is saved when the request establishes the owner. The default affects future creates only and is never included in guest preference export/import or sync. Native API writes require Bearer authentication; browser owner controls require the owner cookie and CSRF protection; a compatibility route keeps its declared protocol but resolves the same `owner_id`, never guest cookies. Linked and primary tokens share the `owner_id`; rotating or revoking a linked token leaves defaults intact, while revoking or deleting the primary owner removes them. Resetting the setting deletes its row and restores the IDEA.md default. The durable owner-default row is included in full server backups and returns with that owner when its backed-up state is restored; owner deletion removes the setting atomically with the owned rows, while existing backups follow normal retention and are not rewritten.
 
@@ -26711,7 +26711,7 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 
 ## Unified Response Format
 
-**Every JSON response for an API route (`/api/**`), and every JSON response to an `Accept: application/json` request on a frontend route, uses this exact format. Simple to parse everywhere.** The only exceptions: health endpoints return the bare health object (PART 13); compatibility-layer routes return the target service's native body and error shape (PART 14 -> "External API Compatibility"); a route declared `Binary` returns its own bytes and `Content-Type`; the MCP endpoints (PART 14 -> "MCP") answer with JSON-RPC 2.0 objects, keeping the canonical error body only for a request that cannot be parsed as JSON-RPC; the GraphQL endpoint (`/api/{api_version}/server/graphql` and its alias) answers with the standard GraphQL response map, never the envelope: success is `{"data": {...}}`; an execution error is `{"data": null or partial, "errors": [{"message": ..., "extensions": {"code": ...}}]}` with HTTP `200`; a request that fails before execution (`401`, `429`, malformed JSON body) keeps the canonical error body and its HTTP status; and HTML pages, plain text, CLI output and webhook bodies follow their own sections and are never enveloped.
+**Every JSON response for an API route (`/api/**`), and every JSON response to an `Accept: application/json` request on a frontend route, uses this exact format. Simple to parse everywhere.** The only exceptions: health endpoints return the bare health object (PART 13); compatibility-layer routes return the target service's native body and error shape (PART 13 -> "External API Compatibility"); a route declared `Binary` returns its own bytes and `Content-Type`; the MCP endpoints (PART 14 -> "MCP") answer with JSON-RPC 2.0 objects, keeping the canonical error body only for a request that cannot be parsed as JSON-RPC; the GraphQL endpoint (`/api/{api_version}/server/graphql` and its alias) answers with the standard GraphQL response map, never the envelope: success is `{"data": {...}}`; an execution error is `{"data": null or partial, "errors": [{"message": ..., "extensions": {"code": ...}}]}` with HTTP `200`; a request that fails before execution (`401`, `429`, malformed JSON body) keeps the canonical error body and its HTTP status; and HTML pages, plain text, CLI output and webhook bodies follow their own sections and are never enveloped.
 
 ### Success Response
 
@@ -27267,7 +27267,7 @@ func RecoverMiddleware(next http.Handler) http.Handler {
 // themed error.tmpl itself fails to render, or a panic is recovered here.
 // It MUST NOT depend on the template engine, theme system, or any state
 // that could itself panic or fail — plain strings only.
-// It is the ONE page exempt from the shared page shell and chrome (PART 16 "Same chrome everywhere"):
+// It is the ONE page exempt from the shared page shell and chrome (PART 15 "Same chrome everywhere"):
 // a constant with no header, footer, consent banner or theme, and no translation lookup (its text is fixed English, `http.StatusText` and "Home", because it runs when the template and i18n machinery itself failed), used only when the themed page cannot be
 // rendered. It is still valid HTML: a doctype, a title, one main and one h1, and a link home.
 func renderFallbackError(w http.ResponseWriter, r *http.Request, status int) {
@@ -30079,7 +30079,7 @@ func trackingScript(r *http.Request) template.HTML {
 | **Vendor files** | The tool's libraries (for example React, ReactDOM, GraphiQL, the Swagger UI bundle and its preset) are pinned releases vendored under `static/vendor/{tool}/`, loaded only by their own page, never combined into `app.js` and never edited; the tool's start-up code is one small file, `static/js/docs-{tool}.js`. This is the explicit exception to the one-file, no-framework and no-bundler rules, which govern the project's own JavaScript |
 | **Theme** | The tool follows the project-wide theme through the project's Swagger and GraphiQL theme modules and the shared CSS custom properties; no hardcoded colors |
 | **Without JavaScript** | A `<noscript>` card states that the interactive view needs JavaScript and links to the plain endpoints: the OpenAPI JSON (`/api/{api_version}/server/swagger`) or the GraphQL endpoint (`/api/{api_version}/server/graphql`) |
-| **Same chrome everywhere** | The same header, footer, consent banner and skip links on every page, error pages included. The two exemptions: the guaranteed last-resort fallback of the error handler, and the admin tree (which uses its own admin header and footer, PART 34), and the consent banner (and the header theme toggle) on `/server/preferences`, whose one form already carries the consent and appearance controls. A page never adds, removes or reorders header or footer elements |
+| **Same chrome everywhere** | The same header, footer, consent banner and skip links on every page, error pages included. The two exemptions: the guaranteed last-resort fallback of the error handler, and the admin tree (which uses its own admin header and footer, PART 28), and the consent banner (and the header theme toggle) on `/server/preferences`, whose one form already carries the consent and appearance controls. A page never adds, removes or reorders header or footer elements |
 
 **Shared shell CSS (in `components.css`, tokens only, no pixel literals except the width caps):**
 
@@ -30668,7 +30668,7 @@ When the admin panel is enabled (PART 28) these are editable at `/server/{admin_
 | **Order** | Name, Email, the type's own fields, Subject, Message, Captcha, then the Send button. The honeypot is rendered off-screen and is not part of the visible order |
 | **Required** | Every required field has the `required` attribute and a visible "required" cue; the checkboxes of a DMCA notice are required. Optional fields are marked "(optional)" |
 | **Reported URL** | `type="url"`, `maxlength` 2048, a help line "A page on this site, for example `https://{fqdn}/...`" and the `{fqdn}` of the request. Its host must match the link rule ("Who can reach the form") |
-| **Labels** | The label text is the Field column of the table above, translated (PART 30 → "I18N & A11Y"). No field is rendered twice and no label belongs to a field that is not on the page |
+| **Labels** | The label text is the Field column of the table above, translated (PART 26 → "I18N & A11Y"). No field is rendered twice and no label belongs to a field that is not on the page |
 | **Below the form** | Only the security pointer ("To report a security vulnerability, see `/server/security`"). There is no "Abuse Reports: use this contact form" section: the user is already on the form |
 | **Tests** | A golden-HTML test per type asserts the exact set of `name` attributes, that none of another type's fields appears, that every required field has `required`, and that the chooser's own content (inside `<main>`) renders no input; the shared header's `nav-toggle` checkbox is not part of the chooser |
 
@@ -31302,7 +31302,7 @@ server:
 | Feature | Behavior |
 |---------|----------|
 | Security alerts | Not sent, not attempted |
-| All email notifications | Not sent, not attempted (in-app notifications are unaffected: toasts and banners are shown live and never stored, PART 17 → "Notification Storage") |
+| All email notifications | Not sent, not attempted (in-app notifications are unaffected: toasts and banners are shown live and never stored, PART 16 → "Notification Storage") |
 
 **DO NOT:**
 - ❌ Attempt to send emails without valid SMTP
@@ -31337,7 +31337,7 @@ server:
 | `startup` | Application started (`events.startup`) | ✗ |
 | `shutdown` | Application stopped (`events.shutdown`) | ✗ |
 | `disk_low` | Disk space low (PART 17 → "Disk Space Low") | ✗ |
-| `database_error` | Database connection problem (PART 17 → "Database Connection Problem") | ✗ |
+| `database_error` | Database connection problem (PART 16 → "Database Connection Problem") | ✗ |
 | `update_available` | New eligible release detected (`update_check` task) | ✗ |
 | `update_installed` | Self-update completed (`auto_install: true`) | ✗ |
 | `update_failed` | A staged update could not be installed (bad checksum or replace failure) | ✗ |
@@ -32403,7 +32403,7 @@ Both `dbip-city-ipv4.mmdb` and `dbip-city-ipv6.mmdb` must report the MMDB `datab
 ```
 
 - Attribution MUST be visible on the page — not hidden behind a click-through, tooltip, or collapsed section
-- The link text is the one localization exception (PART 30 -> "What stays untranslated"): it stays exactly as shown, in English, on every language's page; a heading or label around it still goes through the translation keys
+- The link text is the one localization exception (PART 26 -> "What stays untranslated"): it stays exactly as shown, in English, on every language's page; a heading or label around it still goes through the translation keys
 - The DB-IP notice is ALWAYS required, because the City database is always in use; PDDL databases need no notice, though `LICENSE.md`'s third-party table still lists their source and license
 - If a future database swap changes the license (e.g. adding a PDDL-only source), update this section — do not carry stale attribution for a database no longer in use, and do not drop attribution for one still in use
 
@@ -34026,7 +34026,7 @@ groups:
   ]
 }
 
-**Business panels are application-specific.** The two Items panels use the template's example business metrics; a project replaces them with panels for the business metrics it actually exports (PART 20 -> "Business metrics"), so the served dashboard always has at least one business panel per exported business metric.
+**Business panels are application-specific.** The two Items panels use the template's example business metrics; a project replaces them with panels for the business metrics it actually exports (PART 19 -> "Business metrics"), so the served dashboard always has at least one business panel per exported business metric.
 ```
 
 ## Metrics Configuration (config file)
@@ -38880,7 +38880,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -39114,7 +39114,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -39325,7 +39325,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -40006,7 +40006,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -40231,7 +40231,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -40434,7 +40434,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -43440,7 +43440,7 @@ Only the variables listed in PART 5 -> "Environment Variables" are read from the
 
 ```bash
 # Only the variables listed in PART 5 (runtime, directory and init-only) are read; there is no generic
-# {PROJECT_NAME}_{SECTION}_{KEY} override for server settings (that pattern belongs to the CLI client, PART 33)
+# {PROJECT_NAME}_{SECTION}_{KEY} override for server settings (that pattern belongs to the CLI client, PART 29)
 PORT=8080
 DATABASE_DRIVER=sqlite
 ```
@@ -43752,7 +43752,7 @@ func LanguageMiddleware(next http.Handler) http.Handler {
 }
 ```
 
-**Language selection UI.** There is no language selector in the header and none on any other page (PART 16 → "Header and Navigation Conformance" and "Language Selection"). The visitor changes the language only on `/server/preferences`, in the Language section: one `<select name="lang">` of native names whose first option is Automatic. The footer shows the active language name as a plain link to `/server/preferences#language`. Saving is a normal form `POST` and works without JavaScript; `?lang=` stays the one-shot link form for sharing.
+**Language selection UI.** There is no language selector in the header and none on any other page (PART 15 → "Header and Navigation Conformance" and "Language Selection"). The visitor changes the language only on `/server/preferences`, in the Language section: one `<select name="lang">` of native names whose first option is Automatic. The footer shows the active language name as a plain link to `/server/preferences#language`. Saving is a normal form `POST` and works without JavaScript; `?lang=` stays the one-shot link form for sharing.
 
 **Shareable links:** Users can share `https://example.com/page?lang=fr` to force French for the recipient. After the first visit, the cookie persists and `?lang=` is no longer needed.
 
@@ -45438,7 +45438,7 @@ This prevents conflicts with any existing Tor installation on the system.
 **Rules:**
 - Tor not detected = **INFO** (not an error - Tor is optional)
 - Tor startup/runtime errors = **WARN** (server continues without Tor)
-- Tor health reporting follows PART 13 → "Overlay Network Health (Tor & I2P)": a startup failure of any kind (including a directory permission problem) sets `unavailable` and logs the detail; it never crashes the server and never puts error text in the health response
+- Tor health reporting follows PART 12 → "Overlay Network Health (Tor & I2P)": a startup failure of any kind (including a directory permission problem) sets `unavailable` and logs the detail; it never crashes the server and never puts error text in the health response
 - Server NEVER fails to start due to Tor issues
 - All Tor operations are best-effort, non-blocking
 
@@ -46574,7 +46574,7 @@ func enforcePrivate(path string, mode os.FileMode) error {
 | **Ownership** | Set once by startup (as root: `chown -R` to the service user, step 8c; as a normal user: the running user creates the directories). `enforcePrivate` never chowns and never fails because of ownership alone |
 | **Enforce on exist** | Call `enforcePrivate` on every Tor directory and file at every start. It runs `chmod` only when the mode differs. A permission error from `chmod` is tolerated ONLY when the path is already private (no group or other bits), which is the normal case for a container volume owned by another uid. It then verifies the server can write there. A path that is neither private nor fixable is a hard error with an actionable log message (never in the health response) |
 | **Idempotent** | Safe to call multiple times |
-| **Tests** | Table-driven unit tests with a temp directory: wrong mode gets fixed; `chmod` denied on an already private path passes; `chmod` denied on a group- or world-accessible path fails; a directory the server cannot write to fails. The tests assert the error text stays out of the health response (see PART 13 → "Overlay Network Health") |
+| **Tests** | Table-driven unit tests with a temp directory: wrong mode gets fixed; `chmod` denied on an already private path passes; `chmod` denied on a group- or world-accessible path fails; a directory the server cannot write to fails. The tests assert the error text stays out of the health response (see PART 12 → "Overlay Network Health") |
 | **Windows** | chmod/chown skipped; Windows uses inherited ACLs from user profile |
 
 **Tor File Permissions (Unix - Windows uses inherited ACLs):**
@@ -47687,7 +47687,7 @@ func RegisterAdminRoutes(r *mux.Router) {
 
 ## The Server Admin Account
 
-**There is exactly ONE server admin account — the main server admin. It is an ADMINISTRATIVE ACCOUNT for managing the application, not an application user account. By default, application identity is the operating system (PART 8), and system users authenticate with their per-system-user `sys_` tokens. A project that implements optional PART 34 Multi-User adds application accounts and their user routes alongside this admin and the operating-system users; those routes are mounted only when Multi-User is enabled.**
+**There is exactly ONE server admin account — the main server admin. It is an ADMINISTRATIVE ACCOUNT for managing the application, not an application user account. By default, application identity is the operating system (PART 8), and system users authenticate with their per-system-user `sys_` tokens. A project that implements optional Multi-User adds application accounts and their user routes alongside this admin and the operating-system users; those routes are mounted only when Multi-User is enabled.**
 
 ### Server Admin vs System Users
 
@@ -47921,7 +47921,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{passkey_id}` | PATCH | Rename a passkey |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{passkey_id}` | DELETE | Revoke a passkey |
 
-### Optional Multi-User Security API Routes (PART 34)
+### Optional Multi-User Security API Routes
 
 These user routes exist only when the project implements Multi-User; each carries `x-mounted-when: Multi-User enabled`. When absent, user accounts and these routes do not exist.
 
@@ -48060,7 +48060,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 
 ### Login Page (the shared `/server/auth/login`)
 
-**There is no separate admin login route.** An unauthenticated request to `/server/{admin_path}` redirects to the shared `/server/auth/login` form, which handles admin and (when PART 34 is active) user accounts alike and redirects by account type after a successful login. The layout below is that shared form.
+**There is no separate admin login route.** An unauthenticated request to `/server/{admin_path}` redirects to the shared `/server/auth/login` form, which handles admin and (when Multi-User is active) user accounts alike and redirects by account type after a successful login. The layout below is that shared form.
 
 ```
 ┌─────────────────────────────────────────┐
@@ -49188,7 +49188,7 @@ The client subsections below add ONLY what PART 8 does not cover.
 4. Config file: `cli.yml` → `auth.token`
 5. Token file: `{config_dir}/token` (Unix: `~/.config/{internal_org}/{internal_name}/token`, Windows: `%APPDATA%\{internal_org}\{internal_name}\token`)
 
-**Token format:** See PART 11 "API Token Security" for token format and validation.
+**Token format:** See PART 8 → "Token Catalogue" for token format and validation.
 
 ```go
 func getToken(flags *Flags) (string, error) {
@@ -49513,7 +49513,7 @@ maintainer_email: {maintainer@example.com — or empty; used only if set}
 
 - No hardcoded routes — say "Get random joke", not `/api/v1/jokes/random`. AI.md PART 13 defines route patterns.
 - No implementation details — describe behavior, not algorithms or libraries. AI.md PARTs 0–29 define HOW; PART 30 verifies compliance.
-- This specification covers the full range of the hybrid model: GUI / TUI / CLI applications, a full server (web frontend + API), or any combination declared under `Surfaces` (PART 2 → "One Coherent Product").
+- This specification covers the full range of the hybrid model: GUI / TUI / CLI applications, a full server (web frontend + API), or any combination declared under `Surfaces` (PART 0 → "One Coherent Product").
 - Cross-reference AI.md PARTs by number for any pattern that already exists there (Docker → PART 6, security → PART 11, database → PART 10, scheduler → PART 17, license exceptions → PART 25, etc.).
 - `internal_name` and `internal_org` are stable after first set and reset only on an explicit rename or at a fork's first setup (see "IDEA.md Required Layout" → Project variables rules).
 

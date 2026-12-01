@@ -11209,7 +11209,7 @@ if name, ok := commandHelp(os.Args[1:], "shell", "service", "maintenance", "upda
 }
 ```
 
-The client binary applies the same pre-scan to its own command flags (PART 32). Plain `--help` / `-h` with no command flag still prints the main help.
+The client binary applies the same pre-scan to its own command flags (PART 33). Plain `--help` / `-h` with no command flag still prints the main help.
 
 ## Output Streams & Exit Codes (ALL Binaries and Scripts)
 
@@ -13087,7 +13087,7 @@ server:
 - Changes written to primary, synced to all replicas
 - Conflict resolution: primary wins (a replica never accepts application writes; the replicator overwrites any row that differs from the primary)
 - `read_only: true` means the application's own queries never write to that replica; the replicator is its only writer (it needs write permission); a per-replica `sync` that is omitted inherits `sync.enabled`, and `sync: false` leaves that replica as a manual copy
-- Valkey Streams are the durable ordered change log and source of truth for replication (PART 10 → "Mixed Mode Requirements"). The All-in-One Valkey service uses persistent AOF and `maxmemory-policy volatile-lru`; cache keys must have TTLs, while stream keys have no TTL and are trimmed by the configured acknowledged-consumer retention bound. This prevents cache eviction from deleting replication streams without requiring a second Valkey service. Pub/sub may only wake a publisher or replica early; losing a notification never loses an event because every replica resumes by acknowledged stream sequence and polls the stream.
+- Valkey Streams are the durable ordered change log and source of truth for replication (PART 34 → "Mixed Mode Requirements"). The All-in-One Valkey service uses persistent AOF and `maxmemory-policy volatile-lru`; cache keys must have TTLs, while stream keys have no TTL and are trimmed by the configured acknowledged-consumer retention bound. This prevents cache eviction from deleting replication streams without requiring a second Valkey service. Pub/sub may only wake a publisher or replica early; losing a notification never loses an event because every replica resumes by acknowledged stream sequence and polls the stream.
 
 See **PART 12: SERVER CONFIGURATION** for Valkey/Redis setup.
 See **PART 10: DATABASE & CLUSTER** for full cluster configuration.
@@ -13234,7 +13234,7 @@ CREATE INDEX IF NOT EXISTS idx_learned_origins_observed ON learned_origins(obser
 -- ----------------------------------------------------------------------------
 -- Scheduler (background task tracking)
 -- ----------------------------------------------------------------------------
--- SQLite names; in a remote database the same tables are srv_scheduler_tasks and srv_scheduler_history (PART 10 "Table names")
+-- SQLite names; in a remote database the same tables are srv_scheduler_tasks and srv_scheduler_history (PART 5 "Table names")
 CREATE TABLE IF NOT EXISTS scheduler_tasks (
     -- Scheduler row id: global tasks use the task name; local tasks use `<task_name>@<node_id>` (for example `backup_daily@node-1`)
     id          TEXT PRIMARY KEY,
@@ -32484,7 +32484,7 @@ func trackingScript(r *http.Request) template.HTML {
 | **Vendor files** | The tool's libraries (for example React, ReactDOM, GraphiQL, the Swagger UI bundle and its preset) are pinned releases vendored under `static/vendor/{tool}/`, loaded only by their own page, never combined into `app.js` and never edited; the tool's start-up code is one small file, `static/js/docs-{tool}.js`. This is the explicit exception to the one-file, no-framework and no-bundler rules, which govern the project's own JavaScript |
 | **Theme** | The tool follows the project-wide theme through the project's Swagger and GraphiQL theme modules and the shared CSS custom properties; no hardcoded colors |
 | **Without JavaScript** | A `<noscript>` card states that the interactive view needs JavaScript and links to the plain endpoints: the OpenAPI JSON (`/api/{api_version}/server/swagger`) or the GraphQL endpoint (`/api/{api_version}/server/graphql`) |
-| **Same chrome everywhere** | The same header, footer, consent banner and skip links on every page, error pages included. The two exemptions: the guaranteed last-resort fallback of the error handler, and the admin tree (which uses its own admin header and footer, PART 34), and the consent banner (and the header theme toggle) on `/server/preferences`, whose one form already carries the consent and appearance controls. A page never adds, removes or reorders header or footer elements |
+| **Same chrome everywhere** | The same header, footer, consent banner and skip links on every page, error pages included. The two exemptions: the guaranteed last-resort fallback of the error handler, and the admin tree (which uses its own admin header and footer, PART 17), and the consent banner (and the header theme toggle) on `/server/preferences`, whose one form already carries the consent and appearance controls. A page never adds, removes or reorders header or footer elements |
 
 **Shared shell CSS (in `components.css`, tokens only, no pixel literals except the width caps):**
 
@@ -33064,7 +33064,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 | **Order** | Name, Email, the type's own fields, Subject, Message, Captcha, then the Send button. The honeypot is rendered off-screen and is not part of the visible order |
 | **Required** | Every required field has the `required` attribute and a visible "required" cue; the checkboxes of a DMCA notice are required. Optional fields are marked "(optional)" |
 | **Reported URL** | `type="url"`, `maxlength` 2048, a help line "A page on this site, for example `https://{fqdn}/...`" and the `{fqdn}` of the request. Its host must match the link rule ("Who can reach the form") |
-| **Labels** | The label text is the Field column of the table above, translated (PART 30 → "I18N & A11Y"). No field is rendered twice and no label belongs to a field that is not on the page |
+| **Labels** | The label text is the Field column of the table above, translated (PART 31 → "I18N & A11Y"). No field is rendered twice and no label belongs to a field that is not on the page |
 | **Below the form** | Only the security pointer ("To report a security vulnerability, see `/server/security`"). There is no "Abuse Reports: use this contact form" section: the user is already on the form |
 | **Tests** | A golden-HTML test per type asserts the exact set of `name` attributes, that none of another type's fields appears, that every required field has `required`, and that the chooser's own content (inside `<main>`) renders no input; the shared header's `nav-toggle` checkbox is not part of the chooser |
 
@@ -35054,7 +35054,7 @@ server:
       log_blocked: true
 ```
 
-**Built-in and suggested sources:** the built-in source `firehol_level1` is a constant: it is always active, is never written to `server.yml`, and is listed first and read-only in the admin panel (no Remove, no disable; `PATCH` or `DELETE` on it returns `403 FORBIDDEN`). A source's `id` here follows PART 19 → "Update Contract and Sources" (unique lowercase `[a-z0-9][a-z0-9_-]{0,63}`, stored as `{id}.txt`); `format` is persisted configuration (`auto`, `plain`, `cidr`, or `hosts`, default `auto`) and applies to `type: ip` sources. These sources are NOT shipped and NOT written to `server.yml`; an operator adds the ones they want:
+**Built-in and suggested sources:** the built-in source `firehol_level1` is a constant: it is always active, is never written to `server.yml`, and is listed first and read-only in the admin panel (no Remove, no disable; `PATCH` or `DELETE` on it returns `403 FORBIDDEN`). A source's `id` here follows PART 7 → "Update Contract and Sources" (unique lowercase `[a-z0-9][a-z0-9_-]{0,63}`, stored as `{id}.txt`); `format` is persisted configuration (`auto`, `plain`, `cidr`, or `hosts`, default `auto`) and applies to `type: ip` sources. These sources are NOT shipped and NOT written to `server.yml`; an operator adds the ones they want:
 
 | `id` | URL | Format (configured; defaults to `auto`) |
 |------|-----|--------|
@@ -36343,8 +36343,8 @@ server:
 | `ssl_renewed` | Certificate renewed successfully | ✗ |
 | `ssl_renewal_failed` | Certificate renewal failure | ✗ |
 | `scheduler_error` | Scheduled task failed | ✗ |
-| `disk_low` | Disk space low (PART 17 → "Disk Space Low") | ✗ |
-| `database_error` | Database connection problem (PART 17 → "Database Connection Problem") | ✗ |
+| `disk_low` | Disk space low (PART 18 → "Disk Space Low") | ✗ |
+| `database_error` | Database connection problem (PART 18 → "Database Connection Problem") | ✗ |
 | `startup` | Application started | ✗ |
 | `shutdown` | Application stopped | ✗ |
 | `update_available` | New eligible release detected (`update_check` task) | ✗ |
@@ -38247,7 +38247,7 @@ Both `dbip-city-ipv4.mmdb` and `dbip-city-ipv6.mmdb` must report the MMDB `datab
 ```
 
 - Attribution MUST be visible on the page — not hidden behind a click-through, tooltip, or collapsed section
-- The link text is the one localization exception (PART 30 -> "What stays untranslated"): it stays exactly as shown, in English, on every language's page; a heading or label around it still goes through the translation keys
+- The link text is the one localization exception (PART 31 -> "What stays untranslated"): it stays exactly as shown, in English, on every language's page; a heading or label around it still goes through the translation keys
 - The DB-IP notice is ALWAYS required, because the City database is always in use; PDDL databases need no notice, though `LICENSE.md`'s third-party table still lists their source and license
 - If a future database swap changes the license (e.g. adding a PDDL-only source), update this section — do not carry stale attribution for a database no longer in use, and do not drop attribution for one still in use
 
@@ -39927,7 +39927,7 @@ groups:
   ]
 }
 
-**Business panels are application-specific.** The two Items panels use the template's example business metrics; a project replaces them with panels for the business metrics it actually exports (PART 20 -> "Business metrics"), so the served dashboard always has at least one business panel per exported business metric.
+**Business panels are application-specific.** The two Items panels use the template's example business metrics; a project replaces them with panels for the business metrics it actually exports (PART 21 -> "Business metrics"), so the served dashboard always has at least one business panel per exported business metric.
 ```
 
 ## Admin Panel (/server/{admin_path}/metrics)
@@ -45540,7 +45540,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 33 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -45796,7 +45796,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 33 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -46023,7 +46023,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 33 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -46846,7 +46846,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 33 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -47090,7 +47090,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 33 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -47306,7 +47306,7 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${{ env.OFFICIAL_SITE }}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
+      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 33 "GUI build separation")
       - name: Build GUI client
         if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
         env:
@@ -63890,7 +63890,7 @@ PATCH /api/{api_version}/users/avatar
 }
 ```
 
-**Uploaded-avatar serving and privacy:** The `/uploads/avatars/{owner_type}_{owner_id}_{size}.{ext}` paths are handled by an application route, never by directory-wide static serving. The handler resolves the owner from the database and serves only an existing generated raster variant; it does not accept a filesystem path, list a directory, or follow symlinks. A user avatar is public only when that user's profile visibility is public. An organization avatar is public only when the organization visibility is public. Private-owner variants require an authenticated owner or organization member with access; otherwise return the same `404` as a missing variant to avoid disclosure. Responses use `X-Content-Type-Options: nosniff`; public variants may be cached for at most five minutes with an ETag, while private variants use `Cache-Control: private, no-store`. External avatar URLs are stored as metadata and are never fetched or proxied by the server; on Tor requests, the external URL (including Gravatar) is replaced with the built-in default avatar, as required by PART 8 → "Tor Privacy Rules".
+**Uploaded-avatar serving and privacy:** The `/uploads/avatars/{owner_type}_{owner_id}_{size}.{ext}` paths are handled by an application route, never by directory-wide static serving. The handler resolves the owner from the database and serves only an existing generated raster variant; it does not accept a filesystem path, list a directory, or follow symlinks. A user avatar is public only when that user's profile visibility is public. An organization avatar is public only when the organization visibility is public. Private-owner variants require an authenticated owner or organization member with access; otherwise return the same `404` as a missing variant to avoid disclosure. Responses use `X-Content-Type-Options: nosniff`; public variants may be cached for at most five minutes with an ETag, while private variants use `Cache-Control: private, no-store`. External avatar URLs are stored as metadata and are never fetched or proxied by the server; on Tor requests, the external URL (including Gravatar) is replaced with the built-in default avatar, as required by PART 12 → "Tor Privacy Rules".
 
 ### Server Admin Limitations
 
@@ -66631,7 +66631,7 @@ A running node may submit a validated hand edit through its watcher as a revisio
 
 ### Mixed Mode (Heterogeneous Database Backends)
 
-**Mixed Mode is a Cluster whose ONE shared primary database is additionally replicated into other databases (usually of other types; a replica of the same type is allowed). Each node lists its own replicas (`server.database.replicas`, PART 5 → "Topology selection"); the primary, the source of truth, stays the single shared database that every node joins through.**
+**Mixed Mode is a Cluster whose ONE shared primary database is additionally replicated into other databases (usually of other types; a replica of the same type is allowed). Each node lists its own replicas (`server.database.replicas`, PART 8 → "Topology selection"); the primary, the source of truth, stays the single shared database that every node joins through.**
 
 This is useful when:
 - Migrating from one database to another (e.g., MySQL → PostgreSQL): the new type runs as a replica until the operator repoints `server.database.url` at it (the application never promotes a replica itself)
@@ -70648,7 +70648,7 @@ make docker
 - [ ] Log output: ALWAYS plain text (no icons, no colors, no box drawing)
 - [ ] `--status` output: Pretty to console, exit code for scripts (0=healthy, 1=unhealthy)
 - [ ] `--help` output: Plain text, no colors (works in all terminals)
-- [ ] `--version` output: Plain text, no color; the first line is `{project_name} {project_version} ({short_commit})`, followed by the build metadata lines (see PART 8 → "--version Output")
+- [ ] `--version` output: Plain text, no color; the first line is `{project_name} {project_version} ({short_commit})`, followed by the build metadata lines (see PART 13 → "--version Output")
 
 ---
 
