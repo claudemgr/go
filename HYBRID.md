@@ -35,6 +35,8 @@ have_internal_org=$(grep -cE '^internal_org:[[:space:]]*.+$' IDEA.md 2>/dev/null
 | `{project_org}` | IDEA.md `## Project variables` | The git remote (`git remote get-url origin`), then `basename "$(dirname "$PWD")"` |
 | `{internal_name}` | IDEA.md `## Project variables` (always — set at first run; reset only on an explicit rename or fork) | First-time setup: copy from `{project_name}` |
 | `{internal_org}` | IDEA.md `## Project variables` (always — set at first run; reset only on an explicit rename or fork) | First-time setup: copy from `{project_org}` |
+| `{maintainer_name}` | IDEA.md `## Project variables` | `{project_org}` (the maintainer label used in Docker `maintainer` labels, package metadata and `authors`) |
+| `{maintainer_email}` | IDEA.md `## Project variables` | Unset: every use omits the email part, nothing is invented |
 | `{plist_name}` | **Derived (not stored)**: `io.github.{internal_org}.{internal_name}` | — |
 
 **Detection commands (use commands — never guess):**
@@ -4224,7 +4226,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | `SMTP_TLS` | TLS mode: `auto`, `starttls`, `tls`, `none` (default: `auto`) |
 
 **URL Variable Resolution (Reverse Proxy Preferred):**
-- `{fqdn}`: Reverse Proxy Headers → `DOMAIN` → `os.Hostname()` → `$HOSTNAME` → Global IP; when nothing resolves it stays EMPTY (one startup WARN), never `localhost`
+- `{fqdn}`: Reverse Proxy Headers (trusted proxy peer only) → request `Host` (valid hostname, and in the `DOMAIN` list when `DOMAIN` is set) → `DOMAIN` → `os.Hostname()` → `$HOSTNAME` → Global IP; when nothing resolves it stays EMPTY (one startup WARN), never `localhost`
 - `{proto}`: `X-Forwarded-Proto` → `X-Forwarded-Ssl` → `X-Url-Scheme` → TLS detection → `http`
 - `{port}`: `X-Forwarded-Port` → Host header → Server port → Proto default
 - `{baseurl}`: `X-Forwarded-Prefix` → `X-Forwarded-Path` → `X-Script-Name` → `server.baseurl` → `/`
@@ -7074,7 +7076,8 @@ services:
       - ./volumes/config:/config
       - ./volumes/data:/data
     ports:
-      - "172.17.0.1:64581:80"
+      # host port is chosen at run time by the test script (a free port in 64xxx exported as TEST_HOST_PORT), never a fixed number
+      - "172.17.0.1:${TEST_HOST_PORT}:80"
     healthcheck:
       test: ["CMD", "/usr/local/bin/{project_name}", "--status"]
       interval: 10s
@@ -7267,6 +7270,7 @@ ${TMPDIR:-$HOME/.local/tmp}/casapps/linktree/
 **Rules:**
 - Internal port is always `80` (`PORT: 80` in every compose file; override with `PORT` env var)
 - External port is random unused port in `64xxx` range
+- The automated test compose file follows the same rule: the test script picks a free port in `64xxx` at run time and exports it as `TEST_HOST_PORT` before `compose up`; the test compose file never fixes a host port
 - Production and test bind to Docker bridge IP (`172.17.0.1`) for security
 - Development binds to all interfaces for easier human access
 - If changing internal port, update docker-compose port mapping to match
@@ -22835,6 +22839,8 @@ Default `text` layout:
 
 ### Certificate Lookup Order
 
+**When this runs.** The lookup and any issuance happen only when HTTPS is active for a listener: `server.ssl.enabled` is `true`, or the single port is `443` (HTTPS-only mode). With the defaults (`ssl.enabled: false`, any other port) the server serves plain HTTP, looks for no certificate and requests none. Startup never turns `server.ssl.enabled` or `server.ssl.letsencrypt.enabled` on by itself, not even from a configured port or hostname.
+
 **On startup, check for existing certificates in this order:**
 
 | Priority | Path | Description |
@@ -22900,8 +22906,9 @@ Startup (for configured FQDN)
    │   └─► Found? → Use it (no auto-renewal)
    │
    └─► Not found anywhere
-       └─► Request new cert via Let's Encrypt
-           └─► Save to {config_dir}/ssl/letsencrypt/{fqdn}/ (app auto-renews)
+       ├─► server.ssl.letsencrypt.enabled is true → request a new cert via Let's Encrypt
+       │   └─► Save to {config_dir}/ssl/letsencrypt/{fqdn}/ (app auto-renews)
+       └─► letsencrypt.enabled is false → HTTPS listener fails to start with one ERROR naming the paths checked (no self-signed fallback, no downgrade to HTTP)
 ```
 
 **Important:**
@@ -49180,7 +49187,7 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 |----------|--------|-------------|
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile` | GET | Get admin profile |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile` | PATCH | Update admin profile |
-| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/token` | GET | The "current" token is the one this admin authenticated the request with: its masked metadata (this API route is Bearer-only; the web profile form has no Bearer token and uses the admin's profile token instead) |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/token` | GET | The "current" token is the one this admin authenticated the request with: its masked metadata (this API route is Bearer-only; the web profile form authenticates with the admin's browser session, a CSRF token and the current password, never a Bearer token) |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/token` | POST | Regenerate THAT current token only: `200` with the new value shown once, the old value stops working at once; the admin's other named tokens are untouched |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/preferences` | GET | Get admin preferences (theme, notifications) |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/preferences` | PATCH | Update admin preferences |
