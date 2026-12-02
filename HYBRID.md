@@ -4342,7 +4342,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | **Order** | (1) copy the original to `server.yml.bak` (`0600`, replaced by each migration that changes something), (2) write every area file atomically (temporary file, fsync, rename), (3) rewrite `server.yml` without the moved keys and with the header comment. A crash in between leaves both copies, and the next start finishes the job because the merged result is the same either way |
 | **Values** | Never changed or re-validated by the migration, except the explicitly defined encrypted DNS credential conversion in the Legacy Keys table. Comments inside moved sections are lost |
 | **Not possible** | A read-only configuration directory (for example a mounted ConfigMap): the migration is skipped with ONE warning per start and the server runs on the merged result as it is. A `server.yml` that cannot be parsed is not migrated ("Validation" above) |
-| **Database** | The migration only moves keys between files. It writes nothing to the database, because the merged values do not change |
+| **Database** | The file migration only moves keys between files and writes nothing to the database, because the merged values do not change. The one exception is NOT part of it: the legacy secret keys that the Legacy Keys table imports into `app_secrets` are a separate startup step that runs after the database is open and its schema is applied, before any listener starts. For each such key it inserts the row when missing, in one transaction, and only after that commit removes the key from the file (the same atomic rewrite and `.bak` copy as above). A crash between the two leaves the key in the file and the row in the database; the next start finds the row present and only removes the file key, and a file value never overrides an existing row |
 
 
 ### Legacy Keys
@@ -5804,7 +5804,8 @@ PLATFORMS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,win
 REGISTRY ?= ghcr.io/$(PROJECT_ORG)/$(PROJECT_NAME)
 
 # Resource limits for build containers
-DOCKER_MEM  ?= 4g
+# 6g, not 4g: a full test run with the complete DNS provider validation is killed (exit 137) at 4g and passes at 6g
+DOCKER_MEM  ?= 6g
 DOCKER_CPUS ?= 2
 
 # CPU weight under contention (Docker's default is 1024): a build never starves the host's other work
@@ -12914,7 +12915,7 @@ See PART 5: Boolean Handling for the complete implementation.
 
 | Truthy | Falsey |
 |--------|--------|
-| `true`, `yes`, `on`, `1`, `enable`, `enabled` | `false`, `no`, `off`, `0`, `disable`, `disabled`, `none` |
+| `true`, `yes`, `on`, `1`, `enable`, `enabled` | `false`, `no`, `off`, `0`, `disable`, `disabled` (the common words; PART 5 holds the complete list, and `none` is not one of them) |
 
 **Usage in flags:**
 ```bash
@@ -14374,7 +14375,7 @@ func logError(ctx context.Context, err *AppError) {
 | 5 | 8s | 15s |
 | Max | 30s | - |
 
-**Retry scope.** Only idempotent operations are retried automatically (`GET`, `HEAD`, `PUT`, `DELETE`, and any call that carries an idempotency key the receiver honors, such as a webhook delivery id). A non-idempotent `POST` (an email send, a notification delivery without a delivery id) is retried only when the request provably never reached the peer (DNS failure, connection refused, TLS failure before the request is written); a timeout or reset after the request was sent is never retried blindly, because the effect may already have happened. 4xx answers are never retried.
+**Retry scope.** Only idempotent operations are retried automatically (`GET`, `HEAD`, `PUT`, `DELETE`, and any call that carries an idempotency key the receiver honors, such as a webhook delivery id). A non-idempotent `POST` (an email send, a notification delivery without a delivery id) is retried only when the request provably never reached the peer (DNS failure, connection refused, TLS failure before the request is written); a timeout or reset after the request was sent is never retried blindly, because the effect may already have happened. Other 4xx answers are never retried; the exceptions are `408` and `429` (retried, honoring `Retry-After`), which the webhook failure rules below also treat as retryable.
 
 ```go
 func withRetry(ctx context.Context, fn func() error) error {
@@ -14745,7 +14746,7 @@ func (p *Paste) SetSlug(slug string) {
 
 **When this specification renames one of its own columns to the canonical name (for example the scheduler tables: in `scheduler_tasks`, `task_id` becomes `id` and `task_name` becomes `name`; in `scheduler_history`, `ran_at` becomes `started_at` while its `task_id` stays, being the logical foreign key to `scheduler_tasks.id`), a database created with the old name is upgraded in place by the schema step.** The step runs `ALTER TABLE ... RENAME COLUMN old TO new` only when the table's column list shows the old name and not the new one, so it is idempotent. SQLite and libSQL both support `RENAME COLUMN`, and the column list comes from `PRAGMA table_info`. Data is kept, nothing is dropped and no alias or duplicate column remains, so "Never destructive" holds. A column that is missing after the rename (for example `finished_at` on an old history table) is added with the plain `ADD COLUMN` rule. This exception covers only columns whose canonical name this specification defines; a project's own columns follow "Handling Column Renames".
 
-**A primary key is never converted by the schema step.** `admins.id` is `INTEGER PRIMARY KEY AUTOINCREMENT` from the first release of a project built on this template, so there is no type to migrate; the schema step never rebuilds a table, which keeps "Never destructive" true. An existing table keeps its key, and code treats `admins.id` as an opaque value it only compares. The ONLY exception to "No migration files" is a one-time adoption step for an installation that predates this template: the adopting project writes it in its own code (never in this template), the maintainer runs it ONCE, by hand, before the first start on the new binary (it is not part of startup, not versioned and never repeated), and it adopts the canonical key like this: a backup first, then one transaction that creates the new table, copies every row with its references remapped, swaps the tables and re-checks the foreign keys (`PRAGMA foreign_key_check`).
+**A primary key is never converted by the schema step.** `admins.id` is `INTEGER PRIMARY KEY AUTOINCREMENT` from the first release of a project built on this template, so there is no type to migrate; the schema step never rebuilds a table, which keeps "Never destructive" true. An existing table keeps its key, and code treats `admins.id` as an opaque value it only compares. The ONLY exception to "No migration files" is a one-time adoption step for an installation that predates this template: the adopting project writes it in its own code (never in this template), the maintainer runs it ONCE, by hand, before the first start on the new binary (it is not part of startup, not versioned and never repeated), and it adopts the canonical key like this (it is NOT the schema step, so it MAY change the stored type of `admins.id` and rewrite every dependent foreign key column in the same transaction; once it has run, the schema step again preserves whatever type is stored): a backup first, then one transaction that creates the new table, copies every row with its references remapped, swaps the tables and re-checks the foreign keys (`PRAGMA foreign_key_check`).
 
 ### Remote Database Updates
 
@@ -17905,7 +17906,7 @@ server:
 
 **Response when limited:** `429 Too Many Requests` with `Retry-After` header set to seconds until the window resets. Body: `{"ok":false,"error":"RATE_LIMITED","message":"Too many requests"}` — the wait time is conveyed via the `Retry-After` header only, never as a top-level body field (see PART 13 error-response rules).
 
-**Note:** All limits are configurable under `server.rate_limit.*` in `server.yml`.
+**Note:** All limits are configurable under `server.rate_limit.*` (stored in `yaml.d/security.yml`, the file that owns that section; `requests`, `prefix_requests`, `global_requests` and `global_burst` accept 1 to 1,000,000 and every `window` 1 to 86,400 seconds, anything else is rejected with `422`).
 
 ## Internationalization (i18n)
 
@@ -18063,7 +18064,7 @@ if !subtle.ConstantTimeCompare([]byte(got), []byte(want)) {
 }
 ```
 
-**Failure handling:** if a webhook returns non-2xx, the server retries with exponential backoff (1m, 5m, 15m, 1h, 6h, 24h — then drops). Retries reuse the same `X-Webhook-ID` so the receiver can dedupe. Permanent failures are logged as `notify.webhook_failed`, rate-limited per `{role}.{transport}` (at most one line per minute for each), because a background delivery has no request IP; a broken receiver therefore never floods the logs.
+**Failure handling:** a `2xx` answer is delivered. A timeout, a connection error, `408`, `429` and every `5xx` answer are retried with exponential backoff (1m, 5m, 15m, 1h, 6h, 24h — then drops); a `Retry-After` longer than the next step delays that attempt. Every other answer (`3xx` and the remaining `4xx`, for example `400`, `401`, `403`, `404`, `410`, `422`) is permanent: it is not retried and is logged at once as `notify.webhook_failed`. Retries reuse the same `X-Webhook-ID` so the receiver can dedupe. Permanent failures are logged as `notify.webhook_failed`, rate-limited per `{role}.{transport}` (at most one line per minute for each), because a background delivery has no request IP; a broken receiver therefore never floods the logs.
 
 ### Per-Role Behavior
 
@@ -25526,7 +25527,7 @@ if ('serviceWorker' in navigator) {
 > When a service worker calls `event.respondWith()` it owns that response completely. If the promise it passes **resolves to `undefined`** (a cache miss on the last fallback) or **rejects** (an uncaught network failure), the browser shows **`net::ERR_FAILED`** — a dead tab — instead of a page. A transient network blip on a page navigation MUST degrade to a real offline/error page, never a broken site. The handler below, and any service worker a project ships, MUST obey:
 >
 > - **Navigations are network-first** — fetch the network first so a new build's HTML is seen immediately (and the `Clear-Site-Data` build-purge has nothing stale to fight); only on failure fall back to the cached page, then to a **synthesized** `Response`.
-> - **Offline copies are for public pages only** — the server adds the internal header `X-Offline-Cache: public` to a navigation response ONLY when the page is identical for every visitor: the request carries no session or owner cookie, and the body holds no signed-in state, owner token or per-visitor value. The CSRF value of the shared header theme form and the consent forms does not count against eligibility: it is only used online, a form submitted from an offline copy fails, and nothing is queued. Theme, language and consent are rendering inputs. Every eligible response MUST include `Vary: Cookie, Accept-Language`; Cache API `put`/`match` MUST retain and honor those `Vary` fields (never use `ignoreVary`), so an offline copy is served only to a request with matching preference cookies and language. A variant miss falls through to the synthesized offline page. `Cache-Control` stays `no-store`; the header is only a signal to the worker. The worker puts a navigation response in the cache only when it also has that header; any other navigation response is not cached, and the worker deletes an existing entry for that URL, so a page that becomes private leaves no old copy. Authenticated pages, token pages, the admin area and every page with a form of its own (the shared header theme and consent forms do not count) never carry the header, and on offline they show the synthesized offline page.
+> - **Offline copies are for public pages only** — the server adds the internal header `X-Offline-Cache: public` to a navigation response ONLY when the page is identical for every visitor: the request carries no session or owner cookie, and the body holds no signed-in state, owner token or per-visitor value. The CSRF value of the shared header theme form and the consent forms does not count against eligibility: it is only used online, a form submitted from an offline copy fails, and nothing is queued. Theme, language and consent are rendering inputs. Every eligible response MUST include `Vary: Cookie, Accept-Language` (for HTTP caches) and the internal header `X-Offline-Variant: {theme}.{lang}.{consent}`, an opaque key built only from the theme, language and consent values the page was rendered with (never a credential or an identifier); the page also carries it as `<meta name="offline-variant" content="…">`. A service worker cannot see the browser-added `Cookie` header, so the Cache API `Vary` match cannot tell the cookie variants apart and is not relied on (`ignoreVary` is not used either): the worker stores each eligible response under the synthetic cache key `/__offline/{variant}{path}{query}` (never requested over the network) and, offline, looks a navigation up under the variant key that the page's script last posted to the worker (it reads the meta tag and posts it on every online load). A variant miss falls through to the synthesized offline page. `Cache-Control` stays `no-store`; the header is only a signal to the worker. The worker puts a navigation response in the cache only when it also has that header; any other navigation response is not cached, and the worker deletes an existing entry for that URL, so a page that becomes private leaves no old copy. Authenticated pages, token pages, the admin area and every page with a form of its own (the shared header theme and consent forms do not count) never carry the header, and on offline they show the synthesized offline page.
 > - **Every `respondWith()` branch ends in a guaranteed `Response`** — a terminal `.catch()` returning a real `Response` (a synthesized 503 offline page for navigations, a 504 for subresources). Never end a chain on `cached || caches.match('/offline…')`: that link can itself miss and resolve `undefined`.
 > - **Only intercept same-origin GET.** Let API calls, cross-origin requests, and non-GET methods fall through untouched — never call `respondWith()` for them.
 > - **The wait for the network is bounded** — a navigation `fetch` races an 8 s timer (`NAV_TIMEOUT_MS`); on timeout the worker falls back to the cached public page, then the synthesized offline page. A server that is restarting, updating or hung never leaves a tab on a blank page with a stuck load bar.
@@ -25891,9 +25892,11 @@ async function subscribeToPush() {
   });
 
   // Send subscription to server
-  await fetch('/api/{api_version}/users/push/subscriptions', {
+  // csrfToken is the value of the readable csrf_token cookie
+  const csrfToken = (document.cookie.match(/(?:^|; )csrf_token=([^;]*)/) || [])[1] || '';
+  await fetch('/users/push/subscriptions', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
     body: JSON.stringify(subscription)
   });
 
@@ -30789,7 +30792,7 @@ CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires ON captcha_challenges(
 | 2 | Honeypot | The hidden field `website` is rendered off-screen (absolute position far outside the viewport, not `display:none`), with `tabindex="-1"`, `autocomplete="off"`, `aria-hidden="true"` and a label "Leave this field empty". A person never fills it; many bots fill every field | SILENT DROP: nothing is ever delivered and the block is logged, and the visitor sees no difference from a genuine submission at either step: step 1 renders the normal review (the review token carries flag `d`), and step 2 returns the normal success response |
 | 3 | Fill time | `form_token` is `{issued_at}.{nonce}.{hex HMAC-SHA256}` over `contact-form\|{issued_at}\|{nonce}` (a random 128-bit nonce) keyed with `installation_secret`: issuing it writes nothing to the database, and it is issued on every render and every `GET`. A submission is accepted only when the token verifies, its age is between `min_fill_seconds` and `max_age_seconds`, and its nonce is unused. The first submission that presents a valid token records the nonce in a bounded in-memory set (50,000 entries, each dropped when its token expires), and every response to that submission carries a fresh token; a reused token is a replay. The set is per node and a restart clears it, so a replay can succeed at most once per node, which the rate limits bound. The token is not bound to an IP address (Tor and mobile clients change it) | Too fast, missing, invalid, expired or already used: `VALIDATION_FAILED` (`400`) on `form_token` with the message "Please wait a moment and submit again", and a fresh token in the response |
 | 4 | Captcha | The existing proof ("No-JavaScript fallback and the simple challenge") | `VALIDATION_FAILED` on `captcha` |
-| 5 | Rate limits | Accepted submissions are counted per client IP (`per_ip`), per sender email, lowercased (`per_email`) and in total (`global`) inside `window`. The counters live in memory and are not written to the database per request. These limits come in ADDITION to the general limits of PART 12. **Strikes:** a rejection by layer 2, 4, 6 or 7, an origin failure or a replayed token is a strike against the client IP; `strikes` strikes inside `window` ban that IP from the form for `ban_hours` (kept in memory, so a bot that keeps probing stops costing work, and a restart clears it) | `429` with `Retry-After` when a limit is exceeded or the IP is banned; nothing is delivered. A strike changes no response: the layer that rejected the request answers as its own row says |
+| 5 | Rate limits | Accepted submissions are counted per client IP (`per_ip`), per sender email, lowercased (`per_email`) and in total (`global`) inside `window`. The counters live in memory and are not written to the database per request. These limits come in ADDITION to the general limits of PART 12. **Strikes:** a rejection or silent drop by layer 2, 4, 6 or 7, an origin failure or a replayed token is a strike against the client IP, counted ONCE per submission at the step that detects it (a flagged review that is then confirmed does not count again at step 2); `strikes` strikes inside `window` ban that IP from the form for `ban_hours` (kept in memory, so a bot that keeps probing stops costing work, and a restart clears it) | `429` with `Retry-After` when a limit is exceeded or the IP is banned; nothing is delivered. A strike changes no response: the layer that rejected the request answers as its own row says |
 | 6 | Content rules | Applies to `abuse`, `dmca` and `privacy`, not to `security`. The form is plain text, so with `reject_markup` (default on) ANY markup in a field is rejected: an HTML tag (`<x`, `</x`, `<!`), an HTML entity that decodes to `<` or `>`, or BBCode (`[url`, `[img`, `[b]`, `[/`). Links: none in `name` or `subject`; elsewhere a link (a `scheme://` URL, a `www.` host, or a bare `domain.tld` token; the domain part of an email address is not a link) is accepted only when its host passes the link rule in "Who can reach the form", and at most `max_links` of them. No `blocked_words` match; the email domain is not in `blocked_email_domains`. For `abuse` and `dmca` the Reported URL must name a real location: its path is matched against this app's own router (nothing is fetched) and is rejected when it is `/` or the bare host, the report form itself, an `/api/*` or `/server/{admin_path}` route, or matches no route; when the matched route serves a project resource, the project's own existence check must pass as well | `VALIDATION_FAILED` with the generic message "Your message could not be sent": the response NEVER says which rule matched |
 | 7 | Duplicate | SHA-256 of the normalized `email`, `subject` and `message` (trimmed, lowercased, whitespace collapsed) seen inside `duplicate_window_hours` (an in-memory bounded LRU of 10,000 entries) | SILENT DROP, as in layer 2 |
 
@@ -31087,7 +31090,7 @@ server:
         blocked_words: []
         # Sender email domains that are rejected (for example disposable-mail domains)
         blocked_email_domains: []
-        # Rejections (honeypot, captcha, content, duplicate, origin, replay) from one IP inside the window before it is banned from the form; 0 disables
+        # Rejections (honeypot, captcha, content, duplicate, origin, replay) from one IP inside the window before it is banned from the form; 0 disables, otherwise 3 to 100 (1 and 2 are raised to 3 with one startup warning, so the confirmation of a flagged submission is never answered with 429 by its own strike)
         strikes: 3
         # Hours a struck-out IP stays banned from the form
         ban_hours: 24
@@ -34265,7 +34268,7 @@ Shown on:
 | `keep_yearly` | 0 | ≥0 | Yearly backups (Jan 1st) - 0 = disabled |
 | `max_total_size` | `"10%"` | % or bytes | Hard size cap (e.g. `"10%"`, `"50G"`); `0` = disabled; overrides count limits |
 
-**Falsey Values (disable an optional retention field):** `0`, `false`, `no`, `none`, `disable`, `disabled`, `off`. They apply to `keep_weekly`, `keep_monthly`, `keep_yearly` and `max_total_size` only. `max_backups` cannot be disabled: its valid range is ≥1, and `0` or a falsey word is invalid (warn and use the default `1`, see the validation table).
+**Falsey Values (disable an optional retention field):** `0` and the falsy words of PART 5 "Boolean Handling" (`false`, `no`, `disable`, `disabled`, `off`, and the rest of that list), plus the word `none`, which is accepted ONLY for these retention fields and is not a boolean anywhere else (the boolean parser rejects it). They apply to `keep_weekly`, `keep_monthly`, `keep_yearly` and `max_total_size` only. `max_backups` cannot be disabled: its valid range is ≥1, and `0` or a falsey word is invalid (warn and use the default `1`, see the validation table).
 
 **Configuration:**
 
@@ -34414,8 +34417,7 @@ server:
 | `keep_yearly` | 0 | ≥0 | Yearly backups (Jan 1st) - 0 = disabled |
 | `max_total_size` | `"10%"` | % or bytes | Hard size cap (e.g. `"10%"`, `"50G"`); `0` = disabled; overrides count limits |
 
-**Falsey Values (all mean disabled):**
-- `0`, `false`, `no`, `none`, `disable`, `disabled`, `off`
+**Falsey Values (all mean disabled):** `0`, the falsy words of PART 5 "Boolean Handling", and the retention-only word `none` (not a boolean anywhere else).
 
 **Validation (warn, don't error - server must start):**
 
@@ -36122,7 +36124,7 @@ Use mode `0700` for the project root and run directories when they may hold cred
 |------|-------------|
 | **Named by convention** | `{project_name}-XXXXXXXX` (8 random characters), the same convention as Docker; an init-mode suffix (`-systemd`, `-openrc`) may follow. Fixed names such as `test-{project_name}` are never used: two runs would collide, and a user's own instance could be mistaken for a test's. A script records the name in a variable, and every `incus exec`, `incus file push`, `incus restart` and `incus delete` uses that exact name |
 | **Disposable** | The script that launches an instance deletes it: `trap cleanup EXIT INT TERM`, registered BEFORE `incus launch`, runs `incus delete --force {instance_name}`. A run that never stops its instance may add `--ephemeral` (the Incus counterpart of `--rm`): per the Incus documentation an ephemeral instance is deleted when it is stopped. A run that stops or restarts its instance (the reboot test of `tests/incus.sh`, the power cycle of `tests/virt.sh`) is NOT ephemeral, because the Incus documentation does not define the restart case; it relies on the trap |
-| **Resource caps** | Every launch sets `-c limits.cpu=` and `-c limits.memory=` (defaults `INCUS_CPUS=2` and `INCUS_MEM=4GiB`, overridable from the environment), the counterparts of `DOCKER_CPUS` and `DOCKER_MEM`. A container also sets `-c limits.cpu.priority=` (default `INCUS_CPU_PRIORITY=2`; the Incus default is `10`, the highest, and `0` the lowest), the counterpart of `DOCKER_CPU_SHARES`: it only matters while CPU is contended. The key is container-only, so an Incus `--vm` instance does not set it |
+| **Resource caps** | Every launch sets `-c limits.cpu=` and `-c limits.memory=` (defaults `INCUS_CPUS=2` and `INCUS_MEM=6GiB`, overridable from the environment), the counterparts of `DOCKER_CPUS` and `DOCKER_MEM`. A container also sets `-c limits.cpu.priority=` (default `INCUS_CPU_PRIORITY=2`; the Incus default is `10`, the highest, and `0` the lowest), the counterpart of `DOCKER_CPU_SHARES`: it only matters while CPU is contended. The key is container-only, so an Incus `--vm` instance does not set it |
 | **One at a time** | One instance per init system, one after the other, and one `tests/incus.sh` per repository at any moment; instances are never started in parallel |
 | **Shared images** | Test instances launch from the cached `images:` remote (`debian/trixie`, `alpine/{latest_stable}`). Images are shared by every project and expire on their own, so a script never runs `incus image delete`, never publishes a per-run image, and never keeps an instance only to hold a warm package cache |
 | **Shared infrastructure** | Instances use the default profile, `incusbr0` and the `default` storage pool. A script never edits the default profile and never creates a profile, network, storage pool, project or custom volume unless the test needs it; when it does, it gives it a `{project_name}-XXXXXXXX` name and removes it in the same trap |
@@ -36703,7 +36705,7 @@ if command -v incus &>/dev/null; then
   echo "Testing with Incus (Debian + systemd)..."
   INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
   trap 'incus delete --force "$INSTANCE" 2>/dev/null || true' EXIT INT TERM
-  incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
+  incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=6GiB -c limits.cpu.priority=2
   incus file push $PROJECT_TMP_DIR/go/bin/{project_name} ${INSTANCE}/usr/local/bin/
   timeout 60 incus exec ${INSTANCE} -- chmod +x /usr/local/bin/{project_name}
   timeout 60 incus exec ${INSTANCE} -- {project_name} --help
@@ -36960,7 +36962,7 @@ INCUS_IMAGE_OPENRC="images:alpine/3.24"
 
 # Resource caps for every instance (the counterparts of DOCKER_CPUS and DOCKER_MEM); override from the environment
 INCUS_CPUS="${INCUS_CPUS:-2}"
-INCUS_MEM="${INCUS_MEM:-4GiB}"
+INCUS_MEM="${INCUS_MEM:-6GiB}"
 
 # CPU priority for a container (0 lowest, 10 highest, the Incus default); only matters while CPU is contended
 INCUS_CPU_PRIORITY="${INCUS_CPU_PRIORITY:-2}"
@@ -37871,13 +37873,13 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
 # Use latest Debian stable (currently 13/trixie)
 INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
 trap 'for i in "$INSTANCE" "${INSTANCE}-openrc"; do incus delete --force "$i" 2>/dev/null || true; done' EXIT INT TERM
-incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
+incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=6GiB -c limits.cpu.priority=2
 incus file push $PROJECT_TMP_DIR/go/bin/{project_name} ${INSTANCE}/usr/local/bin/
 incus exec ${INSTANCE} -- {project_name} --help
 incus delete ${INSTANCE} --force
 
 # Test in Incus (full OS with OpenRC) - PREFERRED, newest numbered Alpine release
-incus launch images:alpine/3.24 "${INSTANCE}-openrc" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
+incus launch images:alpine/3.24 "${INSTANCE}-openrc" -c limits.cpu=2 -c limits.memory=6GiB -c limits.cpu.priority=2
 incus file push $PROJECT_TMP_DIR/go/bin/{project_name} ${INSTANCE}-openrc/usr/local/bin/
 incus exec ${INSTANCE}-openrc -- {project_name} --help
 incus delete ${INSTANCE}-openrc --force
@@ -37944,7 +37946,7 @@ make build
 # Launch Incus container (use latest Debian stable)
 INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
 trap 'incus delete --force "$INSTANCE" 2>/dev/null || true' EXIT INT TERM
-incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
+incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=6GiB -c limits.cpu.priority=2
 
 # Push binary and test data
 incus file push $PROJECT_TMP_DIR/go/bin/{project_name} ${INSTANCE}/usr/local/bin/
@@ -47977,7 +47979,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/register` | POST | Complete WebAuthn registration; returns recovery keys once and leaves the passkey pending acknowledgement |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` | POST | Acknowledge with `{ "acknowledgement_id": "…", "acknowledged": true }` and activate only the bound credential |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/disable` | POST | Disable TOTP; current TOTP code or one unused recovery key required |
-| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{passkey_id}` | PATCH | Rename a passkey |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{passkey_id}` | PATCH | Rename a passkey: body `{ "name": "…" }`, trimmed, 1–64 characters, no control characters (`422` otherwise); `200` with `{ "id", "name", "created_at", "last_used_at" }`, `404` for an unknown id; audit event `admin.passkey_renamed` (passkey id, old and new name, actor) |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{passkey_id}` | DELETE | Revoke a passkey |
 
 ### Optional Multi-User Security API Routes
@@ -48249,7 +48251,18 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `/server/{admin_path}/{admin_username}/preferences` | GET | Admin Preferences | The signed-in admin's own preferences (theme, language) |
 | `/server/{admin_path}/notifications` | GET | Notifications | Admin push settings (only when IDEA.md requires closed-app notifications) |
 
-**Page registry and HTML action registry are distinct.** This table is the exhaustive registry of mounted HTML admin pages; every listed page route is `GET`. The union of explicit-method HTML action rows in the owning feature contracts is the canonical action registry: each non-`GET`/`HEAD` server-rendered action is a separate row with its exact path and method, owning page/action, form fields, CSRF requirement, content type/encoding, and paired API route (or `N/A`). A form may `POST` to the same path as its `GET` page; list both methods as separate rows. Every mutating HTML form is `POST` and CSRF-protected. No action may be prose-only or inferred from an API route, and no unlisted action route may be mounted. The admin pages and actions of a feature the project defines in IDEA.md (billing plans and providers, federation, and so on) are not template routes: they are listed in the IDEA.md `### Page routes` and `### API routes` subsections, and the route test compares the router with the union of the template inventories and those subsections; the Billing row of the page registry is only that feature's index page, present when billing is enabled. Route tests compare all mounted page and action registrations with their respective inventories. **Auth and body format — these WEB routes are NOT the same handler as the API mirror below.** Every page and action is session-cookie authenticated (admin login session, see "Authentication Methods by Route Family" above); mutations use plain HTML `<form method="post" enctype="application/x-www-form-urlencoded">` submissions (a form that carries a file, such as the Branding image upload, uses `enctype="multipart/form-data"` and is still a plain form) — never JSON-only (no `ShouldBindJSON`-only handler), per PART 16 "No-JS-first": the admin panel MUST be fully usable with JavaScript disabled. The separate `/api/{api_version}/server/{admin_path}/{section}/*` routes are the machine-readable mirror: JSON body, `Authorization: Bearer adm_*` token, no session cookie. Do not point a WEB form at the Bearer-only API route or reuse one handler for both — a browser form POST has no `Authorization` header and will 401 against a Bearer-only endpoint.
+**Page registry and HTML action registry are distinct.** This table and the "Nested admin pages" table below it are together the exhaustive registry of mounted HTML admin pages; every listed page route is `GET`. The IP Check control of the Blocklists page is a `GET` form to the same page with the query `ip={address}`: it renders the result of `GET /api/{api_version}/server/{admin_path}/network/blocklists/check/{ip}` and changes nothing. The union of explicit-method HTML action rows in the owning feature contracts is the canonical action registry: each non-`GET`/`HEAD` server-rendered action is a separate row with its exact path and method, owning page/action, form fields, CSRF requirement, content type/encoding, and paired API route (or `N/A`). A form may `POST` to the same path as its `GET` page; list both methods as separate rows. Every mutating HTML form is `POST` and CSRF-protected. No action may be prose-only or inferred from an API route, and no unlisted action route may be mounted. The admin pages and actions of a feature the project defines in IDEA.md (billing plans and providers, federation, and so on) are not template routes: they are listed in the IDEA.md `### Page routes` and `### API routes` subsections, and the route test compares the router with the union of the template inventories and those subsections; the Billing row of the page registry is only that feature's index page, present when billing is enabled. Route tests compare all mounted page and action registrations with their respective inventories. **Auth and body format — these WEB routes are NOT the same handler as the API mirror below.** Every page and action is session-cookie authenticated (admin login session, see "Authentication Methods by Route Family" above); mutations use plain HTML `<form method="post" enctype="application/x-www-form-urlencoded">` submissions (a form that carries a file, such as the Branding image upload, uses `enctype="multipart/form-data"` and is still a plain form) — never JSON-only (no `ShouldBindJSON`-only handler), per PART 16 "No-JS-first": the admin panel MUST be fully usable with JavaScript disabled. The separate `/api/{api_version}/server/{admin_path}/{section}/*` routes are the machine-readable mirror: JSON body, `Authorization: Bearer adm_*` token, no session cookie. Do not point a WEB form at the Bearer-only API route or reuse one handler for both — a browser form POST has no `Authorization` header and will 401 against a Bearer-only endpoint.
+#### Nested admin pages
+
+Pages that live under a page of the table above. Every row is `GET`, mounted under the same admin session, and counts in the route inventory like any row of that table.
+
+| Route | Method | Page | Description |
+|-------|--------|------|-------------|
+| `/server/{admin_path}/logs/{type}` | GET | Log View | Newest-first entries of one log type, with the filters of the API route |
+| `/server/{admin_path}/logs/{type}/download` | GET | Log Download | The log file as an attachment (`Content-Disposition: attachment`) |
+| `/server/{admin_path}/security/reports/{tracking_id}` | GET | Report Detail | One security report (triage controls) |
+| `/server/{admin_path}/{admin_username}/profile/security` | GET | Admin Profile Security | Two-factor, passkeys, recovery keys and the admin's own sessions |
+
 #### Admin web actions (HTML, no JavaScript)
 
 **Every row is a form `POST` from an admin session** (cookie `admin_session`, CSRF token, `application/x-www-form-urlencoded` unless the row says `multipart/form-data`), answers `303` back to the page, and calls the same service as the paired API route. A settings form is a `POST` to the same path as its `GET` page and submits the setting keys of that page's Settings table verbatim as field names; a toggle is a checkbox preceded by a hidden `0` field of the same name. A destructive row carries a typed `confirm` field. Sections whose feature contract has its own web-action table (Setup, Tor and I2P, Updates, compliance, profile security) keep those rows there; together they are the action registry, and a form with no row in any of them must not be mounted.
@@ -48264,6 +48277,10 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `POST /server/{admin_path}/network/geoip/update` | none | `POST /api/{api_version}/server/{admin_path}/network/geoip/update` |
 | `POST /server/{admin_path}/network/blocklists` | the blocklist settings | `PATCH /api/{api_version}/server/{admin_path}/network/blocklists` |
 | `POST /server/{admin_path}/network/blocklists/update` | none (all sources) | `POST /api/{api_version}/server/{admin_path}/network/blocklists/update` |
+| `POST /server/{admin_path}/network/blocklists/update/{name}` | none | `POST /api/{api_version}/server/{admin_path}/network/blocklists/update/{name}` |
+| `POST /server/{admin_path}/network/blocklists/sources` | `id`, `type`, `url`, `format` (default `auto`), `enabled` | `POST /api/{api_version}/server/{admin_path}/network/blocklists/sources` |
+| `POST /server/{admin_path}/network/blocklists/sources/{name}` | `url`, `format`, `enabled` (a checkbox preceded by a hidden `0`; this one row also enables and disables a source) | `PATCH /api/{api_version}/server/{admin_path}/network/blocklists/sources/{name}` |
+| `POST /server/{admin_path}/network/blocklists/sources/{name}/remove` | `confirm` (the source id, typed) | `DELETE /api/{api_version}/server/{admin_path}/network/blocklists/sources/{name}` |
 | `POST /server/{admin_path}/ssl` | the SSL settings (`enabled`, `letsencrypt.*`, domains) | `PATCH /api/{api_version}/server/{admin_path}/ssl` |
 | `POST /server/{admin_path}/ssl/renew` | none | `POST /api/{api_version}/server/{admin_path}/ssl/renew` |
 | `POST /server/{admin_path}/email` | the SMTP settings | `PATCH /api/{api_version}/server/{admin_path}/email` |
@@ -48282,7 +48299,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `POST /server/{admin_path}/logs/{type}/clear` | `confirm` (the typed word `CLEAR`); `audit` is refused | `DELETE /api/{api_version}/server/{admin_path}/logs/{type}` |
 | `POST /server/{admin_path}/security/reports/{tracking_id}` | `status`, `severity`, `researcher_comment`, `disclosure_date` | `PATCH /api/{api_version}/server/{admin_path}/security/reports/{tracking_id}` |
 | `POST /server/{admin_path}/{admin_username}/profile` | `username`, `email`, `notification_email`, and `current_password` when an address changes (plus `totp_code` when the account email changes and 2FA is enabled) | `PATCH /api/{api_version}/server/{admin_path}/{admin_username}/profile` |
-| `POST /server/{admin_path}/{admin_username}/profile/token` | none (an admin has at most one profile token, the `adm_` token named `profile`: the action creates it when absent and otherwise regenerates it in place with the same scopes and expiry; the value is shown once; the admin's other tokens are never touched) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/token` |
+| `POST /server/{admin_path}/{admin_username}/profile/token` | `current_password` and, when two-factor is on, `totp_code` (an admin has at most one profile token, the `adm_` token named `profile`: the action creates it when absent and otherwise regenerates it in place with the same scopes and expiry; the value is shown once; the admin's other tokens are never touched) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/token` |
 | `POST /server/{admin_path}/{admin_username}/preferences` | the preference fields of the page | `PATCH /api/{api_version}/server/{admin_path}/{admin_username}/preferences` |
 
 A HYBRID admin page that has no row here and no paired API route (Security Reports excepted, which has its own contract) is read-only; a project that adds a form to such a page adds its row to the `### Page routes` table of IDEA.md.
@@ -48525,9 +48542,18 @@ A HYBRID admin page that has no row here and no paired API route (Security Repor
 | `POST /server/{admin_path}/updates/check` | none | `POST /api/{api_version}/server/{admin_path}/updates/check`: runs the update check and returns `{ "current", "latest", "channel", "update_available" }` |
 | `POST /server/{admin_path}/updates/apply` | `confirm` (the typed word `UPDATE`) | `POST /api/{api_version}/server/{admin_path}/updates/apply`: stages the release as in "Update Flow" and restarts; `409 NOT_ELEVATED` (with the manual command) when the server was not started elevated |
 | `POST /server/{admin_path}/updates/dismiss` | `version` | `POST /api/{api_version}/server/{admin_path}/updates/dismiss` with `{ "version": "x.y.z" }`: hides the update banner for THIS admin and that version only; a newer version shows the banner again |
+| `POST /server/{admin_path}/security/ratelimit` | the rate-limit fields | `PATCH /api/{api_version}/server/{admin_path}/security/ratelimit` |
 | `POST /server/{admin_path}/restart` | `confirm` (the typed word `RESTART`) | `POST /api/{api_version}/server/{admin_path}/restart` |
 
-`GET /api/{api_version}/server/{admin_path}/updates` returns the current version, the channel, the staged version and the pending-update state.
+The paired API routes are inventoried in this table:
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/{api_version}/server/{admin_path}/updates` | GET | The current version, the channel, the staged version and the pending-update state |
+| `/api/{api_version}/server/{admin_path}/updates` | PATCH | Update the settings of the Update table (a partial body of those keys; unknown keys `400`, invalid values `422`; returns the updated settings) |
+| `/api/{api_version}/server/{admin_path}/updates/check` | POST | Run the update check: `200 { "current", "latest", "channel", "update_available" }` |
+| `/api/{api_version}/server/{admin_path}/updates/apply` | POST | Stage the release as in "Update Flow" and restart; `409 NOT_ELEVATED` when the server was not started elevated |
+| `/api/{api_version}/server/{admin_path}/updates/dismiss` | POST | Body `{ "version": "x.y.z" }`: hide the banner for this admin and that version |
 
 
 #### Email/SMTP Section (`/server/{admin_path}/email`)
@@ -48551,11 +48577,11 @@ A HYBRID admin page that has no row here and no paired API route (Security Repor
 | `notifications.backup_failure` | Toggle | On | No | Notify on backup failure |
 | `notifications.ssl_expiring` | Toggle | On | No | Global switch for every certificate-expiry email (off sends none, whatever the per-admin preferences say) |
 | `notifications.ssl_expiring_days` | Number | `7` | No | The largest urgent rung that is emailed: one of `7`, `3`, `1`; the 30- and 14-day rungs are never emailed |
-| `notifications.ssl_renewal_failure` | Toggle | On | No | Notify on SSL renewal failure |
+| `notifications.ssl_renewal_failed` | Toggle | On | No | Notify on SSL renewal failure |
 | `notifications.security_alerts` | Toggle | On | No | Security event alerts |
 | `notifications.update_available` | Toggle | Off | No | New version available |
 
-**SSL expiry reminders.** The daily `ssl_renewal` task checks every managed or supplied certificate. The reminder ladder is fixed at 30, 14, 7, 3 and 1 days before expiry, one reminder per rung per certificate (never repeated). The 30- and 14-day rungs are early warnings: a WARN log line and the notification center, never an email. The 7, 3 and 1-day rungs are urgent: at or below `notifications.ssl_expiring_days` (default 7), and only while `notifications.ssl_expiring` is on, every Server Admin receives the email through the channels of their own `ssl_expiring` preference (PART 18), to their notification address, and the admin panel shows the urgent banner. A successful renewal ends the ladder and sends `ssl_renewed`. Renewal itself starts when 30 days remain (fixed) and is not an alert threshold; a failed renewal is its own event (`ssl_renewal_failure`).
+**SSL expiry reminders.** The daily `ssl_renewal` task checks every managed or supplied certificate. The reminder ladder is fixed at 30, 14, 7, 3 and 1 days before expiry, one reminder per rung per certificate (never repeated). The 30- and 14-day rungs are early warnings: a WARN log line and the notification center, never an email. The 7, 3 and 1-day rungs are urgent: at or below `notifications.ssl_expiring_days` (default 7), and only while `notifications.ssl_expiring` is on, every Server Admin receives the email through the channels of their own `ssl_expiring` preference (PART 18), to their notification address, and the admin panel shows the urgent banner. A successful renewal ends the ladder and sends `ssl_renewed`. Renewal itself starts when 30 days remain (fixed) and is not an alert threshold; a failed renewal is its own event (`ssl_renewal_failed`).
 
 #### Scheduler Section (`/server/{admin_path}/scheduler`)
 
@@ -48633,7 +48659,7 @@ server:
 
       # Where parsed blocklist data is stored
       # Uses {data_dir}/security/blocklists/ directory
-      # Each source saved as {name}.txt (raw) + {name}.parsed (binary)
+      # Each source is saved as {name}.txt (raw); the in-memory radix tree is rebuilt from it at load, and no parsed cache file exists
 
       # Action when a blocked IP connects
       # reject = return 403 Forbidden
@@ -48809,6 +48835,8 @@ func BlocklistMiddleware(lookup *BlocklistLookup, cfg BlocklistConfig) func(http
 | `/api/{api_version}/server/{admin_path}/network/blocklists/update/{id}` | POST | Trigger update of specific source |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/stats` | GET | Get aggregate blocklist statistics |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/check/{ip}` | GET | Check if an IP is in any blocklist |
+
+**Blocklist size limit:** A download is rejected above 64 MiB as transferred (the compressed size when the server sends gzip) or above 256 MiB after decompression (checked while streaming, so a decompression bomb stops early). `force` bypasses only the hourly throttle, never this limit. An oversized download is handled like a corrupt file: the previous copy stays and `last_error` is `too_large`
 
 **Blocklist write contract:** Source POST requires `{ "id": "…", "type": "ip|domain", "url": "https://…" }`; `format` is optional (`auto|plain|cidr|hosts`, default `auto`) and `enabled` defaults to true. IDs use lowercase `[a-z0-9][a-z0-9_-]{0,63}`; `firehol_level1` is reserved. `cidr` and `hosts` require `type: ip`; `type` or `format` changes through PATCH trigger full validation before atomic persistence. URLs reject credentials, fragments, private/loopback/link-local destinations, and redirects to them. Each source has a fixed 72-hour freshness limit and a one-hour minimum update interval; `force` bypasses only the interval, never validation or safety checks. All changes persist before the in-memory configuration is published; failures preserve the prior state and use the canonical error envelope.
 
@@ -49143,14 +49171,16 @@ The admin panel MUST include a scheduler section with:
 
 | Web action | Form fields | Paired API route |
 |------------|-------------|------------------|
-| `POST /server/{admin_path}/setup` | `setup_token` | `POST .../setup/verify` |
-| `POST /server/{admin_path}/setup/account` | `username`, `email`, `password`, `password_confirm` | `POST .../setup/account` |
-| `POST /server/{admin_path}/setup/token` | none | `POST .../setup/token`; the generated API token is rendered ONCE in this response with a copy control and an acknowledgement checkbox |
-| `POST /server/{admin_path}/setup/config` | the server-config fields; `token_ack=1` (the checkbox of the previous step is required, otherwise the token step is shown again) | `POST .../setup/config` (the API has no acknowledgement field: its response is the one disclosure) |
-| `POST /server/{admin_path}/setup/security` | backup password and its confirmation, `two_factor` choice | `POST .../setup/security` |
-| `POST /server/{admin_path}/setup/totp/setup`, `.../totp/verify`, `.../totp/recovery-keys/ack` | the TOTP code, the acknowledgement ID | `POST .../setup/totp/setup`, `.../totp/verify`, `.../totp/recovery-keys/ack` |
-| `POST /server/{admin_path}/setup/services` | the service toggles | `POST .../setup/services` |
-| `POST /server/{admin_path}/setup/complete` | none | `POST .../setup/complete` |
+| `POST /server/{admin_path}/setup` | `setup_token` | `POST /api/{api_version}/server/{admin_path}/setup/verify` |
+| `POST /server/{admin_path}/setup/account` | `username`, `email`, `password`, `password_confirm` | `POST /api/{api_version}/server/{admin_path}/setup/account` |
+| `POST /server/{admin_path}/setup/token` | none | `POST /api/{api_version}/server/{admin_path}/setup/token`; the generated API token is rendered ONCE in this response with a copy control and an acknowledgement checkbox |
+| `POST /server/{admin_path}/setup/config` | the server-config fields; `token_ack=1` (the checkbox of the previous step is required, otherwise the token step is shown again) | `POST /api/{api_version}/server/{admin_path}/setup/config` (the API has no acknowledgement field: its response is the one disclosure) |
+| `POST /server/{admin_path}/setup/security` | backup password and its confirmation, `two_factor` choice | `POST /api/{api_version}/server/{admin_path}/setup/security` |
+| `POST /server/{admin_path}/setup/totp/setup` | none | `POST /api/{api_version}/server/{admin_path}/setup/totp/setup` |
+| `POST /server/{admin_path}/setup/totp/verify` | the TOTP code | `POST /api/{api_version}/server/{admin_path}/setup/totp/verify` |
+| `POST /server/{admin_path}/setup/totp/recovery-keys/ack` | the acknowledgement ID | `POST /api/{api_version}/server/{admin_path}/setup/totp/recovery-keys/ack` |
+| `POST /server/{admin_path}/setup/services` | the service toggles | `POST /api/{api_version}/server/{admin_path}/setup/services` |
+| `POST /server/{admin_path}/setup/complete` | none | `POST /api/{api_version}/server/{admin_path}/setup/complete` |
 
 Setup writes the server-node settings (Step 3) to `server.yml` and its branding choices to `{config_dir}/yaml.d/branding.yml` (never the other way round).
 
@@ -49187,8 +49217,8 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 |----------|--------|-------------|
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile` | GET | Get admin profile |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile` | PATCH | Update admin profile |
-| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/token` | GET | The "current" token is the one this admin authenticated the request with: its masked metadata (this API route is Bearer-only; the web profile form authenticates with the admin's browser session, a CSRF token and the current password, never a Bearer token) |
-| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/token` | POST | Regenerate THAT current token only: `200` with the new value shown once, the old value stops working at once; the admin's other named tokens are untouched |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/token` | GET | The admin's `profile` token, a dedicated named `adm_` credential and never simply the Bearer token that authenticated the request: its masked metadata, or `404` when none exists yet (this API route is Bearer-only and any valid token of this admin authenticates it; the web profile form authenticates with the admin's browser session, a CSRF token and the current password, never a Bearer token) |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/token` | POST | Create the `profile` token when it does not exist (`201`) or regenerate it in place with the same scopes and expiry (`200`); the new value is shown once and the old value stops working at once; the admin's other named tokens are untouched |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/preferences` | GET | Get admin preferences (theme, notifications) |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/preferences` | PATCH | Update admin preferences |
 
@@ -49206,6 +49236,12 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 | `/api/{api_version}/server/{admin_path}/ssl` | GET | Get SSL settings |
 | `/api/{api_version}/server/{admin_path}/ssl` | PATCH | Update SSL settings |
 | `/api/{api_version}/server/{admin_path}/ssl/renew` | POST | Force renewal of an app-managed certificate (`{config_dir}/ssl/letsencrypt/{fqdn}/`); a system-managed (`/etc/letsencrypt`) or user-managed local certificate is not renewed by the app and answers `409 CONFLICT` naming the source. The renewal is synchronous (bounded by 60 seconds): `200` with `{ "renewed": true, "expires_at": "RFC 3339" }`, or `502 RENEWAL_FAILED` with the ACME error class (never provider secrets); the failure also fires the `ssl_renewal_failed` event |
+| `/api/{api_version}/server/{admin_path}/security/ratelimit` | GET | Get rate limit settings |
+| `/api/{api_version}/server/{admin_path}/security/ratelimit` | PATCH | Update rate limit settings |
+
+`GET /ssl` returns writable settings `enabled`, `letsencrypt.enabled`, `letsencrypt.email`, `letsencrypt.challenge`, `letsencrypt.provider`, and configured domains, plus read-only `certificate_source`, `expires_at`, `last_attempt_at`, and sanitized `last_error_code`. It never returns private keys, DNS credentials, or certificate PEM. `PATCH` accepts only the writable fields; omitted fields are unchanged, unknown/read-only/secret fields return `400`, invalid domains/provider/challenge return `422`, and saving validates the complete merged configuration before atomic persistence. A change of `enabled` (the TLS listener) returns `202 { "saved": true, "restart_required": true }`; other changes return `200 { "saved": true, "restart_required": false }`. A failed save leaves active settings unchanged.
+
+SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` and the domains; read-only certificate fields); `ssl.cert`, `ssl.key` and `ssl.min_version` are file-managed and NOT writable through this API (a `PATCH` naming one is `400`). Rate-limit `GET` returns the current `server.rate_limit` values (the one canonical path; the keys of the Security settings table are relative to `server.`, so `rate_limit.read.requests` is `server.rate_limit.read.requests`); ``PATCH` accepts only declared numeric limits and windows, validates positive bounded values (counts 1 to 1,000,000, windows 1 to 86,400 seconds) before atomic persistence. Both PATCH handlers reject unknown fields, return the updated redacted resource, and use the canonical error envelope with `422` validation (`400` for a body that is not valid JSON), `401`, `403`, `404` and `500` outcomes as applicable.
 
 ### Admin - Tor (`/api/{api_version}/server/{admin_path}/network/tor/`)
 
@@ -49224,15 +49260,15 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 
 | Web action | Form fields | Paired API route |
 |------------|-------------|------------------|
-| `POST /server/{admin_path}/network/tor` | the Tor settings fields | `PATCH .../network/tor` |
-| `POST /server/{admin_path}/network/tor/regenerate` | `confirm` (the typed word `REGENERATE`) | `POST .../network/tor/regenerate` |
-| `POST /server/{admin_path}/network/tor/vanity` | `prefix` | `POST .../network/tor/vanity` |
-| `POST /server/{admin_path}/network/tor/vanity/cancel` | none | `DELETE .../network/tor/vanity` |
-| `POST /server/{admin_path}/network/tor/vanity/apply` | none | `POST .../network/tor/vanity/apply` |
-| `POST /server/{admin_path}/network/tor/import` | the key files (`multipart/form-data`) | `POST .../network/tor/import` |
-| `POST /server/{admin_path}/network/i2p` | the I2P settings fields including the `enabled` toggle | `PATCH .../network/i2p` |
-| `POST /server/{admin_path}/network/i2p/regenerate` | `confirm` (the typed word `REGENERATE`) | `POST .../network/i2p/regenerate` |
-| `POST /server/{admin_path}/network/i2p/restart` | none | `POST .../network/i2p/restart` |
+| `POST /server/{admin_path}/network/tor` | the Tor settings fields | `PATCH /api/{api_version}/server/{admin_path}/network/tor` |
+| `POST /server/{admin_path}/network/tor/regenerate` | `confirm` (the typed word `REGENERATE`) | `POST /api/{api_version}/server/{admin_path}/network/tor/regenerate` |
+| `POST /server/{admin_path}/network/tor/vanity` | `prefix` | `POST /api/{api_version}/server/{admin_path}/network/tor/vanity` |
+| `POST /server/{admin_path}/network/tor/vanity/cancel` | none | `DELETE /api/{api_version}/server/{admin_path}/network/tor/vanity` |
+| `POST /server/{admin_path}/network/tor/vanity/apply` | none | `POST /api/{api_version}/server/{admin_path}/network/tor/vanity/apply` |
+| `POST /server/{admin_path}/network/tor/import` | the key files (`multipart/form-data`) | `POST /api/{api_version}/server/{admin_path}/network/tor/import` |
+| `POST /server/{admin_path}/network/i2p` | the I2P settings fields including the `enabled` toggle | `PATCH /api/{api_version}/server/{admin_path}/network/i2p` |
+| `POST /server/{admin_path}/network/i2p/regenerate` | `confirm` (the typed word `REGENERATE`) | `POST /api/{api_version}/server/{admin_path}/network/i2p/regenerate` |
+| `POST /server/{admin_path}/network/i2p/restart` | none | `POST /api/{api_version}/server/{admin_path}/network/i2p/restart` |
 
 
 ### Admin - I2P (`/api/{api_version}/server/{admin_path}/network/i2p/`)
