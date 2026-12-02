@@ -4293,7 +4293,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | **Validation** | Every value goes through the normal config validation, and an invalid value is replaced by its default with ONE warning that names the file, line and key (PART 12 → "Invalid → default"). A duplicate scalar key inside one file and an explicit `null` make that key invalid. A file that cannot be parsed at all is ignored (the last good copy of that file stays active, else the built-in defaults) and the error is logged. The server never fails to start because of configuration |
 | **Reload** | The file watcher watches `server.yml`, `yaml.d/`, `secrets.yml` and `assets/`. A change, add or remove re-merges everything; an invalid value resets that key to its default and an unparseable file keeps its last good copy ("Validation") |
 | **Generated values** | The server writes generated values (the saved random port) to `server.yml` and the secrets to `secrets.yml`. It writes area files only for the automatic migration, the admin panel, the setup flow, the CLI and the database sync. If two files set the same key, the later one wins and the startup log says which file did |
-| **Permissions** | `server.yml`, `secrets.yml` and every drop-in are ALWAYS `0600`, and `yaml.d/` is `0700` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start, and a drop-in that is group or world writable and cannot be fixed is refused: it is ignored and the error is logged |
+| **Permissions** | `server.yml`, `secrets.yml` and every drop-in are ALWAYS `0600`, and `yaml.d/` is `0700` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start, and a drop-in that is group or world writable and cannot be fixed is refused: it is ignored and the error is logged. When the mode cannot be changed at all (a read-only mount such as a ConfigMap, or a file the process does not own), a file that is not group or world writable is used as it is with ONE warning per start naming the path; a group or world writable file that cannot be fixed is refused (a drop-in is ignored as above, an unusable `server.yml` or `secrets.yml` stops startup with a clear error) |
 | **Early read** | The pre-bind port peek reads only `server.port`, `server.address`, `server.daemonize` and `server.pidfile` plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`; `ssl.enabled` is read only during the full config load. `server.logs.audit.group` is the sole separate pre-drop read, in system mode only and solely for audit-log permissions (PART 8 startup step 8d2); it never affects binding or authorizes reading any other setting. User mode loads it with the rest of configuration, but ignores a nonempty value and logs one warning; it does not change user-mode permissions. The peek uses the merged `server.yml`/drop-in view, and changing a bind setting still requires restart (PART 12) |
 | **Backup** | `{config_dir}/yaml.d/` and `{config_dir}/secrets.yml` are included in backups whenever they exist (PART 20 → "Backup Contents") |
 - **Visibility:** the startup log lists each loaded drop-in in order (info level) and names the file that won for every overridden key (debug level); secret values are never logged.
@@ -4393,7 +4393,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). The automatic migration moves it to `secrets.yml` at the next start ("Area Files and Automatic Migration"), where it wins over any other file. A value may also be an environment reference such as `${DB_PASSWORD}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same migration write, so it is never left as plaintext in `server.yml` or a drop-in. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start |
 | **Migration** | At start, if `server.token` or `server.security.encryption_key` is found in `server.yml` and `secrets.yml` does not hold it, the server writes `secrets.yml` first (atomic, `0600`, fsynced) and only then rewrites `server.yml` without those keys, so a secret is never in both files and never lost |
 | **Early read** | The bind-selection peek (PART 8 startup, step 8e) never opens `secrets.yml`: it reads only `server.port`, `server.address`, `server.daemonize` and `server.pidfile`, plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`. The sole separate system-mode pre-drop read is `server.logs.audit.group` from `yaml.d/logs.yml` for audit-log permissions (PART 8 step 8d2); user mode loads it with the rest of configuration but ignores a nonempty value, logs one warning, and keeps user-mode permissions |
-| **Permissions** | Always `0600` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start |
+| **Permissions** | Always `0600` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start, and a file whose mode cannot be changed follows the read-only rule of the `server.yml` Permissions row |
 | **Reload** | The file watcher watches it with `server.yml`, `yaml.d/` and `assets/`; a change re-merges everything and an invalid result keeps the last good config |
 | **Backup** | Included in every backup whenever it exists (PART 20 → "Backup Contents"), so a restore brings back the encryption key and other secrets. `server.token` and `server.backup.encryption_password` are blanked in the backup copy (PART 20); a restore keeps the target host's own token, or generates one (generated before serving and printed exactly once in the successful restore command output when it has none; subsequent output follows normal first-start redaction rules). Restore of an encrypted archive requires the operator to set a new scheduled-backup password, which is stored encrypted in `secrets.yml` |
 | **Never exposed** | Secret values are never logged, never printed by `--config` (shown as `********`), and never returned by any API response (PART 11) |
@@ -16722,7 +16722,7 @@ server:
 | `⚠️ Warning: ...` | `[WARN] Warning: ...` |
 | `ℹ️ Info: ...` | `[INFO] Info: ...` |
 
-**Rule:** Log files = raw/plain text. Console output may use ANSI/emojis only when stdout is a TTY, following PART 8; explicit settings never enable them for pipe/file output.
+**Rule:** Log files = undecorated text lines (JSON lines when the kind's `format` is `json`). Console output may use ANSI/emojis only when stdout is a TTY, following PART 8; explicit settings never enable them for pipe/file output.
 
 ### Log Rotation
 
@@ -18616,6 +18616,8 @@ server:
 | `consent.*` (banner message, `message_if_sold`, buttons, policy link, `show_preferences`, `preferences_text`; the banner is always fixed to the bottom of the viewport), `cookies.*.enabled` | Banner text and behavior: an empty text value falls back to the built-in translation key of the visitor's language, a set value is shown as written in every language; the other keys change what the server does and add no page text. `cookies.*.enabled` decides only whether a category is offered to the visitor; the consent state is the visitor's own `cookie_consent` cookie, and without it every non-essential category is off |
 | `data.sold` | Behavior AND page: picks the banner message variant (`message` or `message_if_sold`), the CCPA opt-out and the Data Usage text |
 | `data.stored_on_server`, `data.sharing`, `retention.*`, `cookies.*.description`, `third_party.services` | Page content only: they fill the Data Storage, Data Retention, Cookie Policy and Third Parties sections of `/server/privacy` |
+
+**Privacy settings schema contract.** The YAML tree above is the one complete `server.privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others, plus the single scalar `server.privacy.hash_report_ips` (boolean, default `false`; see its row in the security-report rules). Persistence: the tree lives in `{config_dir}/yaml.d/privacy.yml` (file mode `0600`), written atomically (temporary file in the same directory, then rename), or saved from `/server/{admin_path}/privacy` (`PATCH /api/{api_version}/server/{admin_path}/privacy`). Validation, applied identically at load and on every save: booleans are real booleans; `consent.message`, `consent.message_if_sold` and `retention.period` at most 2000 characters; every `description`, `description_suffix_*` and `data.sharing[].data` / `.when` / `.condition` at most 500 characters; button labels and `preferences_text` at most 40; `consent.policy.text` at most 80; `consent.policy.version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy.url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; `cookies.essential.enabled` is always `true` and a different value is rejected. A bad value in the file is the configuration-input case (warn once, use the default); a bad value on a save is rejected with `400 VALIDATION_FAILED` naming the key, and nothing is written. A save takes effect without a restart and is audited as `config.updated` (changed keys, never text values).
 
 ### Built-in privacy text (not configurable)
 
@@ -22800,7 +22802,9 @@ Started: {startup_datetime}
 to interactive commands, and shutdown messages. Everything else is log-file material
 at the appropriate level — a healthy server prints nothing.
 
-**Log format is ALWAYS plain text:**
+**Log content is ALWAYS plain text: no icons, no colors, no ANSI, no box drawing.** The line layout is the kind's configured `format` (`server.logs.{kind}.format`): the default `text` layout below, or one JSON object per line when a kind is configured `json` (the audit log is always JSON Lines); both carry the same undecorated message text. The plain-text rule is about content, not layout, and the stdout/console rules above are separate.
+
+Default `text` layout:
 ```
 2025-01-15 09:00:00 INFO  Server started on :{port}
 2025-01-15 09:00:01 INFO  Database connected
@@ -26227,7 +26231,7 @@ Preferences aren't tied to identity — any two guests who set the same `theme`/
 | 14 | **Import field** | An always-visible field named `code` (textarea or text input, accepts a pasted full URL, query string or short code) in the sync page's own form, `<form method="POST" action="/server/preferences/sync">`, whose only submit button is **Import**. A non-empty `code` is resolved per rule 5 and applied per rule 8, then `303` per rules 9–10; an empty `code` is a no-op. `GET /server/preferences/sync/import` stays for shared links and API parity (rule 5 unchanged). JS may enhance (clipboard paste) but never changes the request |
 | 15 | **Page layout and buttons** | `/server/preferences` is ONE `<form method="POST" action="/server/preferences">` carrying the CSRF token and every section: appearance (`theme`), language (`lang`), cookie-consent and CCPA controls, every `{project_name}_pref_{key}` control — all sections always visible, none collapsed or revealed by a button. A **More preferences** card, outside the form, links every registered preferences page (see "Preferences and Help Hubs"). The form has exactly three action buttons (the header theme toggle is a separate mini-form on other pages and is OMITTED from the header on this page, whose own form carries the theme control; the header markup is otherwise identical on every page): **Save** (submit; applies every changed field, then `303` per rules 9–10), **Cancel** (a link to the rule 10 redirect target; discards unsaved edits, sends no write) and **Reset** (a `type="button"` with `popovertarget` that opens a native HTML `popover` — no JS; the popover holds the warning, an **Erase everything** submit with `action=reset`, and a dismiss control using `popovertargetaction="hide"`; those two belong to Reset, not to the page's button set; forgets the visitor completely: every noncredential cookie this app set — `theme`, `lang`, `{project_name}_pref_*`, `cookie_consent`, `ccpa_opt_out`, `{project_name}_build`, plus any other noncredential cookie the project defines (announcement dismissals, flash messages, age-verification or content-acknowledgment cookies, forwarding preferences) — is deleted (`Max-Age=0`, same `Path`/attributes as rule 8), and the `303` carries `Clear-Site-Data: "storage"` to wipe localStorage/sessionStorage/IndexedDB without JS. Defaults apply and the consent banner returns on the next page. Never deletes session, CSRF or other credential cookies — signing out is a separate action. The popover warning states exactly what is erased. Only Reset confirms — Save and Cancel never ask for confirmation. The popover is styled with CSS, and a direct `POST action=reset` behaves identically on the server). No per-section save buttons and no "Sync", "Export", "Import" or "Show" buttons: sync has its own page. Every other preferences page (`/server/preferences/sync`, `/server/preferences/tokens` where the project has owner tokens, and project pages) is NOT part of this form: each lives on its own page, reached from the More preferences card, and those pages' own forms are exempt from this button limit. Reset never deletes credential cookies: session, CSRF and, when the project defines owner tokens, the owner-token cookie **Button styling and spacing:** Save is the page's only `.btn-primary`; Cancel is `.btn-secondary`; Reset is an outlined `.btn-danger` and sits apart from the other two (its own group at the end of the row with `margin-inline-start: auto`, at least `--space-4` from Cancel, never beside Save as an equal); the tab order is Save, Cancel, Reset. The action row is followed by `--space-6` of space, so it never touches the More preferences card, and no button uses a success color for Save. |
 | 16 | **Web save never `400`** | `400 VALIDATION_FAILED` (rule 11) is API-only. A web `POST /server/preferences` or `POST /server/preferences/sync` always answers `303` (rule 9) — including empty submits, unchecked checkboxes (absent fields), invalid values (dropped) and a bad `code`. The only `4xx` is a missing/invalid CSRF token (`403`), so every preferences form MUST always render the token and post only to the canonical route, never to the `/api/{api_version}/…` mirror |
-| 17 | **Consent and CCPA controls** | The page form's cookie-consent toggles (`consent_preferences`, `consent_analytics`; `essential` is always on and not a field) and the CCPA opt-out toggle (`ccpa_opt_out`, rendered only when `server.privacy.data.sold` is `true`; otherwise absent and never written) are web-form-only controls handled by `POST /server/preferences`, with a hidden `consent_form=1` marker rendered inside the form. They are applied only when `consent_form=1` is present — an unchecked checkbox then means off, while a POST without the marker (the header theme toggle) never touches consent or CCPA. Applying writes `cookie_consent` (JSON per PART 15 consent state, with a fresh timestamp in Unix seconds) and `ccpa_opt_out` with the rule 8 attributes. Import and the API mirror never write them, Reset deletes them (rule 15), and they are never exported (rule 1). The privacy page's own CCPA form is the one other writer of `ccpa_opt_out` (`POST /server/ccpa`), as the cookie banner is the other writer of `cookie_consent` (`POST /server/consent`) |
+| 17 | **Consent and CCPA controls** | The page form's cookie-consent toggles (`consent_preferences`, `consent_analytics`; `essential` is always on and not a field) and the CCPA opt-out toggle (`ccpa_opt_out`, rendered only when `server.privacy.data.sold` is `true`; otherwise absent and never written) are web-form-only controls handled by `POST /server/preferences`, with a hidden `consent_form=1` marker rendered inside the form. They are applied only when `consent_form=1` is present — an unchecked checkbox then means off, while a POST without the marker (the header theme toggle) never touches consent or CCPA. Applying writes `cookie_consent` (JSON per PART 15 consent state, with a fresh timestamp in Unix seconds) and `ccpa_opt_out` with the rule 8 attributes. Import and the API mirror never write them, Reset deletes them (rule 15), and they are never exported (rule 1). The privacy page's own CCPA form is the one other writer of `ccpa_opt_out` (`POST /server/ccpa`), as the cookie banner is the other writer of `cookie_consent` (`POST /server/consent`). Both writers read the same two granular field names, `consent_preferences` and `consent_analytics` (`on` when checked, absent means off): `POST /server/consent` takes `choice` (`accept`, `decline` or `save`) and, for `save`, those two fields; the no-JS fallback of the Manage Preferences dialog is the `/server/privacy` page, which renders the same form inline (`#cookie-preferences`) and posts it to `/server/consent` with `choice=save` |
 | 18 | **Consent gate** | An explicit preference action (Save, Import, an API write) is not itself consent to the Preferences cookie category, and a visitor who has taken no consent action has the category off. `theme`, `lang` and every `{project_name}_pref_{key}` cookie belong to the **Preferences** cookie category, not to the essential one, so import, save and sync set them only on a device whose `cookie_consent` has `preferences: true` (the same per-device consent that is never exported, rule 1). The gate sits in the one shared implementation, after validation and before any cookie is written, for the web routes and the API mirror alike. The gate governs preference WRITES only: a `?lang=` link without consent still sets the language for that one response and writes no cookie, because it is a request parameter, not a preference write. When the category is not accepted (no `cookie_consent` cookie, or `preferences: false`): nothing is written, `applied` is empty, every valid value is reported in `ignored`, and the API `data` carries `"consent_required": true`. The web route still answers `303` (rules 9 and 16), never a `4xx`, and the redirect carries `consent_required=1` as a query parameter that the landing page reads, never stores, and turns into a notice pointing at the cookie-consent toggle of rule 17. An import link opened on a new device therefore applies nothing until that device's visitor accepts Preferences and opens the link again; the server keeps no pending state. While the cookies are absent the page renders with the defaults (the language detected from `Accept-Language`). **The header toggles are gated too.** The no-JavaScript header theme POST and the language switcher are preference writes like any other: with no consent they write nothing, answer `303` with `consent_required=1` (the notice of rule 17 appears) and the theme or language does not change. Only the JS instant preview (the theme block of `static/js/app.js`) may change the `<html>` class for the CURRENT page view, and it stores nothing. **Cookie visibility is one rule for every preference cookie** (`theme`, `lang`, `{project_name}_pref_{key}`): not HttpOnly, because the preview script reads them, and set only after consent; `owner_token` is the one HttpOnly cookie in this family |
 
 **Page layout (`/server/preferences`) — one form, one Save, always visible, then the More preferences card:**
@@ -27367,7 +27371,7 @@ func renderFallbackError(w http.ResponseWriter, r *http.Request, status int) {
 
 ### Admin Layout (`admin.tmpl`)
 
-Admin-panel-only — the full admin layout specification (header with search and notifications, collapsible sidebar, dashboard mockups, breadcrumbs, compact footer) lives in PART 28. When the admin panel is disabled (the default), `admin.tmpl` and the `partial/admin/*` partials are not built.
+Admin-panel-only — the full admin layout specification (header with notifications and the admin menu, collapsible sidebar, dashboard mockups, breadcrumbs, compact footer) lives in PART 28. When the admin panel is disabled (the default), `admin.tmpl` and the `partial/admin/*` partials are not built.
 
 ### Shared Theme Classes
 
@@ -29819,8 +29823,8 @@ func handleConsent(w http.ResponseWriter, r *http.Request) {
         // Essential only
     case "save":
         // Granular preferences from the Manage Preferences form
-        consent.Preferences = r.FormValue("preferences") == "on"
-        consent.Analytics = r.FormValue("analytics") == "on"
+        consent.Preferences = r.FormValue("consent_preferences") == "on"
+        consent.Analytics = r.FormValue("consent_analytics") == "on"
     }
     b, _ := json.Marshal(consent)
     http.SetCookie(w, &http.Cookie{
@@ -30384,8 +30388,8 @@ Language is detected automatically and changed in Preferences. It is never a hea
         <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <input type="hidden" name="choice" value="save">
         <label><input type="checkbox" checked disabled> Essential cookies (always on)</label>
-        <label><input type="checkbox" name="preferences" {{ if .Consent.Preferences }}checked{{ end }}> Preference cookies</label>
-        <label><input type="checkbox" name="analytics" {{ if .Consent.Analytics }}checked{{ end }}> Analytics cookies</label>
+        <label><input type="checkbox" name="consent_preferences" {{ if .Consent.Preferences }}checked{{ end }}> Preference cookies</label>
+        <label><input type="checkbox" name="consent_analytics" {{ if .Consent.Analytics }}checked{{ end }}> Analytics cookies</label>
         <button type="submit">Save Cookie Preferences</button>
       </form>
     </div>
@@ -38804,7 +38808,7 @@ jobs:
 | **Excluded paths** | `.github/trufflehog-exclude.txt` (the same path on every provider), passed as `--exclude-paths=.github/trufflehog-exclude.txt`. One regex per line, no comments (it is a data file). It lists ONLY files that are not production code: `^go\.sum$` (dependency hashes), `(^|/)testdata/` (test fixtures) and `^AI\.md$` (the read-only copy of this specification, which carries example values; the template repository scans the original itself). Source, test code, docs, configuration and the exclude file itself are never listed. Adding a path needs a reason in the commit message. Everything else is handled by the placeholder rule or the allowlist below |
 | **Test fixtures** | Fixtures live ONLY in `testdata/` (the one directory the exclude file lists). Their values are obviously fake (`EXAMPLE`, `xxxx`, `{placeholder}`) and never a real credential, because that directory is not scanned. A test that needs a credential-shaped string builds it at run time in the test code, which IS scanned |
 | **Allowlist** | Only a reviewed true false positive in project code or a test fixture, with truffleHog's inline `trufflehog:ignore` comment on that line. There is no root config file for it |
-| **Other providers** | GitLab and Jenkins run the same contract in Docker: `trufflehog git file://. --since-commit HEAD~1 --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail` for a range, `trufflehog git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail` for the full history |
+| **Other providers** | GitLab and Jenkins run the same contract in Docker: `trufflehog git file://. --since-commit HEAD~1 --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail` for a range, `trufflehog git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail` for the full history. A GitLab merge-request pipeline is a range scan from `$CI_MERGE_REQUEST_DIFF_BASE_SHA` (`--since-commit`, `verified,unknown`), because GitLab sets `CI_COMMIT_BEFORE_SHA` to all zeros in every merge-request pipeline; only scheduled and new-branch pipelines fall back to the full-history scan |
 
 ## Release Workflow — Stable (GitHub Actions)
 
@@ -40936,7 +40940,9 @@ secret-scan:
     GIT_DEPTH: "0"
   script:
     - |
-      if [ "$CI_PIPELINE_SOURCE" = "schedule" ] || [ -z "$CI_COMMIT_BEFORE_SHA" ] || [ "$CI_COMMIT_BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "$CI_MERGE_REQUEST_DIFF_BASE_SHA" ]; then
+        trufflehog git file://. --since-commit "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail
+      elif [ "$CI_PIPELINE_SOURCE" = "schedule" ] || [ -z "$CI_COMMIT_BEFORE_SHA" ] || [ "$CI_COMMIT_BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
         trufflehog git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail
       else
         trufflehog git file://. --since-commit "$CI_COMMIT_BEFORE_SHA" --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail
@@ -47612,7 +47618,7 @@ func RegisterAdminRoutes(r *mux.Router) {
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ HEADER                                                                   │
 │ ┌─────────────────────────────────────────────────────────────────────┐ │
-│ │ Logo/Title          Search...              [Status] [User] [Logout] │ │
+│ │ Logo/Title                                     [Status] [User] [Logout] │ │
 │ └─────────────────────────────────────────────────────────────────────┘ │
 ├──────────────┬──────────────────────────────────────────────────────────┤
 │   SIDEBAR    │                    MAIN CONTENT                          │
@@ -48215,9 +48221,48 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `/server/{admin_path}/logs/audit` | GET | Audit Log | Searchable audit entries |
 | `/server/{admin_path}/compliance` | GET | Compliance | Compliance standards, score and controls |
 | `/server/{admin_path}/security/reports` | GET | Security Reports | Researcher report triage list |
+| `/server/{admin_path}/{admin_username}/profile` | GET | Admin Profile | The signed-in admin's own profile and API token regeneration |
+| `/server/{admin_path}/{admin_username}/preferences` | GET | Admin Preferences | The signed-in admin's own preferences (theme, language) |
 | `/server/{admin_path}/notifications` | GET | Notifications | Admin push settings (only when IDEA.md requires closed-app notifications) |
 
 **Page registry and HTML action registry are distinct.** This table is the exhaustive registry of mounted HTML admin pages; every listed page route is `GET`. The union of explicit-method HTML action rows in the owning feature contracts is the canonical action registry: each non-`GET`/`HEAD` server-rendered action is a separate row with its exact path and method, owning page/action, form fields, CSRF requirement, content type/encoding, and paired API route (or `N/A`). A form may `POST` to the same path as its `GET` page; list both methods as separate rows. Every mutating HTML form is `POST` and CSRF-protected. No action may be prose-only or inferred from an API route, and no unlisted action route may be mounted. Route tests compare all mounted page and action registrations with their respective inventories. **Auth and body format — these WEB routes are NOT the same handler as the API mirror below.** Every page and action is session-cookie authenticated (admin login session, see "Authentication Methods by Route Family" above); mutations use plain HTML `<form method="post" enctype="application/x-www-form-urlencoded">` submissions (a form that carries a file, such as the Branding image upload, uses `enctype="multipart/form-data"` and is still a plain form) — never JSON-only (no `ShouldBindJSON`-only handler), per PART 16 "No-JS-first": the admin panel MUST be fully usable with JavaScript disabled. The separate `/api/{api_version}/server/{admin_path}/{section}/*` routes are the machine-readable mirror: JSON body, `Authorization: Bearer adm_*` token, no session cookie. Do not point a WEB form at the Bearer-only API route or reuse one handler for both — a browser form POST has no `Authorization` header and will 401 against a Bearer-only endpoint.
+#### Admin web actions (HTML, no JavaScript)
+
+**Every row is a form `POST` from an admin session** (cookie `admin_session`, CSRF token, `application/x-www-form-urlencoded` unless the row says `multipart/form-data`), answers `303` back to the page, and calls the same service as the paired API route. A settings form is a `POST` to the same path as its `GET` page and submits the setting keys of that page's Settings table verbatim as field names; a toggle is a checkbox preceded by a hidden `0` field of the same name. A destructive row carries a typed `confirm` field. Sections whose feature contract has its own web-action table (Setup, Tor and I2P, Updates, compliance, profile security) keep those rows there; together they are the action registry, and a form with no row in any of them must not be mounted.
+
+| Web action | Form fields | Paired API route |
+|------------|-------------|------------------|
+| `POST /server/{admin_path}/settings` | the keys of the Settings table (`[Save All]`) | `PATCH /api/{api_version}/server/{admin_path}/settings` |
+| `POST /server/{admin_path}/branding` | the branding fields; the logo and favicon files make it `multipart/form-data` | `PATCH /api/{api_version}/server/{admin_path}/branding` |
+| `POST /server/{admin_path}/network` | `server.address`, `server.port`, `server.trusted_proxies` | `PATCH /api/{api_version}/server/{admin_path}/network` |
+| `POST /server/{admin_path}/privacy` | the `server.privacy.*` fields | `PATCH /api/{api_version}/server/{admin_path}/privacy` |
+| `POST /server/{admin_path}/network/geoip` | the country policy fields | `PATCH /api/{api_version}/server/{admin_path}/network/geoip` |
+| `POST /server/{admin_path}/network/geoip/update` | none | `POST /api/{api_version}/server/{admin_path}/network/geoip/update` |
+| `POST /server/{admin_path}/network/blocklists` | the blocklist settings | `PATCH /api/{api_version}/server/{admin_path}/network/blocklists` |
+| `POST /server/{admin_path}/network/blocklists/update` | none (all sources) | `POST /api/{api_version}/server/{admin_path}/network/blocklists/update` |
+| `POST /server/{admin_path}/ssl` | the SSL settings (`enabled`, `letsencrypt.*`, domains) | `PATCH /api/{api_version}/server/{admin_path}/ssl` |
+| `POST /server/{admin_path}/ssl/renew` | none | `POST /api/{api_version}/server/{admin_path}/ssl/renew` |
+| `POST /server/{admin_path}/email` | the SMTP settings | `PATCH /api/{api_version}/server/{admin_path}/email` |
+| `POST /server/{admin_path}/email/test` | `to` (recipient) | `POST /api/{api_version}/server/{admin_path}/email/test` |
+| `POST /server/{admin_path}/web` | the web-section fields | `PATCH /api/{api_version}/server/{admin_path}/web` |
+| `POST /server/{admin_path}/web/robots` | the robots fields | `PATCH /api/{api_version}/server/{admin_path}/web/robots` |
+| `POST /server/{admin_path}/web/security` | the `security.txt` fields | `PATCH /api/{api_version}/server/{admin_path}/web/security` |
+| `POST /server/{admin_path}/web/well-known` | the well-known fields | `PATCH /api/{api_version}/server/{admin_path}/web/well-known` |
+| `POST /server/{admin_path}/scheduler/{id}` | `schedule` (a preset or a cron expression) | `PATCH /api/{api_version}/server/{admin_path}/scheduler/{id}` |
+| `POST /server/{admin_path}/scheduler/{id}/run` | none | `POST /api/{api_version}/server/{admin_path}/scheduler/{id}/run` |
+| `POST /server/{admin_path}/scheduler/{id}/enable` | none | `POST /api/{api_version}/server/{admin_path}/scheduler/{id}/enable` |
+| `POST /server/{admin_path}/scheduler/{id}/disable` | none | `POST /api/{api_version}/server/{admin_path}/scheduler/{id}/disable` |
+| `POST /server/{admin_path}/backup` | `password` (optional, encrypts the archive) | `POST /api/{api_version}/server/{admin_path}/backup` |
+| `POST /server/{admin_path}/backup/restore` | `backup_file`, `password` and `scheduled_backup_password` when encrypted, `confirm` (the typed word `RESTORE`) | `POST /api/{api_version}/server/{admin_path}/backup/restore` |
+| `POST /server/{admin_path}/backup/{id}/delete` | none | `DELETE /api/{api_version}/server/{admin_path}/backup/{id}` |
+| `POST /server/{admin_path}/logs/{type}/clear` | `confirm` (the typed word `CLEAR`); `audit` is refused | `DELETE /api/{api_version}/server/{admin_path}/logs/{type}` |
+| `POST /server/{admin_path}/security/reports/{tracking_id}` | `status`, `severity`, `researcher_comment`, `disclosure_date` | `PATCH /api/{api_version}/server/{admin_path}/security/reports/{tracking_id}` |
+| `POST /server/{admin_path}/{admin_username}/profile` | `username`, `email`, `notification_email`, and `current_password` when an address changes | `PATCH /api/{api_version}/server/{admin_path}/{admin_username}/profile` |
+| `POST /server/{admin_path}/{admin_username}/profile/token` | none (regenerates the token this admin's session maps to; the value is shown once) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/token` |
+| `POST /server/{admin_path}/{admin_username}/preferences` | the preference fields of the page | `PATCH /api/{api_version}/server/{admin_path}/{admin_username}/preferences` |
+
+A HYBRID admin page that has no row here and no paired API route (Security Reports excepted, which has its own contract) is read-only; a project that adds a form to such a page adds its row to the `### Page routes` table of IDEA.md.
+
 ### System Users Page (`/server/{admin_path}/system-users`)
 
 **Read-only view of the `system_users` table (PART 8 → Per-System-User Tokens). Accounts are operating-system accounts; the panel never creates, edits, or deletes them.**
@@ -49068,7 +49113,7 @@ The admin panel MUST include a scheduler section with:
 | `/api/{api_version}/server/{admin_path}/setup/services` | POST | Configure services (Step 5) |
 | `/api/{api_version}/server/{admin_path}/setup/complete` | POST | Complete setup wizard (Step 6) |
 
-**Setup web actions (HTML, no JavaScript).** Every row is a form `POST` (CSRF plus the hidden `setup_token`, form-encoded) that calls the same service as the API route of the same name and answers `200` with the next wizard page at the same URL (never a redirect, so no token travels in a URL).
+**Setup web actions (HTML, no JavaScript).** Every row except the first is a form `POST` (CSRF plus the hidden `setup_token`, form-encoded) that calls the same service as the API route of the same name and answers `200` with the next wizard page at the same URL (never a redirect, so no token travels in a URL). The first row, `POST /server/{admin_path}/setup`, is the explicit token-entry exception: its visible `setup_token` field carries the token the operator typed and it has no CSRF field, because the token is itself the credential and no cookie or hidden value exists yet; a missing or wrong token fails exactly like an invalid Bearer setup token.
 
 | Web action | Form fields | Paired API route |
 |------------|-------------|------------------|
@@ -49234,6 +49279,7 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 | `/api/{api_version}/server/{admin_path}/scheduler/{id}/run` | POST | Run task now |
 | `/api/{api_version}/server/{admin_path}/scheduler/{id}/enable` | POST | Enable task |
 | `/api/{api_version}/server/{admin_path}/scheduler/{id}/disable` | POST | Disable task |
+| `/api/{api_version}/server/{admin_path}/scheduler/{id}/history` | GET | Get execution history (newest first, paginated) |
 
 ### Admin - Backup (`/api/{api_version}/server/{admin_path}/backup/`)
 
