@@ -21425,6 +21425,8 @@ Need additional compatible endpoints?"
 | `data.id` | If created | ID of created/affected resource |
 | `data.message` | No | Human-readable status message |
 
+A response body written in a route table or contract as `200 { ... }`, `201 { ... }` or `200 with the saved object` is the `data` payload only: the envelope above always wraps it (`{ "ok": true, "data": { ... } }`), except on the routes the `ok` row exempts. A row that says `204` has no body and no envelope.
+
 #### Error Response
 
 **Canonical default error shape — used by API routes unless a route defines a protocol-specific response contract (PART 9, PART 11, PART 14, PART 16).** The HTTP status code carries the status; do not duplicate it in the body.
@@ -30706,7 +30708,7 @@ server:
 | `/api/{api_version}/server/help` | GET | Help page (JSON, no auth): `title`, `content` (Markdown source of `server.pages.help.content` in the resolved request language, falling back as above), `format` (always `markdown`) and `pages` (the registered help pages, each `{title, path}`, in hub order) |
 | `/api/{api_version}/server/help/mcp` | GET | MCP help (JSON, no auth; the same content as the help page): `enabled`, `url`, `aliases`, `auth`, `tools` and `project` — field names are fixed, see "/server/help/mcp" |
 | `/api/{api_version}/server/terms` | GET | Terms of service (JSON, no auth): `title`, `content` (the source of `server.branding.content.terms` for the request's language, or the built-in terms in Markdown when there is no entry) and `format` (`markdown`, `html` or `text`) |
-| `/api/{api_version}/server/dpo` | GET | DPO contact (JSON): `name`, `email`, `privacy_url` (absolute; `null` when no request origin or configured domain resolves, because no origin is ever invented) |
+| `/api/{api_version}/server/dpo` | GET | DPO contact (JSON): `name`, `email`, `privacy_url` (absolute, built from the same origin as every other generated URL: the request origin, else the `{fqdn}` order including its machine-hostname fallbacks; `null` only when `{fqdn}` is unresolved too, because no origin is ever invented) |
 | `/api/{api_version}/server/security` | GET | Security overview (JSON, no auth): `contacts` (ordered list of `{type, value}` in RFC 9116 preference order: `github` with the private-vulnerability-reporting URL, `contact_form` with the absolute `/server/contact?security_id={id}` URL for the current id, `email` with the CC address; a channel that is not configured is omitted), `expires`, `pgp` (`{available, url, fingerprint}`: `url` is the absolute `/.well-known/pgp-key.asc` URL and `fingerprint` the 40-character uppercase hex v4 fingerprint without spaces; `available: false` with both `null` when no keypair exists), `policy_url`, `thanks_url`, `report_url` (the absolute `/server/contact` URL without `security_id`, for terms violations, DMCA notices and privacy requests; omitted when `server.pages.contact.enabled` is false) When no safe request origin resolves (PART 8), `policy_url`, `thanks_url`, `report_url` and `pgp.url` are `null` and the `contact_form` contact is omitted: an origin is never invented. |
 | `/api/{api_version}/server/security/policy` | GET | Disclosure policy (JSON, no auth): `policy` (Markdown) |
 | `/api/{api_version}/server/security/thanks` | GET | Hall of fame (JSON, no auth): `entries` (list of `{credit, date, severity}`; `credit` is the stored credit string, `date` is `disclosed_on` as an ISO 8601 date `YYYY-MM-DD`, `severity` is `critical`, `high`, `medium`, `low` or `informational`; newest first, `[]` when empty) |
