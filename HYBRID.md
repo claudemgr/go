@@ -5817,8 +5817,8 @@ PLATFORMS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,win
 REGISTRY ?= ghcr.io/$(shell printf '%s' '$(PROJECT_ORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 # Resource limits for build containers
-# 6g, not 4g: a full test run with the complete DNS provider validation is killed (exit 137) at 4g and passes at 6g
-DOCKER_MEM  ?= 6g
+# 8g, not 4g or 6g: a full test run is killed (exit 137) at 4g; `govulncheck` alone has peaked near 8.4 GiB with an unbounded heap, so the Go gate bounds it with GOMEMLIMIT (a soft heap limit, 4GiB) and 8g leaves room for the rest of the run
+DOCKER_MEM  ?= 8g
 DOCKER_CPUS ?= 2
 
 # CPU weight under contention (Docker's default is 1024): a build never starves the host's other work
@@ -5966,7 +5966,7 @@ test:
 		go mod download && \
 		go vet ./... && \
 		staticcheck ./... && \
-		govulncheck ./... && \
+		GOMEMLIMIT=4GiB govulncheck ./... && \
 		if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi && \
 		mkdir -p \$$COVDIR/data && \
 		TMPDIR=\$$COVDIR go test -v -cover ./... -args -test.gocoverdir=\$$COVDIR/data && \
@@ -27934,7 +27934,7 @@ Mobile:
   </div>
 </header>
 
-<!-- Slide-in panel for mobile: SAME links as .nav-links, solid background, after </header> -->
+<!-- Slide-in panel for mobile: SAME links as .nav-links, solid background; a sibling after <main> in <body> (body order: "Body and Page-Chrome Conformance") -->
 <div class="nav-panel" id="nav-panel">
   <label for="nav-toggle" class="nav-close" aria-label="Close menu">✕</label>
   <a href="/" aria-current="page">Home</a>
@@ -30333,17 +30333,17 @@ These rules tighten "Header Layout" above. A header that breaks one of them is a
 
 ### Body and Page-Chrome Conformance
 
-These rules tighten the document skeleton. A page that breaks one of them is a defect, and the page conformance test asserts each.
+These rules tighten the document skeleton of the public pages. The admin tree keeps its own chrome ("Page Shell, Hubs and Uniformity") and follows rules 2 to 7 with `admin.css` in place of `public.css`. A page that breaks one of them is a defect, and the page conformance test asserts each.
 
 | No. | Rule |
 |-----|------|
-| 1 | **`<body>` children, in this order, and nothing else:** (1) the two skip links; (2) the site-wide announcement banner, when rendered, then `.banner-dock` (always rendered; the consent banner and the update banner live in it, "Banner dock"); (3) the `nav-checkbox`, when a drawer exists; (4) `<header class="site-header">`; (5) `.nav-panel` and `.nav-overlay`, when a drawer exists; (6) ONE `<main id="main-content">`; (7) ONE `<footer class="site-footer">`; (8) the toast region and every `<dialog>`, after the footer; (9) ONE `<script>` element, the last. No wrapper `<div>` around header, main and footer: the sibling selectors of the drawer and the flex column of rule 3 need them to be direct children of `<body>` |
+| 1 | **`<body>` children, in this order, and nothing else:** (1) the two skip links; (2) the site-wide announcement banner, when rendered, then `.banner-dock` (always rendered; the consent banner and the update banner live in it, "Banner dock"); (3) the `nav-checkbox`, when a drawer exists; (4) `<header class="site-header">`; (5) ONE `<main id="main-content">`; (6) ONE `<footer class="site-footer">`; (7) `.nav-panel` and `.nav-overlay`, when a drawer exists, as siblings after `<main>` ("Drawer containment"); (8) the toast region and every `<dialog>`; (9) ONE `<script>` element, the last. No wrapper `<div>` around header, main and footer: the sibling selectors of the drawer and the flex column of rule 3 need them to be direct children of `<body>` |
 | 2 | **`<body>` attributes:** `class` only, holding at most one page hook (`page-{name}`, no rule of its own). Page data never sits in a `body` attribute (no `data-json`, no `data-widget`, no toast durations): configuration that `app.js` needs sits on the element it configures (the toast region), and data the visitor sees is rendered as content |
 | 3 | **`<body>` layout:** `body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }`, `main { flex: 1 0 auto; }` (by `#main-content`, not by element name, rule 14 of the header table) and the footer follows the content without a spacer element. At a 320 px viewport, with the drawer closed, the document is never wider than the viewport on any page (`scrollWidth <= clientWidth`): a wider page is a defect found by the test, not tuned away with `overflow-x: hidden` on `body` |
 | 4 | **Headings and brand:** the brand is a link, never a heading. The first heading is the one `<h1 class="page-title">`; the `<h1>`, the brand text and the first card `<h2>` never repeat the same word or phrase (a home page whose brand, `<h1>` and first card are all "Search" is a defect): the `<h1>` names the page and each `<h2>` names what its card does |
 | 5 | **Skip-link targets** `#main-content` and `#navigation` each exist exactly once on the page they are on; a skip link whose target is missing is a defect |
 | 6 | **Footer:** ONE `.site-footer` with the content of "Default Application Footer (Always Shown)"; the footer is a block of its own, not a `<p>` stack inside a page container, and it carries no install wording (header rule 8) |
-| 7 | **Stylesheets:** `common.css`, `components.css` and `public.css` only; a selector that matches no element of any page rendered by the conformance test is dead and is removed; `!important` appears only in the `prefers-reduced-motion` and print blocks |
+| 7 | **Stylesheets:** `common.css`, `components.css` and `public.css` only (on admin pages `admin.css` replaces `public.css`); a selector that matches no element of any page rendered by the conformance test is dead and is removed; `!important` appears only in the `prefers-reduced-motion` and print blocks |
 
 ### Language Selection
 
@@ -49414,8 +49414,8 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 | `/api/{api_version}/server/{admin_path}/ssl` | GET | Get SSL settings |
 | `/api/{api_version}/server/{admin_path}/ssl` | PATCH | Update SSL settings |
 | `/api/{api_version}/server/{admin_path}/ssl/renew` | POST | Force renewal of an app-managed certificate (`{config_dir}/ssl/letsencrypt/{fqdn}/`); a system-managed (`/etc/letsencrypt`) or user-managed local certificate is not renewed by the app and answers `409 CONFLICT` naming the source. The renewal is synchronous (bounded by 60 seconds): `200` with `{ "renewed": true, "expires_at": "RFC 3339" }`, or `502 RENEWAL_FAILED` with the ACME error class (never provider secrets); the failure also fires the `ssl_renewal_failed` event |
-| `/api/{api_version}/server/{admin_path}/ssl/dns-credentials` | GET | The DNS-01 credential status: `{ "provider": "cloudflare", "variables": [ { "name": "CF_DNS_API_TOKEN", "set": true } ], "validated_at": "…" | null }`: the variable NAMES the provider needs and whether each is set, never a value |
-| `/api/{api_version}/server/{admin_path}/ssl/dns-credentials` | PATCH | Write-only credentials: body `{ "credentials": { "CF_DNS_API_TOKEN": "…" }, "clear": false, "admin_token": "…" }`. Needs the admin token, re-entered (the sensitive-operation flow); an omitted name is unchanged, `null` removes one, `clear: true` removes all; values are plain strings of at most 4096 characters, and a name the provider does not use or a missing `dns_provider` answers `422`. The values are stored encrypted in `secrets.yml` exactly as the DNS-01 credential contract says, are never echoed or logged, and the audit event `config.updated` names the changed variable names only. A change clears `validated_at`. Answers `200 { "saved": true, "variables": [ { "name": "…", "set": true } ] }` with no values |
+| `/api/{api_version}/server/{admin_path}/ssl/dns-credentials` | GET | The DNS-01 credential status: `{ "provider": "cloudflare", "variables": [ { "name": "CF_DNS_API_TOKEN", "set": true } ], "validated_at": "…" | null }`: the NAMES of the variables that are configured (`set: true`) and, for a provider of the form-prefill table, its known names that are not set yet (`set: false`); lego publishes no runtime field list, so the list is never claimed to be complete; never a value |
+| `/api/{api_version}/server/{admin_path}/ssl/dns-credentials` | PATCH | Write-only credentials: body `{ "credentials": { "CF_DNS_API_TOKEN": "…" }, "clear": false, "admin_token": "…" }`. Needs the admin token, re-entered (the sensitive-operation flow); an omitted name is unchanged, `null` removes one, `clear: true` removes all; values are plain strings of at most 4096 characters, and any name matching `^[A-Z][A-Z0-9_]{0,63}$` is accepted (lego decides which names matter, there is no provider catalog); a malformed name or a missing `dns_provider` answers `422`. After saving, the provider is constructed as in the Validation rule (no DNS record is touched) and a variable that lego reports missing or invalid comes back in a `warnings` list as its NAME only. The values are stored encrypted in `secrets.yml` exactly as the DNS-01 credential contract says, are never echoed or logged, and the audit event `config.updated` names the changed variable names only. A change clears `validated_at`. Answers `200 { "saved": true, "variables": [ { "name": "…", "set": true } ], "warnings": [] }` with no values |
 | `/api/{api_version}/server/{admin_path}/security/ratelimit` | GET | Get rate limit settings |
 | `/api/{api_version}/server/{admin_path}/security/ratelimit` | PATCH | Update rate limit settings |
 
