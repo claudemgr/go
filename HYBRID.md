@@ -8809,8 +8809,10 @@ myapp is running (PID 12345)
 
 | Exit Code | Meaning | When |
 |-----------|---------|------|
-| `0` | Healthy | Server running and responding |
-| `1` | Unhealthy | Server not running, not responding, or error |
+| `0` | Healthy | The health endpoint answers healthy (and, where a PID file is used, the recorded process is alive) |
+| `1` | Degraded or unhealthy | Not running, not responding, the health endpoint reports degraded or unhealthy, or the health query failed |
+
+**--status per platform:** health is always asked of the health endpoint, and the exit code follows the health result alone. On Unix outside a container the PID file adds the process line (`running (PID n)`, or not running when the PID is stale or absent); a container has no PID file, so health alone decides; on Windows the Service Control Manager state is shown next to the health result, and a failed SCM query shows `unknown` without changing the exit code (see "Containers and Windows: no PID file").
 
 **Used for Docker/compose healthcheck:**
 ```yaml
@@ -21432,7 +21434,7 @@ See the **"Themes (NON-NEGOTIABLE - PROJECT-WIDE)"** section for the complete th
    - Default to dark if no preference set
 
 2. **Theme Switching:**
-   - Provide theme toggle in UI (light/dark/auto)
+   - Provide the theme control in the UI: one cycle button in the header (the server-computed next mode, dark → light → auto → dark) and the three named choices (light, dark, auto) on the Preferences page
    - Store preference in the `theme` cookie (server-readable)
    - Apply theme class to root element (`theme-light`, `theme-dark`)
    - NO page reload required
@@ -25245,12 +25247,10 @@ No JS required — the button is a real form submit whose target is the server-c
     </div>
     <a href="/server/preferences" class="dropdown-item" role="menuitem">Preferences</a>
     <div class="dropdown-divider" role="separator"></div>
-    <form action="/server/preferences" method="POST" class="dropdown-item theme-toggle">
+    <form action="/server/preferences" method="POST" class="dropdown-item theme-toggle-form">
       <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
-      Theme:
-      <button type="submit" name="theme" value="dark">Dark</button> |
-      <button type="submit" name="theme" value="light">Light</button> |
-      <button type="submit" name="theme" value="auto">Auto</button>
+      <input type="hidden" name="theme" value="{{ nextTheme .Theme }}">
+      <button type="submit" class="theme-button" aria-label="Switch theme (currently {{ .Theme }})">Theme: {{ .Theme }}</button>
     </form>
     <div class="dropdown-divider" role="separator"></div>
     <a href="/server/help" class="dropdown-item" role="menuitem">Help</a>
@@ -25298,7 +25298,7 @@ No JS required — the button is a real form submit whose target is the server-c
   border: 1px solid var(--color-border);
   border-radius: 6px;
   box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-  z-index: 1000;
+  z-index: var(--z-dropdown);
 }
 
 .dropdown-item {
@@ -27511,30 +27511,17 @@ func nextTheme(current string) string {
 ```
 
 ```javascript
-// Instant-preview enhancement only - the real POST still happens on submit,
-// since an admin user's preference is persisted server-side (DB), not just a
-// cookie, and must reach the server either way. Recomputes the next mode from
-// the LIVE <html> class on every click rather than trusting the form's hidden
-// value (rendered once at page load, and stale after the first JS-driven
-// switch) - this is what keeps repeated clicks cycling instead of sticking
-// after the first one.
-const THEME_CYCLE = ['dark', 'light', 'auto'];
-
-function currentTheme() {
-  const match = document.documentElement.className.match(/theme-(dark|light|auto)/);
-  return match ? match[1] : 'dark';
-}
-
-function setTheme(theme) {
-  document.documentElement.className = `theme-${theme}`;
-}
+// Instant-preview enhancement only (a block of the external static/js/app.js) - the real POST still happens on submit.
+// The form's hidden `theme` value is the server-computed next mode (nextTheme()), so the preview applies exactly the
+// value the server is about to store and never recomputes a cycle of its own. The submit reloads the page, so the
+// value is never stale. `auto` = the `theme-auto` class, whose CSS follows prefers-color-scheme.
+const THEMES = ['dark', 'light', 'auto'];
 
 document.querySelectorAll('.theme-toggle-form').forEach((form) => {
   form.addEventListener('submit', () => {
-    // Does NOT call preventDefault() - the form still submits normally so the
-    // server persists the new value and re-renders with the correct next target.
-    const next = THEME_CYCLE[(THEME_CYCLE.indexOf(currentTheme()) + 1) % THEME_CYCLE.length];
-    setTheme(next);
+    // Does NOT call preventDefault() - the form still submits normally so the server persists the value and re-renders.
+    const next = form.elements.theme.value;
+    if (THEMES.includes(next)) document.documentElement.className = `theme-${next}`;
   });
 });
 ```
@@ -28482,7 +28469,7 @@ the hex values from `ThemePaletteDark`/`ThemePaletteLight`.
 ```
 
 **Theme Switching:**
-- Provide theme toggle in UI (☀️ Light / 🌙 Dark / 🔄 Auto) as a POST form that sets the `theme` cookie (public) or saves the DB preference (admin) - works without JS
+- Provide the theme control in the UI (one cycle button in the header whose icon shows the current mode, ☀️ Light / 🌙 Dark / 🔄 Auto, and the three named choices on the Preferences page) as a POST form that sets the `theme` cookie (public) or saves the DB preference (admin) - works without JS
 - Apply theme class to `<html>` element: `theme-light`, `theme-dark`, `theme-auto`
 - The toggle's target is always the NEXT mode computed server-side from the
   current preference (`nextTheme()`, dark → light → auto → dark) - never a
@@ -29243,7 +29230,9 @@ messages:
 | End date | `web.announcements.messages[].end` | When to stop showing (ISO 8601) |
 | Dismissible | `web.announcements.messages[].dismissible` | Allow users to dismiss |
 
-When the admin panel is enabled (PART 28) announcements are also manageable at `/server/{admin_path}/announcements`.
+When the admin panel is enabled (PART 28) announcements are also manageable at `/server/{admin_path}/announcements`, the form of the elements above.
+
+**Announcements API contract.** The page and `GET` and `PATCH` `/api/{api_version}/server/{admin_path}/announcements` read and write exactly `web.announcements` (`enabled` and `messages`), and the keys of one message are `id`, `type`, `title`, `message`, `start`, `end` and `dismissible` as in "Announcement Structure". A save replaces the whole message list and writes the configuration file, and the change is live at once (the hot reload of PART 12), so the file and the page never disagree. Validation answers `422` for a missing or duplicate `id`, a `type` outside `warning`, `info`, `error` and `success`, a `start` or `end` that is not ISO 8601, or an `end` not after `start`; the web form posts the same keys and a JSON body nests them as in the YAML. Every save is audited as `config.updated`. A banner a visitor dismissed stays dismissed while its `id` is unchanged.
 
 ## CORS
 
@@ -29913,7 +29902,7 @@ The opt-out is a POST form on the privacy page; the server sets the `ccpa_opt_ou
   width: 100%;
   background: var(--color-primary);
   color: white;
-  z-index: 9999;
+  z-index: var(--z-banner);
 }
 
 /* Base: Mobile styles - stacked, centered */
@@ -34109,7 +34098,7 @@ groups:
 {project_name} --maintenance backup test [file]
 ```
 
-`backup test` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (chosen by the UTC date in the file name, "Default archive selection") and also tests the daily and hourly incrementals when present, each together with its base: every file the next restore could use (incrementals have fixed names without a date, so they are tested when present, never "dated"). An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. It first authenticates and decrypts the ciphertext when the archive is encrypted (the manifest is inside it), then extracts into a temporary directory and verifies every content file against `manifest.json` `sha256`, reports each result and removes the temporary directory.
+`backup test` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (chosen by the UTC date in the file name, "Default archive selection") and also tests the daily and hourly incrementals when present, each together with its base: every file the next restore could use (incrementals have fixed names without a date, so they are tested when present, never "dated"). An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. A named archive replaces that default: `file` (CLI) and `backup_file` (web and API) test exactly the named archive, an incremental together with its base, and nothing else; only an omitted name tests the whole default set. The run uses ONE password for every encrypted archive of the set (the one supplied, or `{PROJECT_NAME}_BACKUP_PASSWORD`). A restorable pair shares one password but different pairs may not ("Password change"), so an archive that password cannot open is reported as failed with the reason `password_mismatch`, never skipped and never passed, the other archives are still verified and the overall result is failed; test that archive on its own by naming it and giving its own password. It first authenticates and decrypts the ciphertext when the archive is encrypted (the manifest is inside it), then extracts into a temporary directory and verifies every content file against `manifest.json` `sha256`, reports each result and removes the temporary directory.
 
 ### Backup Contents
 
@@ -44948,7 +44937,7 @@ server:
   background: var(--color-primary);
   color: white;
   padding: 8px 16px;
-  z-index: 100;
+  z-index: var(--z-tooltip);
   transition: top 0.3s;
 }
 
@@ -47976,7 +47965,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | **Revocation** | Admin can revoke individual passkeys |
 | **Backup** | A fresh recovery-key set is returned once per new passkey registration and must be acknowledged before that passkey can log in |
 
-**Admin passkey ceremony:** `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` verifies the current password, creates a single-use server-side WebAuthn challenge bound to the admin and expected origin/RP ID, and returns options plus an opaque challenge ID (five-minute expiry). `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/register` consumes that challenge, validates attestation, origin, RP ID, user verification and credential uniqueness, stores the credential as `pending_ack`, and returns a fresh recovery-key set and opaque `acknowledgement_id` ONCE. The passkey cannot authenticate until the admin acknowledges saving the keys at `POST /server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` (CSRF-protected web form) or `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` (Bearer-authenticated API); the pending credential expires after 15 minutes. Invalid, expired, replayed, or mismatched challenges fail closed.
+**Admin passkey ceremony:** `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` verifies the re-entered admin token, creates a single-use server-side WebAuthn challenge bound to the admin and expected origin/RP ID, and returns options plus an opaque challenge ID (five-minute expiry). `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/register` consumes that challenge, validates attestation, origin, RP ID, user verification and credential uniqueness, stores the credential as `pending_ack`, and returns a fresh recovery-key set and opaque `acknowledgement_id` ONCE. The passkey cannot authenticate until the admin acknowledges saving the keys at `POST /server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` (CSRF-protected web form) or `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` (Bearer-authenticated API); the pending credential expires after 15 minutes. Invalid, expired, replayed, or mismatched challenges fail closed.
 
 
 **Pending credential acknowledgement contract:** Each account may have one pending MFA enrollment at a time; starting another invalidates the earlier pending ceremony. TOTP verification and passkey registration return recovery keys once plus a random, single-use `acknowledgement_id`. The server stores only its hash, bound to the account, the exact pending credential and a digest of that recovery-key set; it expires with the pending credential after 15 minutes. The acknowledgement route of each flow (`POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack`, `POST /api/{api_version}/users/security/recovery-keys/ack` and `POST /api/{api_version}/server/{admin_path}/setup/totp/recovery-keys/ack` (setup)) accepts `{ "acknowledgement_id": "…", "acknowledged": true }`; it consumes the ID once and activates only the bound credential. Recovery keys are never sent back in the acknowledgment request. Invalid, expired, replayed, mismatched, or false acknowledgments fail closed and leave the credential inactive. Browser forms and Bearer API calls use the same server-side pending state and service operation; the browser includes the ID in a CSRF-protected hidden field, not a separate session or state machine.
@@ -47985,9 +47974,9 @@ On first run, a one-time setup token is generated and displayed once only to an 
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/setup` | POST | Start TOTP enrollment; current password required; returns secret and QR payload |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/setup` | POST | Start TOTP enrollment; the admin token re-entered; returns secret and QR payload |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/verify` | POST | Verify pending TOTP code; returns recovery keys and an opaque `acknowledgement_id` once and leaves TOTP pending acknowledgement |
-| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` | POST | Start WebAuthn registration; current password required; returns options and server-side challenge ID |
+| `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` | POST | Start WebAuthn registration; the admin token re-entered; returns options and server-side challenge ID |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/register` | POST | Complete WebAuthn registration; returns recovery keys once and leaves the passkey pending acknowledgement |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` | POST | Acknowledge with `{ "acknowledgement_id": "…", "acknowledged": true }` and activate only the bound credential |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/disable` | POST | Disable TOTP; current TOTP code or one unused recovery key required |
@@ -48252,8 +48241,8 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `/server/{admin_path}/info` | GET | Server Info | Version, environment, deps |
 | `/server/{admin_path}/pages/{page}` | GET | Content Pages | Edit one public page's content; `{page}` is `about`, `privacy`, `contact`, `help` or `terms` (five rows). It is the GET page of the `POST /server/{admin_path}/pages/{page}` action and shows the same content as the `pages/{page}` API routes |
 | `/server/{admin_path}/seo` | GET | SEO | Verification codes, sitemap and feed settings |
-| `/server/{admin_path}/announcements` | GET | Announcements | Manage site announcements |
-| `/server/{admin_path}/footer` | GET | Footer | Footer HTML with sanitized and rendered previews |
+| `/server/{admin_path}/announcements` | GET | Announcements | The announcements form: the enable toggle and the message list; its `POST` action is the same path and pairs with `PATCH /api/{api_version}/server/{admin_path}/announcements` |
+| `/server/{admin_path}/footer` | GET | Footer | The custom footer HTML with its sanitized and rendered previews; its `POST` action is the same path and pairs with `PATCH /api/{api_version}/server/{admin_path}/footer` |
 | `/server/{admin_path}/web` | GET | Web Settings | Web section index (CORS preview, `/server/{admin_path}/web/security`, `/server/{admin_path}/web/robots`, `/server/{admin_path}/web/well-known`) |
 | `/server/{admin_path}/url` | GET | URL Detection | Resolved public origin and its sources |
 | `/server/{admin_path}/metrics` | GET | Metrics | Metrics dashboard |
@@ -48311,6 +48300,8 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 | `POST /server/{admin_path}/email` | the SMTP settings | `PATCH /api/{api_version}/server/{admin_path}/email` |
 | `POST /server/{admin_path}/email/test` | `to` (recipient) | `POST /api/{api_version}/server/{admin_path}/email/test` |
 | `POST /server/{admin_path}/web` | the web-section fields | `PATCH /api/{api_version}/server/{admin_path}/web` |
+| `POST /server/{admin_path}/announcements` | `enabled` and the whole message list (each message: `id`, `type`, `title`, `message`, `start`, `end`, `dismissible`), keyed as `web.announcements.*` | `PATCH /api/{api_version}/server/{admin_path}/announcements` |
+| `POST /server/{admin_path}/footer` | `html` (the custom footer HTML, stored as `server.branding.content.footer` with format `html`) | `PATCH /api/{api_version}/server/{admin_path}/footer` |
 | `POST /server/{admin_path}/web/robots` | the robots fields | `PATCH /api/{api_version}/server/{admin_path}/web/robots` |
 | `POST /server/{admin_path}/web/security` | the `security.txt` fields | `PATCH /api/{api_version}/server/{admin_path}/web/security` |
 | `POST /server/{admin_path}/web/well-known` | the well-known fields | `PATCH /api/{api_version}/server/{admin_path}/web/well-known` |
@@ -48321,25 +48312,28 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 | `POST /server/{admin_path}/email/templates/{name}/preview` | `subject`, `body` (answers `200` with the editor and the rendered preview, nothing is saved) | `POST /api/{api_version}/server/{admin_path}/email/templates/{name}/preview` |
 | `POST /server/{admin_path}/email/templates/{name}/test` | `to` (a valid address, default the admin's email), optional `subject` and `body` (the unsaved editor content; omitted means the saved or default template) | `POST /api/{api_version}/server/{admin_path}/email/templates/{name}/test` |
 | `POST /server/{admin_path}/pages/{page}/preview` | the page content fields (answers `200` with the editor and the sanitized preview, nothing is saved) | `POST /api/{api_version}/server/{admin_path}/pages/{page}/preview` |
-| `POST /server/{admin_path}/{admin_username}/profile/security/totp/setup` | `current_password` (answers `200` at the same URL with the secret, the QR code and the code field) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/setup` |
+| `POST /server/{admin_path}/{admin_username}/profile/security/totp/setup` | `token` (the admin token, re-entered) (answers `200` at the same URL with the secret, the QR code and the code field) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/setup` |
 | `POST /server/{admin_path}/{admin_username}/profile/security/totp/verify` | `code` (answers `200` with the recovery keys shown once and the acknowledgement form) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/verify` |
-| `POST /server/{admin_path}/{admin_username}/profile/security/totp/disable` | `current_password`, `totp_code` | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/disable` |
-| `POST /server/{admin_path}/{admin_username}/profile/security/totp/recovery-keys` | `current_password`, `totp_code` (the new keys are shown once) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/recovery-keys` |
+| `POST /server/{admin_path}/{admin_username}/profile/security/totp/disable` | `token` (the admin token, re-entered), `totp_code` | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/disable` |
+| `POST /server/{admin_path}/{admin_username}/profile/security/totp/recovery-keys` | `token` (the admin token, re-entered), `totp_code` (the new keys are shown once) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/recovery-keys` |
 | `POST /server/{admin_path}/{admin_username}/profile/security/passkey/{id}/rename` | `name` | `PATCH /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{id}` |
-| `POST /server/{admin_path}/{admin_username}/profile/security/passkey/{id}/delete` | `current_password` | `DELETE /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{id}` |
-| `POST /server/{admin_path}/{admin_username}/profile/security/passkey/setup` | `current_password` (the browser WebAuthn ceremony that follows needs JavaScript by the nature of WebAuthn, so an admin without JavaScript enrolls TOTP instead) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` |
+| `POST /server/{admin_path}/{admin_username}/profile/security/passkey/{id}/delete` | `token` (the admin token, re-entered) | `DELETE /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{id}` |
+| `POST /server/{admin_path}/{admin_username}/profile/security/passkey/setup` | `token` (the admin token, re-entered) (the browser WebAuthn ceremony that follows needs JavaScript by the nature of WebAuthn, so an admin without JavaScript enrolls TOTP instead) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` |
 | `POST /server/{admin_path}/scheduler/{id}` | `schedule` (a preset or a cron expression) | `PATCH /api/{api_version}/server/{admin_path}/scheduler/{id}` |
 | `POST /server/{admin_path}/scheduler/{id}/run` | none | `POST /api/{api_version}/server/{admin_path}/scheduler/{id}/run` |
 | `POST /server/{admin_path}/scheduler/{id}/enable` | none | `POST /api/{api_version}/server/{admin_path}/scheduler/{id}/enable` |
 | `POST /server/{admin_path}/scheduler/{id}/disable` | none | `POST /api/{api_version}/server/{admin_path}/scheduler/{id}/disable` |
 | `POST /server/{admin_path}/backup` | `password` (optional, encrypts the archive) | `POST /api/{api_version}/server/{admin_path}/backup` |
+| `POST /server/{admin_path}/backup/settings` | the keys of the Backup table except `backup.encryption.password` ("Backup settings API contract") | `PATCH /api/{api_version}/server/{admin_path}/backup/settings` |
+| `POST /server/{admin_path}/backup/password` | `token` (the admin token, re-entered), `password`, `confirm_password` (sets `server.backup.encryption_password` in `secrets.yml`, stored as `enc:v1:`; never echoed) | N/A (admin panel only; a project without an admin panel edits `secrets.yml` itself) |
+| `POST /server/{admin_path}/backup/test` | `backup_file` (optional: omitted tests the default restore set, named tests only that archive), `password` when encrypted | `POST /api/{api_version}/server/{admin_path}/backup/test` |
 | `POST /server/{admin_path}/backup/restore` | `backup_file`, `password` and `scheduled_backup_password` when encrypted, `confirm` (the typed word `RESTORE`) | `POST /api/{api_version}/server/{admin_path}/backup/restore` |
 | `POST /server/{admin_path}/backup/{id}/delete` | `confirm` (the backup id, typed; checked by the form handler only) | `DELETE /api/{api_version}/server/{admin_path}/backup/{id}` |
 | `POST /server/{admin_path}/logs/{type}/clear` | `confirm` (the typed word `CLEAR`); `audit` is refused | `DELETE /api/{api_version}/server/{admin_path}/logs/{type}` |
 | `POST /server/{admin_path}/security/reports/{tracking_id}` | `status`, `severity`, `researcher_comment`, `disclosure_date` | `PATCH /api/{api_version}/server/{admin_path}/security/reports/{tracking_id}` |
-| `POST /server/{admin_path}/{admin_username}/profile` | `username`, `email`, `notification_email`, and `current_password` when an address changes (plus `totp_code` when the account email changes and 2FA is enabled) | `PATCH /api/{api_version}/server/{admin_path}/{admin_username}/profile` |
-| `POST /server/{admin_path}/{admin_username}/profile/token` | `current_password` and, when two-factor is on, `totp_code` (an admin has at most one profile token, the `adm_` token named `profile`: the action creates it when absent and otherwise regenerates it in place with the same scopes and expiry; the value is shown once; the admin's other tokens are never touched) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/token` |
-| `POST /server/{admin_path}/{admin_username}/profile/token/existing` | `existing_token`, `current_password` and, when two-factor is on, `totp_code` (use an existing token as the profile token: the pasted value is trimmed and must be an active `adm_` token of this same admin, found by a constant-time hash lookup, not expired, not revoked and not scope `agent`; the operator token `server.token` is never accepted. It becomes the admin's `profile` token: the row is renamed `profile` with its value, scope and expiry unchanged and nothing is shown. A different existing `profile` token is revoked first, and pasting the current profile token changes nothing. Any other value gives one generic error, is not echoed, never reveals whether the token exists, and counts as a failed authentication attempt) | N/A (web only: an API request authenticates with a token it already holds, and a credential never travels in a request body) |
+| `POST /server/{admin_path}/{admin_username}/profile` | `username`, `email`, `notification_email`, and `token` (the admin token, re-entered) when an address changes (plus `totp_code` when the account email changes and 2FA is enabled) | `PATCH /api/{api_version}/server/{admin_path}/{admin_username}/profile` |
+| `POST /server/{admin_path}/{admin_username}/profile/token` | `token` (the admin token, re-entered) and, when two-factor is on, `totp_code` (an admin has at most one profile token, the `adm_` token named `profile`: the action creates it when absent and otherwise regenerates it in place with the same scopes and expiry; the value is shown once; the admin's other tokens are never touched) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/token` |
+| `POST /server/{admin_path}/{admin_username}/profile/token/existing` | `existing_token`, `token` (the admin token, re-entered) and, when two-factor is on, `totp_code` (use an existing token as the profile token: the pasted value is trimmed and must be an active `adm_` token of this same admin, found by a constant-time hash lookup, not expired, not revoked and not scope `agent`; the operator token `server.token` is never accepted. It becomes the admin's `profile` token: the row is renamed `profile` with its value, scope and expiry unchanged and nothing is shown. A different existing `profile` token is revoked first, and pasting the current profile token changes nothing. Any other value gives one generic error, is not echoed, never reveals whether the token exists, and counts as a failed authentication attempt) | N/A (web only: an API request authenticates with a token it already holds, and a credential never travels in a request body) |
 | `POST /server/{admin_path}/{admin_username}/preferences` | the preference fields of the page | `PATCH /api/{api_version}/server/{admin_path}/{admin_username}/preferences` |
 
 A HYBRID admin page that has no row here and no paired API route (Security Reports excepted, which has its own contract) is read-only; a project that adds a form to such a page adds its row to the `### Page routes` table of IDEA.md.
@@ -48564,6 +48558,8 @@ A HYBRID admin page that has no row here and no paired API route (Security Repor
 | `import.max_files` | Number | `10000` | No | Max files in an archive |
 | `import.max_file_size` | Text | `"512M"` | No | Max size of any single extracted file |
 | `import.max_ratio` | Number | `100` | No | Max expanded-to-compressed ratio (`100` = `100:1`); extraction aborts above it |
+
+**Backup settings API contract.** The Backup page and `GET` and `PATCH` `/api/{api_version}/server/{admin_path}/backup/settings` cover exactly the keys of the Backup table above except `backup.encryption.password`, which only the web route `POST /server/{admin_path}/backup/password` writes and no route ever returns. `backup.enabled`, `backup.hourly_enabled` and `backup.schedule` are the setting names of the scheduler task fields given in the table and are stored there, so this page and the Scheduler page edit the same values. The web form posts the keys verbatim and JSON nests them as written (`{ "backup": { "enabled": true, "schedule": "0 2 * * *", "retention": { "max_backups": 3 } }, "import": { "max_files": 5000 } }`). `PATCH` takes a partial body: an unknown key answers `400`, an invalid value `422` (a `schedule` that is not a five-field cron expression, a count below its minimum, a size that does not parse); it returns the full `settings` object in the standard envelope.
 
 #### Update Section (`/server/{admin_path}/updates`)
 
@@ -49211,6 +49207,8 @@ The admin panel MUST include a scheduler section with:
 
 **Setup state and token acknowledgement.** Setup keeps no session. The setup Bearer token authenticates every call and each step writes its result durably as soon as it succeeds (the admin row, the hash of the generated token, the configuration values, the pending security choices), so the progress is derived from stored data: `GET /api/{api_version}/server/{admin_path}/setup` returns each step as `done` or `pending`, a step whose earlier steps are not done answers `409 SETUP_STEP_ORDER`, a completed `account` step is not repeated, the `token` step is the one intentional repeat (it may be called again until its token is acknowledged, below), and `config`, `security` and `services` may be saved again until `complete`. The generated token is disclosed once, in the response of `POST /api/{api_version}/server/{admin_path}/setup/token`; a lost response or a missing acknowledgement never shows the same value again: repeating `POST /api/{api_version}/server/{admin_path}/setup/token` revokes the unacknowledged token and returns a replacement (again once), so at most one unacknowledged setup token exists and acknowledgement is always possible.
 
+**Pending admin and completion.** The admin row written by the `account` step is a pending admin until `complete`: it has no session, cannot sign in, and the generated API token authenticates nothing (every route outside setup still treats the instance as not yet set up), so a half-finished setup can never be used as an account. `complete` is ONE transaction: it checks that every required step is `done` and that the generated token is acknowledged (the web `token_ack`; for an API client the disclosure itself is the acknowledgement), then activates the admin row and the token hash, marks setup complete and invalidates the setup token; when any check fails nothing changes and it answers `409 SETUP_STEP_ORDER` naming the pending steps. A restart, a crash or an abandoned wizard loses nothing: the progress is stored data, so the same setup token (or its replacement from `--maintenance setup-token`) resumes at the first pending step with the earlier results intact, and a pending admin never expires or becomes usable on its own.
+
 **Setup web actions (HTML, no JavaScript).** Every row except the first is a form `POST` (CSRF plus the hidden `setup_token`, form-encoded) that calls the same service as the API route of the same name and answers `200` with the next wizard page at the same URL (never a redirect, so no token travels in a URL). The first row, `POST /server/{admin_path}/setup`, is the explicit token-entry exception: its visible `setup_token` field carries the token the operator typed and it has no CSRF field, because the token is itself the credential and no cookie or hidden value exists yet; a missing or wrong token fails exactly like an invalid Bearer setup token.
 
 | Web action | Form fields | Paired API route |
@@ -49342,6 +49340,10 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 |----------|--------|-------------|
 | `/api/{api_version}/server/{admin_path}/web` | GET | Get web settings |
 | `/api/{api_version}/server/{admin_path}/web` | PATCH | Update web settings |
+| `/api/{api_version}/server/{admin_path}/announcements` | GET | Get the announcements (`{ "web": { "announcements": { "enabled", "messages" } } }`, "Announcements API contract") |
+| `/api/{api_version}/server/{admin_path}/announcements` | PATCH | Replace the announcements with a `{ "web": { "announcements": { ... } } }` body (the message list is replaced as a whole; invalid value `422`; returns the stored object) |
+| `/api/{api_version}/server/{admin_path}/footer` | GET | Get the custom footer HTML and its sanitized preview |
+| `/api/{api_version}/server/{admin_path}/footer` | PATCH | Set the custom footer HTML with `{ "html": "..." }` (sanitized on output, an empty string resets to the default; `422` when it is not a string; returns the stored value and the sanitized preview) |
 | `/api/{api_version}/server/{admin_path}/web/robots` | GET | Get robots.txt config |
 | `/api/{api_version}/server/{admin_path}/web/robots` | PATCH | Update robots.txt |
 | `/api/{api_version}/server/{admin_path}/web/robots/preview` | GET | Preview robots.txt |
@@ -49411,6 +49413,9 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 | `/api/{api_version}/server/{admin_path}/backup/{id}` | DELETE | Delete backup; if it is the `base_backup` of any retained incremental, reject with `409 BACKUP_BASE_IN_USE` and identify the dependent incremental(s). Delete the incremental first (or replace it with a new incremental); never cascade-delete a dependent backup; emit `backup.delete_rejected` with the backup and dependent incremental IDs; do not emit `backup.deleted` |
 | `/api/{api_version}/server/{admin_path}/backup/{id}/download` | GET | Download backup file |
 | `/api/{api_version}/server/{admin_path}/backup/restore` | POST | Restore from backup; body includes `backup_file`, `password` when the archive is encrypted, and a separately supplied `scheduled_backup_password` for an encrypted archive (see "Restore Password Handling"); validate before changing live files and never log either secret |
+| `/api/{api_version}/server/{admin_path}/backup/test` | POST | Verify a backup without restoring it (body `backup_file`, optional: omitted tests the default restore set, named tests only that archive; and `password` when encrypted, one password for the whole run, "Default archive selection"; the same checks as `--maintenance backup test`) |
+| `/api/{api_version}/server/{admin_path}/backup/settings` | GET | Read the backup settings ("Backup settings API contract") |
+| `/api/{api_version}/server/{admin_path}/backup/settings` | PATCH | Update the backup settings (partial body; unknown key `400`, invalid value `422`; returns the full `settings`) |
 
 ### Admin - Logs (`/api/{api_version}/server/{admin_path}/logs/`)
 
