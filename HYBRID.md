@@ -5800,7 +5800,8 @@ GO_BUILD  ?= $(PROJECT_TMP_DIR)/go/build
 PLATFORMS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64,freebsd/amd64,freebsd/arm64
 
 # Docker - Set REGISTRY based on your platform (ghcr.io, registry.gitlab.com, git.example.com)
-REGISTRY ?= ghcr.io/$(PROJECT_ORG)/$(PROJECT_NAME)
+# The image path is {project_org}/{internal_name}, lowercased because an OCI repository component must be lowercase (a project named `wordList` publishes `wordlist`)
+REGISTRY ?= ghcr.io/$(shell printf '%s' '$(PROJECT_ORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 # Resource limits for build containers
 # 6g, not 4g: a full test run with the complete DNS provider validation is killed (exit 137) at 4g and passes at 6g
@@ -8825,7 +8826,7 @@ myapp is running (PID 12345)
 | Exit Code | Meaning | When |
 |-----------|---------|------|
 | `0` | Healthy | The health endpoint answers healthy (the PID or service line is informational: a stale or absent PID never changes the exit code) |
-| `1` | Degraded or unhealthy | Not running, not responding, the health endpoint reports degraded or unhealthy, or the health query failed |
+| `1` | Degraded or unhealthy | The health endpoint does not answer ("not running" here means exactly this: a refused or timed-out health query, never the PID or service state), reports degraded or unhealthy, or the health query failed |
 
 **--status per platform:** health is always asked of the health endpoint, and the exit code follows the health result alone. On Unix outside a container the PID file adds the process line (`running (PID n)`, or not running when the PID is stale or absent, which never turns a healthy answer into exit `1`); a container has no PID file, so health alone decides; on Windows the Service Control Manager state is shown next to the health result, and a failed SCM query shows `unknown` without changing the exit code (see "Containers and Windows: no PID file").
 
@@ -9332,7 +9333,6 @@ See **PART 10: DATABASE** for full database configuration.
 | Upsert | `ON CONFLICT DO UPDATE` | `ON CONFLICT DO UPDATE` |
 | Boolean | `INTEGER (0/1)` | `INTEGER (0/1)` |
 
-**MSSQL equivalents:** timestamps `DATEDIFF_BIG(SECOND, '1970-01-01', SYSUTCDATETIME())`, auto-increment `IDENTITY(1,1)`, upsert `MERGE … WHEN MATCHED THEN UPDATE WHEN NOT MATCHED THEN INSERT`, boolean `BIT`.
 
 **Automatic Detection:**
 
@@ -14591,7 +14591,7 @@ the stale client and evicts its caches in one response.
 |------|--------|
 | **Build-stamp cookie** | Every successful top-level HTML document response (the same cases as "Top-level documents only" below) sets `{project_name}_build={asset_stamp}` (`Path=/`, `Max-Age=31536000`, `Secure` (omitted on an I2P request: the overlay cookie rule of PART 8 wins), `SameSite=Lax`, NOT HttpOnly-sensitive — the stamp is public). Essential cookie — no consent required. |
 | **Mismatch → purge** | If an HTML request carries a `{project_name}_build` cookie whose value ≠ the running stamp, the response adds `Clear-Site-Data: "cache", "storage"` — evicts the HTTP cache, all Cache API caches, and unregisters service workers in one shot. |
-| **`"cookies"` is FORBIDDEN here** | It would destroy the session and every cookie-stored preference (theme, language, consent). The auth-revocation `Clear-Site-Data` in PART 11 keeps `"cookies"`; the version purge never includes it. |
+| **`"cookies"` is FORBIDDEN here** | It would destroy the session and every cookie-stored preference (theme, language, consent). No `Clear-Site-Data` response ever includes `"cookies"`: a revocation response removes its own cookie with an explicit `Set-Cookie` (`Max-Age=0`, same attributes). |
 | **Naturally one-shot** | The same response re-sets the cookie to the new stamp, so the next request matches and no purge loop is possible. First-ever visit (no cookie) never purges. |
 | **Safe by design** | `"storage"` wipes localStorage/IndexedDB — safe because nothing stored there is load-bearing (PART 15): preferences live in cookies, sessions in HttpOnly cookies. |
 
@@ -16484,7 +16484,7 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 | **Rotate** | `--maintenance pgp rotate` | Runs under the same lock the submission step uses, in this order: (1) generates the new keypair, signs the new pubkey with the old key and writes both new files as STAGED files (`pgp.pub.asc.new`, `pgp.priv.asc.enc.new`) beside the active ones, so every file write happens before any transaction; (2) in ONE database `Write` transaction with no file I/O inside it, re-encrypts every stored `body_enc` whose `body_alg` is `pgp` to the new key (decrypt with the old private key, encrypt to the new public key) and, in the same transaction, stores the new key's `fingerprint`, `created_at`, `expires_at` and `last_rotated_at`: that stored fingerprint is the commit marker, and it exists even when no report is PGP-encrypted; if any row fails, the transaction rolls back, the staged files are deleted and the old key stays active, so no retained report is ever left readable only by a discarded key; (3) after the commit, renames the staged files over the active ones (the old private key moves to the `.old` file below first), sets `last_rotated_at` and publishes the new key to configured keyservers. The commit is the single point of no return. Crash recovery runs at every start, before submissions are accepted: when staged files exist, the fingerprint of the staged public key is compared with the stored `fingerprint`. Equal: the commit happened, so step 3 is finished. Different: the transaction never committed, so the staged files are deleted. A mixed state cannot exist, because the rows and the marker change in the one transaction. After a successful rotation every stored body is readable with the current key for its whole retention period. The old private key is kept encrypted at `{config_dir}/security/pgp.priv.old.asc.enc` for 30 days, only for items already in transit (notifications sent to the old key, researchers who fetched the old public key); the daily `security_cleanup` task then deletes it. A second rotation inside those 30 days replaces the `.old` file with the key being retired (the earlier retired key is deleted at once) and the 30 days start again. |
 | **Publish to keyservers** | `--maintenance pgp publish` | POST the public key to each entry in `web.security.keyservers`. Each entry is a keyserver host name and the host decides the submission form. `keys.openpgp.org` (VKS): `POST https://keys.openpgp.org/vks/v1/upload` with the JSON body `{"keytext": "<ASCII-armored public key>"}`; success is `200` with a JSON body holding `key_fpr` and `status`. Any other host, for example `keyserver.ubuntu.com` (HKP): `POST https://{host}/pks/add` with `Content-Type: application/x-www-form-urlencoded` and the field `keytext=<URL-encoded armored key>`; success is `200`. Triggered automatically on generate/rotate; manually via `--maintenance pgp publish`. A network error, `5xx` or `429` is logged and retried with exponential backoff: 1 minute, doubling each time up to 6 hours, at most 8 attempts per keyserver and key, durable across restarts (the attempt count and the next time are kept in `keyservers.state`, and the scheduler task `keyserver_retry` submits again whenever a stored time has passed). Any other `4xx` is final: logged once and never retried. When no public key exists or there is no pending publish state, automatic retries are skipped without treating that as a task failure. A keyserver already listed in `keyservers.state` for this fingerprint is skipped. |
 | **Export public key** | `--maintenance pgp export public [path]` | Use the public URL `/.well-known/pgp-key.asc`, copy `{config_dir}/security/pgp.pub.asc` directly, or write it to `[path]` (stdout if omitted) via the CLI. |
-| **Export private key** | `--maintenance pgp export private <path>` | **Full export, ASCII-armored, decrypted after operator token confirmation.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.private_key_exported`, write the key to `<path>` with mode 0600. **The export is rate-limited to 1 per hour per operator and the audit entry includes the operator's OS user name, the operator IP (the literal `local` for a CLI run, which has no remote address) and the reason text the operator must type.** |
+| **Export private key** | `--maintenance pgp export private <path>` | **Full export, ASCII-armored, decrypted after operator token confirmation.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.private_key_exported`, write the key to `<path>` with mode 0600. **The export is rate-limited to 1 per hour per operator and the audit entry (`actor.type: operator`) includes the operator's OS user name and the reason text the operator must type, and has no `actor.ip`: a CLI run has no network peer, so no address is recorded or invented, and an environment variable such as `SSH_CONNECTION` is user-controlled and never trusted as evidence.** |
 | **Import private key** | `--maintenance pgp import <file>` | Import an existing `pgp.priv.asc` from a local file (e.g., restoring from backup, migrating from another instance). Requires authorization, typed `IMPORT PGP KEY`, reason text and an audit event; when authorized by `server.token`, re-prompt for it (root is not prompted). Validates the key's identity matches the project's expected identity (warns on mismatch — operator can override) and encrypts it with the current versioned KDF profile. |
 | **Delete** | `--maintenance pgp delete` | Requires authorization, typed exact phrase `DELETE PGP KEY`, reason text and an audit event; when authorized by `server.token`, re-prompt for it (root is not prompted). Deletes both keys, removes `Encryption:` line from security.txt. Stored and in-flight PGP-encrypted report bodies become undecryptable (retention still purges them on schedule); warn before confirmation. |
 
@@ -16820,7 +16820,7 @@ server:
 | `security.csp_violation` | CSP violation report received | IP, blocked-uri, violated-directive |
 | `security.security_id_invalid` | Invalid/expired security.txt id used | IP, user-agent, SHA-256 prefix of the supplied id (never the raw id) |
 | `security.report_received` | Security vulnerability report received | tracking_id, severity, sanitized affected-component |
-| `security.private_key_exported` | PGP private key exported | Operator IP, reason |
+| `security.private_key_exported` | PGP private key exported | Operator OS user name, reason (no `actor.ip`: the export is a local CLI run) |
 | `security.csrf_failure` | CSRF token validation failed | IP, endpoint, reason |
 | `security.audit_chain_broken` | Audit log hash chain failed verification | File name, line number or `reason` (`anchor_mismatch`, `anchor_missing`); never entry content |
 
@@ -27013,7 +27013,7 @@ A route opts into bare-value output only by declaring a primary value; there is 
 type Route struct {
     // GET, POST, PUT, PATCH, DELETE
     Method string
-    // api, page or internal: the class the route is compared under (api: OpenAPI, router and inventory; page: router, inventory and, for a rendered page, the PageRegistry; internal: router and inventory only). The registry checks it against the Path (a path under /api/ or the /mcp alias is api; the debug, metrics and local-CLI control routes are internal; every other route is page) and rejects a contradiction. Internal is true exactly when Kind is internal
+    // api, page or internal: the class the route is compared under (api: OpenAPI, router and inventory; page: router, inventory and, for a rendered page, the PageRegistry; internal: router and inventory only). The registry checks it against the Path (a path under /api/ or the /mcp alias is api, except that every metrics route, including /api/metrics[/{service}] and /api/{api_version}/server/metrics[/{service}], is internal: the metrics routes are in no OpenAPI, GraphQL, MCP or llms.txt document, yet they are never content-negotiated; the debug and local-CLI control routes are internal; every other route is page) and rejects a contradiction. Internal is true exactly when Kind is internal
     Kind string
     // The versioned path, for example /api/{api_version}/jokes/{id}
     Path string
@@ -29024,6 +29024,8 @@ When the admin panel is enabled (PART 28) these are also editable at `/server/{a
 
 **When fetching remote URLs for logo/favicon/images, use secure functions with validation.**
 
+**The policy below governs EVERY server-side fetch of a URL that a request, a user or a stored setting supplies** (images, webhook targets, data sources and the clone URL of a source or repository an IDEA.md feature takes), not only images: the scheme is `https` unless the project's SPEC.md declares another one for a named feature (for example a repository protocol), and a declared scheme gets the same address checks; the host is resolved once and the connection is made to the validated address itself (a second lookup at connect time could rebind to a private address), so the check applies to the address actually connected to (the example below validates by name for brevity; a real client enforces the same rules inside its dialer); every redirect hop is validated again, in the same way; loopback, private, link-local, CGNAT and metadata-service destinations are refused, and private-network support is never implied: a feature that needs it states it in SPEC.md and the operator enables it by a setting that defaults to off; a credential supplied for a fetch is bound to the one validated host, is never sent on a redirect to another host, is stored encrypted and never appears in a log or an error; content fetched from a user-supplied source is untrusted data, never executed or interpreted by the server itself.
+
 ```go
 // src/common/urlutil/fetch.go
 package urlutil
@@ -30265,7 +30267,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 
 | Rule | Detail |
 |------|--------|
-| **Detection** | `?lang=` (a one-shot link that also pins the choice) → the `lang` cookie → the best match of `Accept-Language` against the supported set (quality values honored, a regional tag falls back to its base language, `fr-CA` → `fr`) → `en`. Detection never shows a banner, prompt or redirect |
+| **Detection** | `?lang=` (a one-shot link that also pins the choice) → the `lang` cookie → the best match of `Accept-Language` against the supported set (quality values honored, a regional tag falls back to its base language, `fr-CA` → `fr`) → `server.i18n.default_language` (default `en`) → `en` only when that value is not a supported code. Detection never shows a banner, prompt or redirect |
 | **Change** | Only on `/server/preferences`, Language section: ONE `<select name="lang">` listing the supported languages by native name (each `<option lang="…">`), whose first option is **Automatic** and shows what detection picked (`Automatic (Français)`). Choosing Automatic deletes the cookie so detection applies again; choosing a language sets the cookie |
 | **Cookie** | `lang` is written only when the visitor picks a language (the Preferences select or a `?lang=` link) or applies a sync import, AND the Preferences consent category is accepted (rule 18). Without consent a `?lang=` link still sets the language for that response but writes no cookie. An autodetected language never writes a cookie |
 | **Discoverability** | The footer shows the active language name as a plain link to `/server/preferences#language`. There is no language selector in the header or on any other page, and no flags |
@@ -36193,18 +36195,20 @@ Use mode `0700` for the project root and run directories when they may hold cred
 |------|-------------|
 | **Backends** | `incus` (`incus launch --vm`), `libvirt` (`virsh` and `virt-install` against `qemu:///system`), `virtualbox` (`VBoxManage`) |
 | **Selection** | `VIRT_BACKEND=auto` (the default) uses the first backend whose probe passes, in the order incus, libvirt, virtualbox. `VIRT_BACKEND=incus\|libvirt\|virtualbox` forces one and fails if its probe fails |
-| **Probes** | incus: `incus` is installed, `incus info` answers and `/dev/kvm` is writable. libvirt: `virsh` and `virt-install` are installed and `virsh -c qemu:///system uri` answers. virtualbox: `VBoxManage` is installed and, on Linux, `/dev/vboxdrv` exists (the `vboxdrv` module is loaded). Support depends on the host's hardware and software, so a failing probe returns ONE reason line |
+| **Probes** | incus: `incus` is installed, `incus info` answers and `/dev/kvm` is writable. libvirt: `virsh` and `virt-install` are installed and `virsh -c qemu:///system uri` answers. virtualbox: `VBoxManage` is installed, one of `xorriso`, `genisoimage` or `mkisofs` is installed (it builds the cloud-init seed ISO) and, on Linux, `/dev/vboxdrv` exists (the `vboxdrv` module is loaded). Support depends on the host's hardware and software, so a failing probe returns ONE reason line |
 | **Nothing supported** | When no probe passes (or the forced one fails) the script prints `ERROR: no supported hypervisor on this host` and one `backend: reason` line per probe to stderr, and exits `69` (`EX_UNAVAILABLE`). It does not skip and does not exit `0`: a clean-OS test that did not run is not a pass |
 | **Same rules** | Every backend follows "Incus Discipline" in its own terms: VM names `{project_name}-XXXXXXXX-{init}`, `trap cleanup EXIT INT TERM` before the first create (removing by exact name), caps (`VIRT_CPUS=2`, `VIRT_MEM_MB=4096`, `VIRT_DISK_GB=10`), a low CPU priority where the backend has one ("CPU priority of a VM" below), a ceiling on every wait and every hypervisor call (`VM_BOOT_WAIT`, default `180`; `VIRT_OP_TIMEOUT`, default `600`), one VM at a time, and an end-of-task check that lists nothing |
 | **Secure Boot** | Platform specific: each hypervisor has its own default and its own switch (table below). `VIRT_SECUREBOOT=default` (the default) leaves the hypervisor's setting untouched; `VIRT_SECUREBOOT=off` turns Secure Boot off for an image whose bootloader is not signed and fails to boot. Nothing is ever turned on or off silently, and `off` is never the default |
 | **Images** | Incus pulls `images:debian/trixie` and `images:alpine/{latest_stable}` itself. libvirt and VirtualBox have no image server: the caller points `VIRT_IMAGE_SYSTEMD` and `VIRT_IMAGE_OPENRC` at a cloud-init capable qcow2 (libvirt) or an OVA (VirtualBox). A missing or unreadable image exits `69` and names the variable |
-| **Guest access** | Incus uses its agent. libvirt and VirtualBox use SSH with a throwaway key pair generated under `$PROJECT_TMP_DIR/runs/{run-id}/` and removed by the trap; the public key is injected through cloud-init, and host key checking is off because the VM is disposable |
+| **Guest access** | Incus uses its agent. libvirt and VirtualBox use SSH with a throwaway key pair generated under `$PROJECT_TMP_DIR/runs/{run-id}/` and removed by the trap; the public key is injected through cloud-init (libvirt: `--cloud-init`; VirtualBox: a NoCloud seed ISO, see "VirtualBox cloud-init seed" below), and host key checking is off because the VM is disposable |
+
+**VirtualBox cloud-init seed.** `VBoxManage import` has no cloud-init or key input, so the public key reaches the guest through a NoCloud seed ISO built under `$PROJECT_TMP_DIR/runs/{run-id}/`: a volume labelled `cidata` holding `meta-data` (`instance-id: NAME`, `local-hostname: NAME`) and `user-data` (a `#cloud-config` that adds the generated PUBKEY to `ssh_authorized_keys` of the test user), built with `xorriso -as mkisofs -volid cidata -joliet -rock -o SEED.iso DIR` (or `genisoimage`/`mkisofs` with the same flags). Create attaches it before the first start with `VBoxManage storagectl NAME --name cidata --add sata` then `VBoxManage storageattach NAME --storagectl cidata --port 0 --device 0 --type dvddrive --medium SEED.iso`; a new controller is used because the imported controller names differ per OVA. The ISO is removed by the same trap as the key pair. An OVA whose guest does not run cloud-init never reaches SSH and fails the `VM_BOOT_WAIT` ceiling, which is the documented failure for an unsuitable image.
 
 **Backend operations (the six functions every backend implements):**
 
 | Operation | incus | libvirt | virtualbox |
 |-----------|-------|---------|------------|
-| create | `incus launch IMAGE NAME --vm -c limits.cpu=N -c limits.memory=MiB -d root,size=GiB` | `virt-install --connect qemu:///system --name NAME --memory MiB --vcpus N --import --disk size=GiB,backing_store=IMAGE,format=qcow2 --os-variant generic --cloud-init clouduser-ssh-key=PUBKEY --noautoconsole` | `VBoxManage import IMAGE --vsys 0 --vmname NAME --cpus N --memory MiB`, then `VBoxManage modifyvm NAME --natpf1 "ssh,tcp,127.0.0.1,PORT,,22"` and `VBoxManage startvm NAME --type headless` |
+| create | `incus launch IMAGE NAME --vm -c limits.cpu=N -c limits.memory=MiB -d root,size=GiB` | `virt-install --connect qemu:///system --name NAME --memory MiB --vcpus N --import --disk size=GiB,backing_store=IMAGE,format=qcow2 --os-variant generic --cloud-init clouduser-ssh-key=PUBKEY --noautoconsole` | `VBoxManage import IMAGE --vsys 0 --vmname NAME --cpus N --memory MiB`, then the seed ISO is attached ("VirtualBox cloud-init seed" below), then `VBoxManage modifyvm NAME --natpf1 "ssh,tcp,127.0.0.1,PORT,,22"` and `VBoxManage startvm NAME --type headless` |
 | wait | `incus exec NAME -- true` until it answers | `virsh domifaddr NAME --source lease` for the address, then `ssh ... true` | `ssh -p PORT ... true` |
 | exec | `incus exec NAME -- CMD` | `ssh -i KEY USER@ADDR CMD` | `ssh -i KEY -p PORT USER@127.0.0.1 CMD` |
 | push | `incus file push SRC NAME/DEST` | `scp -i KEY SRC USER@ADDR:DEST` | `scp -i KEY -P PORT SRC USER@127.0.0.1:DEST` |
@@ -41853,22 +41857,22 @@ pipeline {
         GIT_FQDN = 'github.com'
         // Jenkins credentials ID
         GIT_TOKEN = credentials('github-token')
-        REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}"
+        REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // ----- GITEA / FORGEJO (self-hosted) -----
         // GIT_FQDN = 'git.example.com'  // Your Gitea/Forgejo domain
         // GIT_TOKEN = credentials('gitea-token')  // Jenkins credentials ID
-        // REGISTRY = "${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}"
+        // REGISTRY = "${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // ----- GITLAB (gitlab.com or self-hosted) -----
         // GIT_FQDN = 'gitlab.com'  // or your self-hosted GitLab domain
         // GIT_TOKEN = credentials('gitlab-token')  // Jenkins credentials ID
-        // REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}"
+        // REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // ----- DOCKER HUB -----
         // GIT_FQDN = 'github.com'  // Git provider (separate from registry)
         // GIT_TOKEN = credentials('github-token')
-        // REGISTRY = "docker.io/${PROJECT_ORG}/${INTERNAL_NAME}"
+        // REGISTRY = "docker.io/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // =========================================================================
     }
@@ -42646,17 +42650,17 @@ In the Jenkinsfile, uncomment the appropriate block:
 // ----- GITHUB (default) -----
 GIT_FQDN = 'github.com'
 GIT_TOKEN = credentials('github-token')
-REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}"
+REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
 // ----- GITEA / FORGEJO (self-hosted) -----
 // GIT_FQDN = 'git.example.com'
 // GIT_TOKEN = credentials('gitea-token')
-// REGISTRY = "${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}"
+// REGISTRY = "${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
 // ----- GITLAB (gitlab.com or self-hosted) -----
 // GIT_FQDN = 'gitlab.com'
 // GIT_TOKEN = credentials('gitlab-token')
-// REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}"
+// REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 ```
 
 ### Triggers Comparison
@@ -43746,10 +43750,10 @@ make test
 |-------------|-------------|
 | **Encoding** | UTF-8 everywhere - files, database, HTTP responses |
 | **Default language** | English (en) when no preference detected |
-| **Fallback chain** | `?lang= query param (used for this response; it also writes the cookie only when the Preferences consent category is accepted) → lang cookie → Accept-Language header → default (en)` |
+| **Fallback chain** | `?lang= query param (used for this response; it also writes the cookie only when the Preferences consent category is accepted) → lang cookie → best supported `Accept-Language` match → `server.i18n.default_language` (default `en`)` |
 | **100% coverage** | Every user-facing string uses a translation key - no hardcoded text |
 | **Missing key fallback** | Valid locale files have exactly the same keys as `en.json`; a missing key is invalid and fails locale validation. Runtime fallback to `en` applies only if an embedded locale is unexpectedly missing or corrupt, as a defensive recovery path. |
-| **Unsupported language fallback** | If `--lang` or `Accept-Language` specifies an unsupported language, silently fall back to English (`en`) — never error or crash |
+| **Unsupported language fallback** | If `--lang` or `Accept-Language` specifies an unsupported language, silently fall back to the default language (`server.i18n.default_language`, `en` unless configured, and always a supported code) — never error or crash |
 | **Key validation** | Build-time check ensures all languages have the same keys as `en.json` |
 
 ### Supported Languages
@@ -43788,7 +43792,7 @@ GET /dashboard?lang=es
 GET /dashboard
   → Reads lang cookie → Spanish
   → No cookie? → Accept-Language header
-  → No header? → English (default)
+  → No supported match? → `server.i18n.default_language` (`en` unless configured)
 ```
 
 **Fallback chain (in order):**
@@ -43796,8 +43800,9 @@ GET /dashboard
 ```
 1. ?lang= query parameter (if present → use immediately; also set the cookie only when the Preferences consent category is accepted)
 2. lang cookie (persistent, 1 year)
-3. Accept-Language HTTP header (browser preference)
-4. Default: en
+3. Accept-Language HTTP header (best supported match; a header with no supported language counts as absent)
+4. `server.i18n.default_language` (default `en`)
+5. `en`, only when that configured value is not a supported code
 ```
 
 **Implementation:**
@@ -43840,9 +43845,9 @@ func LanguageMiddleware(next http.Handler) http.Handler {
             lang = parseAcceptLanguage(r.Header.Get("Accept-Language"))
         }
 
-        // 4. Default
+        // 4. Configured default (server.i18n.default_language, a supported code; "en" unless configured)
         if lang == "" {
-            lang = "en"
+            lang = defaultLanguage
         }
 
         ctx := context.WithValue(r.Context(), langKey, lang)
@@ -44463,7 +44468,7 @@ funcMap := template.FuncMap{
 // Extracts language from request context (set by language detection middleware)
 // If language is unsupported, silently falls back to "en"
 func t(r *http.Request, key string) string {
-    // ?lang= → cookie → Accept-Language → "en"
+    // ?lang= → cookie → Accept-Language → server.i18n.default_language → "en"
     lang := i18n.LangFromRequest(r)
     // unsupported lang → falls back to "en"
     return i18n.Translate(lang, key)
@@ -44476,7 +44481,7 @@ func tf(r *http.Request, key string, args map[string]string) string {
 
 // LangFromRequest extracts language preference from request.
 // Falls back to "en" if unsupported. Never returns an invalid language.
-// Priority: ?lang= query param → lang cookie → Accept-Language header → "en"
+// Priority: ?lang= query param → lang cookie → best supported Accept-Language match → server.i18n.default_language → "en"
 func LangFromRequest(r *http.Request) string {
     // 1. Query param (the middleware writes the cookie only with Preferences consent)
     if lang := r.URL.Query().Get("lang"); lang != "" {
@@ -44501,8 +44506,8 @@ func LangFromRequest(r *http.Request) string {
             return lang
         }
     }
-    // 4. Default
-    return "en"
+    // 4. Configured default (server.i18n.default_language, validated at startup; "en" unless configured)
+    return defaultLanguage
 }
 
 // Translate returns the translated string for the given key.
@@ -44736,7 +44741,7 @@ func (c *Client) newRequest(method, path string, body io.Reader) (*http.Request,
 | 1 | `?lang=` query param | `/api/v1/endpoint?lang=es` |
 | 2 | `lang` cookie | Set by previous `?lang=` visit |
 | 3 | `Accept-Language` header | Sent by CLI/browser |
-| 4 | Server default | `en` |
+| 4 | `server.i18n.default_language` | `en` unless configured |
 
 ```bash
 # CLI output in Spanish
@@ -44848,7 +44853,9 @@ separate Makefile target is needed.
 
 ### Date/Time/Number Formatting
 
-**Use Go's `golang.org/x/text` packages (`message`, `number`, `currency`) for locale-aware numbers, percentages and currency. `x/text` has no date or time formatter (`message` does not format a `time.Time`), so dates and times use the locale file instead:** each language provides `format.date`, `format.time` and `format.datetime` as Go reference-time layouts (en `01/02/2006` and `3:04 PM`; de `02.01.2006` and `15:04`), optional `format.am` and `format.pm` for the day-period words, and optional `format.digits` (the ten digits of the language's numeral system, for example Arabic-Indic). `FormatTime(t, lang)` applies `t.In(zone).Format(layout)`, then substitutes the day-period words and the digits.
+**Use Go's `golang.org/x/text` packages (`message`, `number`, `currency`) for locale-aware numbers, percentages and currency. `x/text` has no date or time formatter (`message` does not format a `time.Time`), so dates and times use the locale file instead:** each language provides `format.date`, `format.time` and `format.datetime` as Go reference-time layouts (en `01/02/2006` and `3:04 PM`; de `02.01.2006` and `15:04`), optional `format.am` and `format.pm` for the day-period words, and optional `format.digits` (the ten digits of the language's numeral system, for example Arabic-Indic). `FormatTimeInZone(t, lang, zone)` applies `t.In(zone).Format(layout)`, then substitutes the day-period words and the digits; the request-aware `FormatTime(r, t, lang)` resolves `zone` as below and calls it, and code without a request passes an explicit IANA zone and never reads the host's implicit local timezone.
+
+**Time zone for formatting.** `zone` is a `*time.Location` argument that the caller resolves once per request, in this order: (1) a Tor request, `UTC` ("Tor Timestamp Normalization"); (2) the signed-in admin's `timezone` preference of the admin preferences page (IANA name; unset means none); (3) the server timezone (`TZ`, default `America/New_York`). The zone is never read from global state and never from the request's `Accept-Language`. A stored zone that is not a valid IANA name is treated as unset. API bodies, logs and audit entries are not affected: they stay RFC 3339 UTC.
 
 | Format Type | Example (en-US) | Example (de-DE) | Example (ar-SA) | Example (it-IT) |
 |-------------|-----------------|-----------------|-----------------|-----------------|
@@ -48331,8 +48338,8 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 | `POST /server/{admin_path}/network/blocklists/update` | none (all sources) | `POST /api/{api_version}/server/{admin_path}/network/blocklists/update` |
 | `POST /server/{admin_path}/network/blocklists/update/{name}` | none | `POST /api/{api_version}/server/{admin_path}/network/blocklists/update/{name}` |
 | `POST /server/{admin_path}/network/blocklists/sources` | `id`, `type`, `url`, `format` (default `auto`), `enabled` | `POST /api/{api_version}/server/{admin_path}/network/blocklists/sources` |
-| `POST /server/{admin_path}/network/blocklists/sources/{name}` | `url`, `format`, `enabled` (a checkbox preceded by a hidden `0`; this one row also enables and disables a source) | `PATCH /api/{api_version}/server/{admin_path}/network/blocklists/sources/{name}` |
-| `POST /server/{admin_path}/network/blocklists/sources/{name}/remove` | `confirm` (the source id, typed) | `DELETE /api/{api_version}/server/{admin_path}/network/blocklists/sources/{name}` |
+| `POST /server/{admin_path}/network/blocklists/sources/{id}` | `url`, `type`, `format`, `enabled` (a checkbox preceded by a hidden `0`; this one row also enables and disables a source; the `id` is the path segment and is never editable) | `PATCH /api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` |
+| `POST /server/{admin_path}/network/blocklists/sources/{id}/remove` | `confirm` (the source id, typed) | `DELETE /api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` |
 | `POST /server/{admin_path}/ssl` | the SSL settings (`enabled`, `letsencrypt.*`, domains) | `PATCH /api/{api_version}/server/{admin_path}/ssl` |
 | `POST /server/{admin_path}/ssl/renew` | none | `POST /api/{api_version}/server/{admin_path}/ssl/renew` |
 | `POST /server/{admin_path}/email` | the SMTP settings | `PATCH /api/{api_version}/server/{admin_path}/email` |
@@ -48906,7 +48913,7 @@ func BlocklistMiddleware(lookup *BlocklistLookup, cfg BlocklistConfig) func(http
 | `/api/{api_version}/server/{admin_path}/network/blocklists` | GET | List all blocklist sources with stats |
 | `/api/{api_version}/server/{admin_path}/network/blocklists` | PATCH | Update blocklist settings (enabled, action, etc.) |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/sources` | POST | Add source with required `id`, `type`, and HTTPS `url`; optional persisted `format` and `enabled` |
-| `/api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` | PATCH | Update source (enable/disable, type, URL, format) |
+| `/api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` | PATCH | Update a source: any of `url`, `type`, `format`, `enabled`; an `id` in the body answers `422` (the id is immutable) |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` | DELETE | Remove blocklist source |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/update` | POST | Trigger immediate update of all enabled sources |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/update/{id}` | POST | Trigger update of specific source |
@@ -48915,7 +48922,7 @@ func BlocklistMiddleware(lookup *BlocklistLookup, cfg BlocklistConfig) func(http
 
 **Blocklist size limit:** A download is rejected above 64 MiB as transferred (the compressed size when the server sends gzip) or above 256 MiB after decompression (checked while streaming, so a decompression bomb stops early). `force` bypasses only the hourly throttle, never this limit. An oversized download is handled like a corrupt file: the previous copy stays and `last_error` is `too_large`
 
-**Blocklist write contract:** Source POST requires `{ "id": "…", "type": "ip|domain", "url": "https://…" }`; `format` is optional (`auto|plain|cidr|hosts`, default `auto`) and `enabled` defaults to true. IDs use lowercase `[a-z0-9][a-z0-9_-]{0,63}`; `firehol_level1` is reserved. `cidr` and `hosts` require `type: ip`; `type` or `format` changes through PATCH trigger full validation before atomic persistence. URLs reject credentials, fragments, private/loopback/link-local destinations, and redirects to them. Each source has a fixed 72-hour freshness limit and a one-hour minimum update interval; `force` bypasses only the interval, never validation or safety checks. All changes persist before the in-memory configuration is published; failures preserve the prior state and use the canonical error envelope.
+**Blocklist write contract:** Source POST requires `{ "id": "…", "type": "ip|domain", "url": "https://…" }`; `format` is optional (`auto|plain|cidr|hosts`, default `auto`) and `enabled` defaults to true. IDs use lowercase `[a-z0-9][a-z0-9_-]{0,63}`; `firehol_level1` is reserved. `cidr` and `hosts` require `type: ip`; `type` or `format` changes through PATCH trigger full validation before atomic persistence. URLs reject credentials, fragments, private/loopback/link-local destinations, and redirects to them. Each source has a fixed 72-hour freshness limit and a one-hour minimum update interval; `force` bypasses only the interval, never validation or safety checks. All changes persist before the in-memory configuration is published; failures preserve the prior state and use the canonical error envelope. **Line parsing:** blank lines and lines starting with `#` or `;` are ignored; `plain` and `cidr` take the first whitespace-separated field and ignore everything after the first whitespace, `#` or `;`; `hosts` (`type: ip` only, the `/etc/hosts` layout) takes the first field as the address and ignores the hostname fields that follow, so `203.0.113.7 bad.example.com alt.example.com` yields `203.0.113.7`; a line that does not parse in the declared layout is skipped and counted, and a file with no valid entry is rejected.
 
 
 **API Response Examples:**
@@ -49031,7 +49038,7 @@ Response `data` (inside the standard `{"ok": true, "data": ...}` envelope) for `
 2. If `.gz` extension or `Content-Encoding: gzip`, decompress
 3. Auto-detect format if `format: auto` (examine first non-comment line)
 4. Parse all entries into `[]netip.Prefix`
-5. Save raw file to `{data_dir}/security/blocklists/{name}.txt`
+5. Save raw file to `{data_dir}/security/blocklists/{id}.txt`
 6. Build radix tree and swap atomically (no downtime during update)
 7. Update stats (rule_count, last_updated, file_size)
 8. Log result: `blocklist updated: {name} ({rule_count} rules, {duration})`

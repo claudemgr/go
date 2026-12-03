@@ -1291,7 +1291,8 @@ GO_DOCKER := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
 
 PLATFORMS        ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 freebsd/amd64 freebsd/arm64
 DOCKER_PLATFORMS ?= linux/amd64,linux/arm64
-REGISTRY         ?= ghcr.io/$(PROJECTORG)/$(PROJECTNAME)
+# {project_org}/{internal_name}, lowercased: an OCI repository component must be lowercase
+REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECTORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 .DEFAULT_GOAL := help
 .PHONY: build release docker test clean help
