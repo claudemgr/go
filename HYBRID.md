@@ -30219,12 +30219,29 @@ func trackingScript(r *http.Request) template.HTML {
 | Actions | `.btn` with one of `.btn-primary`, `.btn-secondary`, `.btn-danger`, `.btn-ghost`; at most ONE `.btn-primary` per card; the same action has the same label and translation key on every page (Save, Cancel, Copy, Reveal, Rotate, Revoke) |
 | Form fields | `.form-group` wrapping a visible `<label>`, the control (`.input`) and optional help text; a placeholder is never the label; one column on phones |
 | Copyable value | `.copy-value` or `.code-block` showing the value (CSS `user-select: all`) with ONE `.copy-btn[data-copy]`; the Copy feedback text is announced through `aria-live="polite"`; never a control that submits a form |
+| Token field | A page that needs the visitor's token never shows an empty "paste your token" box: a saved token is shown masked with its last 4 characters, a missing one is created by the action and shown on the page that action ends on ("Token Fields") |
 | Commands and config | `.code-block` with a `<pre><code>` body and a Copy control; the real, resolved URL and project name, never a generic placeholder |
 | Tables | `.table-wrapper` containing `table.data-table` with a `<thead>`, `<th scope="col">` headers and a caption or heading; horizontal scroll happens inside the wrapper only; never a table for layout |
 | Status | `.badge` (Active, Expired, Revoked, Enabled …), colored from the status tokens and also carrying text, never color alone |
 | Messages | `.alert` variants (`success`, `info`, `warning`, `danger`) rendered after the post-redirect-get `303`; an `.empty-state` with a message and one next action when a list is empty |
 | Markdown text | Any text that comes from configuration, the registry or an OpenAPI description (tool descriptions, branding content, help content) is rendered from Markdown to sanitized HTML; literal backticks or Markdown markers never reach the page |
 | Icons | Header icons are inline SVG using `currentColor`, with the accessible name on the control (`aria-label`); the hamburger is the `☰` glyph or an SVG; an emoji is never a header control |
+
+### Token Fields (any page that needs a token)
+
+**A page never asks the visitor to paste a token it can already know, and never asks for one it can create.** There are three states, decided by the server when it renders the page:
+
+| State | What the page shows |
+|-------|---------------------|
+| **A token is saved in this browser** (a valid owner cookie) | NO input. A read-only line in `.copy-value`: `own_••••••••••••••••••••••••XXXX` (the last 4 characters, read from `token_last4`; the cookie value is never echoed and nothing is decrypted), the badge "Saved in this browser" and a link "Manage tokens" to `/server/preferences/tokens`. The form submits with the cookie: there is no hidden field that carries the secret. The line is plain text, not a disabled `<input>`, so it can never be mistaken for a field to fill in |
+| **No token is saved, and the action can create one** (a create action: a new paste, a new item, any first resource-creation `POST`) | NO token input at all. The page says what happens in one sentence ("A private token is created and saved in this browser when you submit, and shown here once"). The submit creates the owner and its primary token (the first resource-creation rule), sets the owner cookie, and the `303` lands on the page the action ends on, which shows the token (below). A `GET` never creates one |
+| **No token is saved, and the action needs an existing identity** (editing or deleting something an earlier token owns) | One collapsed `<details>` "Use an existing token" holding the restore form: a `<label>`, `<input type="password" name="owner_token" autocomplete="off" required>` and ONE button, posting to `POST /server/preferences/token/restore`. No placeholder, no prefilled value, and the submitted value is never echoed. When a restore succeeds the `303` returns to the page the visitor came from |
+
+**Wording.** A token control never says "paste", "optional" or "saved automatically", and carries no `placeholder` at all: the `<label>` names the field, and the sentence above explains the state. The same words are used on every page (one translation key per sentence).
+
+**Showing a newly created token.** The page that the creating action ends on (the created resource's own page) renders one `.section-card` "Your token" above the content: the full value in `.copy-value` with a Copy control (progressive enhancement), the note "Saved in this browser. Shown once, on this page load" and a link to `/server/preferences/tokens`, with `Cache-Control: no-store`. It uses the one-use view cookie of "Token delivery" with `Path` set to that page's path instead of the tokens page, `Max-Age=60`, naming `primary`: the next `GET` of that page reads and clears it, decrypts ONE value from `token_enc`, and renders the card; a reload shows nothing, and the masked line of the first state takes over. A JSON API response carries `owner_token` instead, once.
+
+**Not covered here:** the operator token (`server.token`) and account passwords are never saved in a browser and have their own login fields (`type="password"`, no placeholder, never prefilled).
 
 **Polish standard (what "uniform and professional" means, all measurable):** spacing only from the `--space-*` tokens and corners from the `--radius-*` tokens; one type scale; prose lines at most `70ch`; the same card padding, border and radius everywhere; destructive actions visually separate from safe ones and always behind a confirmation popover; sentence-case labels without trailing punctuation; the same word for the same thing on every page ("token", "revoke", "sync"); no layout shift on load; visible focus rings; contrast from the token pairs only; phone, tablet and desktop layouts defined per page type (one column on phones, content never wider than its container modifier).
 
