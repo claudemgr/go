@@ -1493,9 +1493,9 @@ logging:
 
 ## Output Rules
 
-- Automatic ANSI color and emoji output requires stdout to be a TTY. A non-empty `NO_COLOR` disables automatic ANSI color and emoji output; explicit output settings may override `NO_COLOR` as defined below.
-- `--color=no` always disables ANSI color and emojis. `--color=yes` explicitly forces ANSI color and is the only override for `TERM=dumb`; it does not enable emojis or override other plain-output restrictions.
-- `TERM=dumb` disables automatic and configured color and all emoji output. Explicit `--color=yes` may force ANSI sequences, but configured color and emoji settings cannot override `TERM=dumb`.
+- Automatic ANSI color and emoji output requires stdout to be a TTY. A non-empty `NO_COLOR` disables all ANSI color and emoji output, and nothing overrides it (no flag and no setting).
+- `--color=off` always disables ANSI color and emojis. `--color=on` explicitly forces ANSI color and is the only override for `TERM=dumb`; it does not enable emojis or override other plain-output restrictions.
+- `TERM=dumb` disables automatic and configured color and all emoji output. Explicit `--color=on` may force ANSI sequences, but configured color and emoji settings cannot override `TERM=dumb`.
 - Respect non-TTY stdout/stderr for automatic output; explicit output flags may force ANSI only.
 - Provide machine-readable output when the app advertises it (`--json`, `--plain`, etc.)
 - Help/version output must show the **actual invoked binary name**
@@ -1521,7 +1521,7 @@ logging:
 
 ## NO_COLOR Support
 
-When `NO_COLOR` is set and non-empty, disable automatic ANSI color and emoji output. Explicit `--color=yes` or configured `output.color: true` may override `NO_COLOR` for ANSI color. `TERM=dumb` still blocks configured color; only `--color=yes` overrides it. `--color=no` always wins. If the TUI depends on richer formatting, fall back to CLI/plain output instead of forcing a degraded pseudo-TUI.
+When `NO_COLOR` is set and non-empty, disable all ANSI color and emoji output: plain text, and nothing overrides it, not `--color=on` and not `output.color`/`output.emoji`. `TERM=dumb` still blocks configured color; while `NO_COLOR` is unset, only `--color=on` overrides it. `--color` takes `auto` or any truthy/falsey value (`on`/`off`, `yes`/`no`, `1`/`0`), as `--color=value` or `--color value`. `--color=off` always wins. If the TUI depends on richer formatting, fall back to CLI/plain output instead of forcing a degraded pseudo-TUI.
 
 | Condition | GUI | TUI | CLI |
 |-----------|-----|-----|-----|
@@ -1557,7 +1557,7 @@ func ColorEnabled(forceColor *bool) bool {
 ```
 
 CLI and TUI output MUST gate on `ColorEnabled(forceColor)`, where
-`forceColor` is the parsed `--color=yes|no` override or `nil` for `auto` —
+`forceColor` is the parsed `--color=on|no` override or `nil` for `auto` —
 never a separate ad hoc `NO_COLOR` check. `lipgloss`/`termenv` (TUI)
 auto-detect `NO_COLOR` on their own; configure them from the resolved
 `ColorEnabled` result so explicit overrides stay consistent. Raw `fmt.Printf`
@@ -1580,7 +1580,7 @@ Rules:
 - The user's choice always wins over OS detection and persists across restarts.
 - `auto` resolves through OS theme detection (see "Theme detection") and re-resolves on live OS changes without a restart where the OS API supports it. Where no preference can be read (most terminals, BSD without a GUI), `auto` resolves to dark.
 - The mode is resolved once into a single `Theme` value that is passed down the UI tree. Widgets never read the OS theme and never hold color values themselves.
-- Automatic color is disabled by non-empty `NO_COLOR`, `TERM=dumb`, or non-TTY stdout. `--color=no` always disables color; `--color=yes` forces ANSI, including under `TERM=dumb`; configured `output.color: true` overrides `NO_COLOR` but not `TERM=dumb`. These output choices never change the stored `theme` setting.
+- Automatic color is disabled by non-empty `NO_COLOR`, `TERM=dumb`, or non-TTY stdout. `--color=off` always disables color; `--color=on` forces ANSI, including under `TERM=dumb` (never under a non-empty `NO_COLOR`); configured `output.color: true` applies only while `NO_COLOR` is unset and never overrides `TERM=dumb`; nothing overrides a non-empty `NO_COLOR`. These output choices never change the stored `theme` setting.
 - Colors come only from the design tokens (`~/.claude/memory/ui_ux_conventions.md` → Design Token System) and only in the pre-checked token pairings (WCAG 2.1 AA, 4.5:1 minimum). The OS or toolkit high-contrast mode is honored where it exposes one.
 
 ### Theme struct (GUI and true-color TUI)
