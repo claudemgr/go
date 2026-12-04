@@ -1536,10 +1536,14 @@ When `NO_COLOR` is set and non-empty, disable all ANSI color and emoji output: p
 ```go
 // ColorEnabled checks if color output should be used
 func ColorEnabled(forceColor *bool) bool {
+    // A non-empty NO_COLOR disables all color; nothing overrides it.
+    if os.Getenv("NO_COLOR") != "" {
+        return false
+    }
     if forceColor != nil && !*forceColor {
         return false
     }
-    // TERM=dumb blocks configured and automatic color; an explicit CLI yes is the sole override.
+    // TERM=dumb blocks configured and automatic color; an explicit --color=on is the sole override.
     if os.Getenv("TERM") == "dumb" {
         return forceColor != nil && *forceColor
     }
@@ -1557,10 +1561,10 @@ func ColorEnabled(forceColor *bool) bool {
 ```
 
 CLI and TUI output MUST gate on `ColorEnabled(forceColor)`, where
-`forceColor` is the parsed `--color=on|no` override or `nil` for `auto` —
+`forceColor` is the parsed `--color=on|off` override or `nil` for `auto` —
 never a separate ad hoc `NO_COLOR` check. `lipgloss`/`termenv` (TUI)
 auto-detect `NO_COLOR` on their own; configure them from the resolved
-`ColorEnabled` result so explicit overrides stay consistent. Raw `fmt.Printf`
+`ColorEnabled` result so the `--color` flag and config stay consistent (neither ever overrides a non-empty `NO_COLOR`). Raw `fmt.Printf`
 ANSI escapes in the CLI path are not NO_COLOR-aware by themselves and must
 use the same resolved result.
 
