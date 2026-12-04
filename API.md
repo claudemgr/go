@@ -25165,20 +25165,33 @@ func nextTheme(current string) string {
   gap: 0.25rem;
 }
 ```
-There is no client-side init and no `matchMedia` script. The only JS is an optional instant-preview enhancement (a block of the external `static/js/app.js`) — it does not intercept or replace the submit, so the cookie is always set server-side on every click, with or without JS:
+There is no client-side init and no `matchMedia` script. The only JS is the optional enhancement below (a block of the external `static/js/app.js`): it sends the same form POST in the background and switches the theme without a reload; without JS the form submits and the page reloads. Either way the server sets the cookie on every click:
 
 ```javascript
-// Instant-preview enhancement only (a block of the external static/js/app.js) - the real POST still happens on submit.
-// The form's hidden `theme` value is the server-computed next mode (nextTheme()), so the preview applies exactly the
-// value the server is about to store and never recomputes a cycle of its own. The submit reloads the page, so the
-// value is never stale. `auto` = the `theme-auto` class, whose CSS follows prefers-color-scheme.
+// Progressive enhancement (a block of the external static/js/app.js). Without JS the form submits, the server sets the
+// `theme` cookie and answers 303, and the page reloads. With JS the SAME POST (same fields, CSRF token included) is
+// sent in the background and the theme switches in place, with no reload. The next mode is recomputed from the LIVE
+// <html> class on every click, so repeated clicks keep cycling. `auto` = the `theme-auto` class (prefers-color-scheme).
 const THEMES = ['dark', 'light', 'auto'];
+const nextTheme = (current) => THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
 
 document.querySelectorAll('.theme-toggle-form').forEach((form) => {
-  form.addEventListener('submit', () => {
-    // Does NOT call preventDefault() - the form still submits normally so the server persists the value and re-renders.
-    const next = form.elements.theme.value;
-    if (THEMES.includes(next)) document.documentElement.className = `theme-${next}`;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const live = (document.documentElement.className.match(/\btheme-(dark|light|auto)\b/) || [])[1] || 'dark';
+    const next = nextTheme(live);
+    form.elements.theme.value = next;
+    try {
+      // The 303 is not followed: an opaque redirect means the server stored the value
+      const response = await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', redirect: 'manual' });
+      if (!response.ok && response.type !== 'opaqueredirect') throw new Error(String(response.status));
+      document.documentElement.classList.remove(...THEMES.map((t) => `theme-${t}`));
+      document.documentElement.classList.add(`theme-${next}`);
+      form.elements.theme.value = nextTheme(next);
+    } catch (e) {
+      // Any failure falls back to the plain form POST and its reload
+      form.submit();
+    }
   });
 });
 ```
@@ -27384,17 +27397,30 @@ html.theme-light {
 **Note:** Per "HTML5 & CSS Over JavaScript" rules - CSS does all theming via variables. JavaScript is ONLY the toggle click handler: swap the class for an instant preview (cannot be done in pure CSS); the server sets the cookie when the form submits. The form (see "Theme Toggle" → HTML Structure above) already works with zero JS; this is progressive enhancement only, intercepting the submit to avoid a full page reload. Critically, it recomputes the next mode from the LIVE `<html>` class on every click rather than trusting the form's `value` (which was rendered once at page load and would go stale after the first JS-driven switch) — this is what keeps repeated clicks working instead of "sticking" after one.
 
 ```javascript
-// Instant-preview enhancement only (a block of the external static/js/app.js) - the real POST still happens on submit.
-// The form's hidden `theme` value is the server-computed next mode (nextTheme()), so the preview applies exactly the
-// value the server is about to store and never recomputes a cycle of its own. The submit reloads the page, so the
-// value is never stale. `auto` = the `theme-auto` class, whose CSS follows prefers-color-scheme.
+// Progressive enhancement (a block of the external static/js/app.js). Without JS the form submits, the server sets the
+// `theme` cookie and answers 303, and the page reloads. With JS the SAME POST (same fields, CSRF token included) is
+// sent in the background and the theme switches in place, with no reload. The next mode is recomputed from the LIVE
+// <html> class on every click, so repeated clicks keep cycling. `auto` = the `theme-auto` class (prefers-color-scheme).
 const THEMES = ['dark', 'light', 'auto'];
+const nextTheme = (current) => THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
 
 document.querySelectorAll('.theme-toggle-form').forEach((form) => {
-  form.addEventListener('submit', () => {
-    // Does NOT call preventDefault() - the form still submits normally so the server persists the value and re-renders.
-    const next = form.elements.theme.value;
-    if (THEMES.includes(next)) document.documentElement.className = `theme-${next}`;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const live = (document.documentElement.className.match(/\btheme-(dark|light|auto)\b/) || [])[1] || 'dark';
+    const next = nextTheme(live);
+    form.elements.theme.value = next;
+    try {
+      // The 303 is not followed: an opaque redirect means the server stored the value
+      const response = await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', redirect: 'manual' });
+      if (!response.ok && response.type !== 'opaqueredirect') throw new Error(String(response.status));
+      document.documentElement.classList.remove(...THEMES.map((t) => `theme-${t}`));
+      document.documentElement.classList.add(`theme-${next}`);
+      form.elements.theme.value = nextTheme(next);
+    } catch (e) {
+      // Any failure falls back to the plain form POST and its reload
+      form.submit();
+    }
   });
 });
 ```
