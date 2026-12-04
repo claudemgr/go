@@ -11160,12 +11160,14 @@ func PrintStartupBanner(cfg BannerConfig) {
 | Binary | Default Name | Purpose | Key Flags |
 |--------|--------------|---------|-----------|
 | **Server** | `{project_name}` | Runs the HTTP server | `--config`, `--data`, `--port`, `--mode` |
-| **Agent** | `{project_name}-agent` | Reports to server | `--server`, `--token-file`, `--config` |
+| **Agent** | `{project_name}-agent` | Reports to server (OPTIONAL: only when the project enables the PART 33 Agent) | `--server`, `--token-file`, `--config` |
 | **Client** | `{project_name}-cli` | User interface to server | `--server`, `--token`, `--output` |
 
-**Shared flags (ALL binaries):** `--help`, `--version`, `--shell`, `--debug`, `--color`, `--lang`
+**The agent exists only in a project that enables it (PART 33: a monitoring or remote-management project that collects from or acts on remote machines).** A project without it builds only the server and the client, and every rule in this specification that names the agent (shared flags, naming, User-Agent, environment variables, output policy) applies to the agent only where it exists.
 
-**Binary naming rules (ALL binaries: server, agent, client):**
+**Shared flags (ALL binaries the project builds):** `--help`, `--version`, `--shell`, `--debug`, `--color`, `--lang`
+
+**Binary naming rules (ALL binaries the project builds: server, client, and the agent where enabled):**
 
 | Binary | Default Name | User-Agent |
 |--------|--------------|------------|
@@ -15880,7 +15882,7 @@ Agents are NEVER cluster nodes; they don't share the DB; they don't get `app_sec
 | Heartbeat timeout | 90 seconds | 3 missed heartbeats = node considered unresponsive |
 | Degraded threshold | 90 seconds | Node marked as `degraded` |
 | Offline threshold | 5 minutes | Node marked as `offline` |
-| Removal threshold | Manual | A node removes only itself; an offline node stays listed until it returns and removes itself or the cluster is rebuilt |
+| Removal threshold | 12 hours (`server.cluster.prune_after`) | The primary removes a node with no heartbeat for this long ("Automatic Node Removal"); `0` turns automatic removal off. Manual removal stays self-only (PART 34) |
 
 **Node States:**
 
@@ -15890,7 +15892,7 @@ Agents are NEVER cluster nodes; they don't share the DB; they don't get `app_sec
 | `degraded` | No heartbeat for 90 seconds to 5 minutes | Logged, monitoring continues |
 | `offline` | No heartbeat for 5+ minutes | Node excluded from load balancing |
 | `stale` | Alive (heartbeat within 90 seconds) but its `app_secrets` versions lag the database | Not rotated into, excluded from rotation quorum; returns to `healthy` once its next 30 s poll has fetched the current versions |
-| `removed` | The node removed itself | Node record deleted (never a stored state) |
+| `removed` | The node removed itself, or the primary pruned it ("Automatic Node Removal") | Node record deleted (never a stored state) |
 
 **Failure Detection Flow:**
 
@@ -15909,9 +15911,9 @@ If now - last_heartbeat > 5 minutes:
    Mark as "offline", exclude from cluster operations
          │
          ▼
-A dead node is never removed by another node or by an admin elsewhere (PART 34: a node removes only itself):
-   it stays listed as "offline" until it returns and removes itself via
-   /server/{admin_path}/cluster → Remove Node, or the cluster is rebuilt
+If now - last_heartbeat > server.cluster.prune_after (default 12 hours):
+   the primary removes the node ("Automatic Node Removal");
+   an admin never removes another node by hand (PART 34: manual removal is self-only)
 ```
 
 **Heartbeat Payload (every 30s, written to the `nodes` table; the one definition of that table, with every column named here, is PART 34 → "Database Tables for Clustering"):**
@@ -15931,6 +15933,19 @@ A dead node is never removed by another node or by an admin elsewhere (PART 34: 
 
 **Secret-version mismatch handling:** if a node's heartbeat reports a `*_version` lower than the cluster's current version (read from `app_secrets`), the primary logs `cluster.secret_version_drift` (which node, which secret, version delta) and the lagging node forces a re-read from the table on its next tick. If the drift exceeds 7 days (the `installation_secret` rotation grace window), the lagging node is marked **`stale`** instead of `healthy` and excluded from cluster ops until it catches up — preventing it from validating in-flight HMACs against an old key.
 
+### Automatic Node Removal
+
+**A node that stops sending heartbeats is removed automatically, so a cluster that scales in, or a CI/CD run that starts and discards nodes, never collects dead entries.** It pairs with the automated join (PART 34 → "Automated Join"): a node can appear by environment variables and disappear by simply being stopped.
+
+| Rule | Behavior |
+|------|----------|
+| **Threshold** | `server.cluster.prune_after`, a duration, default `12h`; `0` turns automatic removal off. A value below `1h` (other than `0`) is invalid and falls through to the default ("Invalid → default"), so a node is never pruned close to the 5-minute `offline` mark. It is a shared key, the same on every node |
+| **Who** | The built-in task `cluster_prune` (every 15 minutes, cluster mode only), which like every scheduled task runs only on the primary. It never removes the primary itself, and a node that is sending heartbeats is never removed |
+| **What** | For each node whose `last_heartbeat` is older than the threshold: the same server-side steps as a self-removal ("Removed-Node Local Cleanup": delete its `nodes` row and record the `app_secrets` versions it held in `app_secret_revocations`), and the audit event `cluster.node_pruned` (node id, last heartbeat, threshold) |
+| **Quorum** | The removed node no longer counts for the rotation majority ("Secret Rotation in a Cluster"), so a cluster that scaled in can still rotate secrets |
+| **A pruned node that returns** | Its next heartbeat `UPDATE` affects 0 rows, so it runs the removed-node cleanup (it wipes the cluster secrets it held). With `CLUSTER_API_KEY` and `CLUSTER_API_SERVER` still set it then joins again automatically (it is no longer a member, so the variables are read again); without them it needs a new join token |
+| **Security** | Pruning is housekeeping, not revocation: the Caveat of "Removed-Node Local Cleanup" still applies to a node that may be compromised (rotate the secrets it held) |
+
 ### Secret Rotation in a Cluster (Anti-Split-Brain)
 
 **Rotating any `app_secrets` row across multiple nodes during a network partition could produce two "current" values. The rotation flow uses an advisory lock + quorum to prevent this.**
@@ -15949,13 +15964,13 @@ A dead node is never removed by another node or by an admin elsewhere (PART 34: 
 
 ### Removed-Node Local Cleanup
 
-**When a node removes itself via `/server/{admin_path}/cluster → Remove Node` (a node can only remove itself, PART 34), the database record is deleted, but the node's local on-disk state may still contain valid copies of `app_secrets` (it had them while it was in the cluster). The removal flow MUST handle both sides:**
+**When a node removes itself via `/server/{admin_path}/cluster → Remove Node` (manual removal is self-only, PART 34), or the primary prunes it ("Automatic Node Removal"), the database record is deleted, but the node's local on-disk state may still contain valid copies of `app_secrets` (it had them while it was in the cluster). The removal flow MUST handle both sides:**
 
 | Side | Action |
 |------|--------|
 | **Server-side** (from the removing node) | Delete the row from `nodes` table. Record each `app_secrets` version that was valid for that node as a row `(name, version, node_id)` in `app_secret_revocations` so audit can see the removal happened mid-rotation if applicable. Emit `cluster.node_removed` audit event. |
 | **Removed-node-side** (immediately, in the same self-removal flow; or, when its row turns out to be gone, at its next heartbeat: PART 34 heartbeats are direct database updates, so there is no HTTP status, and an `UPDATE` of its own `nodes` row that affects 0 rows means the row is gone) | The binary on the removed node MUST: (1) wipe `{config_dir}/security/pgp.priv.asc.enc` if present (PGP keys are cluster-shared and the removed node has lost permission to participate); (2) wipe its `app_secrets` cache and the cluster-shared keys in `secrets.yml` (the encryption key with its version, the database password); (3) leave `server.yml` minus the cluster section; (4) log `cluster.removed_self_cleanup` to local `audit.log`; (5) refuse to serve requests until re-joined. The binary does NOT delete logs, data files, or user content — those stay on the removed host for forensic / audit purposes. |
-| **If the removed node is offline at removal time** | The cleanup happens whenever the removed node next attempts to communicate. Until then, it's running with stale secrets — but per the secret-version-mismatch flow above, its requests would already fail because `installation_secret` may have rotated. A node can only remove ITSELF (PART 34), so an operator removes a node from ITS OWN page while it is still running and stops it afterwards. A node that is already dead cannot be removed by another: it ages to `offline` and stays listed until it comes back and removes itself, or the cluster is rebuilt, and the Caveat below applies (rotate the secrets it held). The admin panel surfaces this guidance. |
+| **If the removed node is offline at removal time** | The cleanup happens whenever the removed node next attempts to communicate. Until then, it's running with stale secrets — but per the secret-version-mismatch flow above, its requests would already fail because `installation_secret` may have rotated. Manual removal is self-only (PART 34), so an operator removes a running node from ITS OWN page and stops it afterwards. A node that is already dead ages to `offline` and is removed by the primary after `server.cluster.prune_after` ("Automatic Node Removal"), and the Caveat below applies (rotate the secrets it held). The admin panel surfaces this guidance. |
 
 **Caveat:** removed-node cleanup is best-effort. A truly compromised host that's been removed cannot be trusted to wipe its own secrets — assume the secrets it had ARE in attacker hands. Always rotate `installation_secret` and `server.security.encryption_key` (the two manual rotations, run from any live node with `--maintenance secret rotate {name}`) after removing a compromised node, and change the admin password (that also rotates `csrf_token_secret`; `cookie_signing_key` follows its 90-day schedule); rotate the project PGP keypair as PART 11 defines. Rotation is a separate operator action on a live node, never part of the removal, because the removed or compromised node cannot trigger it: the Remove Node dialog lists these steps and has no rotate button.
 
@@ -18596,6 +18611,7 @@ server:
 |-------|-------------|-------------|
 | `cluster.node_joined` | Node joined cluster | Node ID, IP |
 | `cluster.node_removed` | Node removed from cluster | Node ID, removed by |
+| `cluster.node_pruned` | Node removed automatically after no heartbeat for `server.cluster.prune_after` | Node ID, last heartbeat, threshold |
 | `cluster.node_failed` | Node became unreachable | Node ID, last seen |
 | `cluster.token_generated` | Join token generated | Token ID (partial), generated by |
 | `cluster.api_key_set` | Cluster API key stored or replaced (first run of the initializing node, or an admin) | Set by |
@@ -38625,6 +38641,7 @@ Every project MUST include these scheduled tasks:
 | `tor_health` | Every 10 minutes | Check Tor connectivity, restart if needed | No (when Tor installed) |
 | `i2p_health` | Every 10 minutes | Check I2P provider, restart if needed | No (only when I2P is enabled: the resolved `server.i2p.enabled`) |
 | `cluster_heartbeat` | Every 30 seconds | Cluster node heartbeat (cluster mode only) | No |
+| `cluster_prune` | Every 15 minutes | Remove nodes with no heartbeat for `server.cluster.prune_after` (cluster mode only, primary only; "Automatic Node Removal") | No |
 
 Task activity is logged to log files only — the scheduler NEVER prints to the console (see Console vs Logs → Runtime Console Silence).
 
@@ -67770,7 +67787,8 @@ Generate Token                              │
 4. **Another node with `role: primary`:** the node joins it through `join_url` with the cluster key instead of a `node_` token (the same version check, hostname uniqueness and bootstrap payload as the join token flow, "Join Cluster Flow (Technical)"), then ignores the variable from then on.
 5. **Another node with `role: member`:** the target is no longer (or not yet) the primary; the node repeats step 2 against `primary_url`, at most 3 hops, then joins the primary it reached. It never joins a member.
 6. **`role: standalone`** (the target has not initialized its cluster yet), unreachable, a TLS error or a `401`: the node waits and retries, 5 seconds doubling to at most 5 minutes, forever, with ONE WARN per 5 minutes naming the URL and the reason. Until it has joined, it runs in `maintenance` with reason `cluster_join` (health up, no application data).
-7. **A node never becomes primary because of `CLUSTER_API_SERVER` except in step 3.** After the cluster exists, the primary changes only through Primary Election, when the primary is down and the healthy nodes agree on the next one; a former primary that restarts later is already a member and stays secondary.
+7. **Scale-in needs no call:** a node that is simply stopped is removed by the primary after `server.cluster.prune_after` ("Automatic Node Removal").
+8. **A node never becomes primary because of `CLUSTER_API_SERVER` except in step 3.** After the cluster exists, the primary changes only through Primary Election, when the primary is down and the healthy nodes agree on the next one; a former primary that restarts later is already a member and stays secondary.
 
 #### Join Cluster Flow (Technical)
 
@@ -68056,7 +68074,7 @@ func updateHeartbeat(db *sql.DB, nodeID string) {
    - Node creates fresh local databases
    - Other nodes see removal, adjust node count
 
-**Cannot remove other nodes** - prevents accidental/malicious removal.
+**Cannot remove other nodes by hand** - prevents accidental/malicious removal. The one exception is automatic: the primary removes a node that has sent no heartbeat for `server.cluster.prune_after` (default 12 hours; PART 10 → "Automatic Node Removal"), so a stopped autoscaled or CI node disappears on its own.
 
 #### Viewing Nodes
 
