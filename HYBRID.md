@@ -10208,6 +10208,125 @@ volumes:
 - `--status`
 - `--update check`
 
+## External Data (NOT Embedded)
+
+**Security databases are NEVER embedded in the binary.** They are downloaded on first run and kept updated via the built-in scheduler.
+
+| Data Type | Location | Source | Update Frequency |
+|-----------|----------|--------|------------------|
+| GeoIP (ASN/Country/City) | `{data_dir}/security/geoip/` | ip-location-db | Weekly (see PART 18: GEOIP) |
+| IP Blocklists | `{data_dir}/security/blocklists/` | Configurable sources | Daily |
+| Domain Blocklists | `{data_dir}/security/blocklists/` | Configurable sources | Daily |
+| CVE databases | `{data_dir}/security/cve/` | NVD/NIST feeds | Daily |
+| Trivy DB | `{data_dir}/security/trivy/` | Aqua Security | Daily |
+
+**Why NOT Embedded:**
+- Security data changes frequently (daily/weekly updates)
+- Embedding would require new binary releases for data updates
+- Allows immediate security updates without redeployment
+- Reduces binary size significantly
+
+**Download Behavior:**
+1. On first run, check if data exists in `{data_dir}/security/`
+2. If missing, download from configured sources
+3. If download fails, log warning and continue (graceful degradation)
+4. Scheduler keeps data updated automatically
+
+**GeoIP database selection, config schema, and license/attribution requirements are defined once, in PART 18: GEOIP — see that section for the canonical GeoIP source list. This section does not duplicate it.**
+
+### Default Data Sources (Non-GeoIP)
+
+```yaml
+# Data source configuration (in server.yml)
+data:
+  # Security databases live in {data_dir}/security/: a constant path, never a setting (there is no data.security_dir key)
+
+  # GeoIP config lives under server.geoip — see PART 18: GEOIP
+
+  # Blocklists: stored in {data_dir}/security/blocklists/
+  # Config is under server.security.blocklists (see "Update Contract and Sources" below)
+
+  cve:
+    # NVD (NIST National Vulnerability Database)
+    source: "https://services.nvd.nist.gov/rest/json/cves/2.0"
+    # Filtering the feed to "relevant" CVEs requires reliably deriving CPE
+    # (Common Platform Enumeration) strings from the project's dependency
+    # manifest. NVD's CPE dictionary doesn't map cleanly onto Go module
+    # paths, and no derivation is defined here — guessing wrong means a real
+    # CVE affecting a real dependency is silently never downloaded, with no
+    # error surfaced. Default to the full unfiltered feed; every CVE stays
+    # relevant until an actual, verified dependency-to-CPE mapping exists.
+    filter_by_cpe: false
+    # Optional NVD API key: raises the request rate limit; a secret like every other key
+    api_key: ""
+
+  trivy:
+    # Aqua Trivy vulnerability database (optional, for container scanning)
+    enabled: false
+    # trivy-db is an OCI artifact, not a plain HTTP-downloadable file — a
+    # bare `https://` GET against this repository path returns registry API
+    # JSON/HTML, never db.tar.gz. Pulling it requires an OCI registry client
+    # (e.g. go-containerregistry, the same library Trivy itself uses) that
+    # resolves the tag, fetches the manifest, and extracts the
+    # application/vnd.aquasec.trivy.db.layer.v1.tar+gzip layer blob. The tag
+    # is the DB schema version (currently 2), not "latest".
+    source: "ghcr.io/aquasecurity/trivy-db:2"
+```
+
+### Security Directory Structure
+
+```
+{data_dir}/security/
+├── geoip/                        # see PART 18: GEOIP for file list
+│   ├── {database}.mmdb
+│   └── {database}.last_updated  # one per database, written only after its file is replaced
+├── blocklists/
+│   ├── {id}.txt                  # one file per source (the built-in source is firehol_level1)
+│   └── {id}.last_updated         # one per source: the time of THAT source's last successful update
+├── cve/
+│   ├── nvd.json
+│   └── .last_updated
+└── trivy/
+    ├── trivy.db
+    ├── metadata.json
+    └── .last_updated
+```
+
+### Update Contract and Sources
+
+**Blocklist sources** (`server.security.blocklists`, saved from the admin page or the API, or edited in the file, and hot-reloaded). `extra_sources` entries have `id`, `type`, `url`, `format`, and `enabled` (`format` defaults to `auto` and is persisted; `type` declares IP or domain values, while `format` selects line syntax); the master keys of `server.security.blocklists` apply to every source: `enabled` (default `true`), `auto_update` (default `true`), `action` (`reject`, the default, answers `403`; or `drop`, which closes the connection silently), `reject_message` (optional text that overrides the translated `errors.forbidden`) and `log_blocked` (default `true`). `auto_update: false` disables only the recurring scheduled refresh: a source with no usable copy on disk is still downloaded once at startup (the feature is required and cannot run on nothing), and a manual refresh always works. `type` is required and is `ip` or `domain`. `format` is `auto`, `plain`, `cidr`, or `hosts`; it defaults to `auto`, which detects line syntax only. `cidr` and `hosts` are valid only with `type: ip`. `POST` requires `type`; PATCH revalidates all downloaded entries before applying a type or format change. A line that does not parse as the declared type is skipped, and a download with no valid line of that type fails the atomic-update validation, so the previous data stays in use. `extra_sources` takes the same fields as below, for example `- {id: my_list, type: domain, url: "https://example.com/list.txt", enabled: true}`:
+
+```yaml
+server:
+  security:
+    blocklists:
+      enabled: true
+      # Sources the operator ADDS. The built-in `firehol_level1` source is active whenever enabled is true and is never listed here.
+      extra_sources: []
+```
+
+| Field | Rule |
+|-------|------|
+| `id` | The one identifier of a source, used in the configuration, the create body and the `{id}` path segment of the update and remove routes, and immutable after creation. Unique lowercase `[a-z0-9][a-z0-9_-]{0,63}`, and never `firehol_level1` (reserved for the built-in source). The stored file is `{data_dir}/security/blocklists/{id}.txt` and the health check is `blocklist_{id}` |
+| `type` | `ip` (an address or a CIDR per line, IPv4 or IPv6) or `domain` (a lowercase hostname per line; a leading `*.` matches subdomains) |
+| `format` | `auto` (default), `plain`, `cidr`, or `hosts`; `cidr` and `hosts` require `type: ip`; `auto` detects only line layout |
+| `url` | `https://` only; any other scheme fails config validation |
+| `enabled` | Default `true` |
+| Freshness | There is no per-source age field. Every blocklist source (built-in and extra) shares one fixed `max_age` of 72 hours: three missed daily `blocklist_update` runs. Update attempts for each source are throttled to one per hour; `force` bypasses only this interval, never validation or atomic replacement. Past it the `blocklist_{id}` check reports `degraded` (never `error`) and the last good copy stays in use; a source that never loaded also reports `degraded`, because blocklists fail open |
+| Size limit | A download is rejected above 64 MiB as transferred (the compressed size when the server sends gzip) or above 256 MiB after decompression (checked while streaming, so a decompression bomb stops early). `force` bypasses only the hourly throttle, never this limit. An oversized download is handled like a corrupt file: the previous copy stays and `last_error` is `too_large` |
+| Line format | One entry per line. Blank lines and lines starting with `#` or `;` are ignored. By `format`: `plain` and `cidr` (and `auto` when it detects those layouts): the entry is the first whitespace-separated field, and everything after the first whitespace, `#` or `;` is ignored (an address or CIDR for `type: ip`, a hostname for `type: domain`). `hosts` (`type: ip` only, the `/etc/hosts` layout): the first field is the address (IPv4 or IPv6, no prefix) and every later field up to a `#` comment is a hostname that is ignored, so `203.0.113.7 bad.example.com alt.example.com` yields the one address `203.0.113.7`; a line with no hostname field is still accepted, and loopback, unspecified and private addresses are dropped by the same overlap rule as the built-in source (skipped and counted, never blocked). A line that does not parse in the declared layout is skipped and counted; a file with no valid entry is rejected |
+| Built-in | The source `firehol_level1` (type `ip`) is a constant: it is never written to `server.yml`, and `extra_sources` cannot remove or individually disable it. It is active whenever the feature is: the master `server.security.blocklists.enabled: false` turns off enforcement of EVERY source, the built-in one included (no source is downloaded, matched or reported), and `true` turns it back on. URL: `https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset`. Format: a plain-text `.netset` file: lines starting with `#` are comments, every other line is one IPv4 address or CIDR and nothing else (the list has no IPv6 entries). It is a firewall list for internet-facing hosts and also contains bogon ranges (`0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16`): for every downloaded IP source the loader drops each entry that overlaps loopback, private, link-local, CGNAT or the always-trusted set (PART 12 → "Trusted Proxies") and counts it as skipped, so a blocklist can never lock out localhost or the LAN. The first-run download and every daily update follow "Atomic update": the previous file stays in use when a download fails or validates empty. There is no built-in domain source |
+| Domain match targets | A `domain` source is matched against exactly these values, never the request `Host` (that is this server's own name) and never a reverse DNS lookup of the client: (1) the host of the `Origin` header, else of the `Referer` header; (2) the domain of an email address the request submits (the contact and security forms); (3) the host of every URL the request asks the server to fetch or store (webhook targets, link destinations, any `url` field). A match on any target rejects the request with `403 FORBIDDEN` before the handler runs and counts against `blocklist_{id}` |
+| Domain normalization | Before matching and when loading: trim, lowercase, convert to ASCII (IDNA A-labels), drop a trailing dot, a port and userinfo, and ignore a request value that is an IP literal (the IP lists cover those). An entry `example.com` matches that name only; `*.example.com` matches every subdomain at a label boundary but not `example.com` itself, so list both to cover both. A wildcard over a public suffix (`*.com`, `*.co.uk`) is skipped and counted at load |
+
+**NVD (`cve_update`):** the API is paged. Request `resultsPerPage=2000` and advance `startIndex` until `totalResults` is reached. The first run downloads everything; later runs ask only for changes (`lastModStartDate` and `lastModEndDate`, a window of at most 120 days; a longer gap is walked in 120-day windows). Stay at or below 5 requests per 30 seconds without a key and 50 with `data.cve.api_key` set. Each NVD page request, including its response-body read, has a 5-minute timeout; only the configured scheduler task deadline bounds the full update. Records are stored as the API's `cve` objects in `nvd.json` (a JSON array); an incremental update replaces records with the same CVE `id`. Transient network timeouts, body-read failures or short bodies, `5xx`, `403`, and `429` are retryable. When `server.scheduler.tasks.cve_update.retry_on_fail` is true, the scheduler retries at most three times in that task run, after 5, 10, and 20 minutes; after exhaustion, the next daily scheduled run starts a fresh retry budget. When it is false, the scheduler does not retry. A failed attempt never commits temporary pages or merged state. Download pages into temporary state and validate the complete response and merged JSON before atomically replacing `nvd.json`; any timeout, short body, parse error, or incomplete pagination keeps the previous file untouched. A first download that never succeeds leaves no partial file. Startup never fails; health is `degraded` while serving a last-known-good file and `error` only when no valid file has ever loaded (never `critical`).
+
+**Trivy DB (`cve_update`, when `data.trivy.enabled`):** pull `data.trivy.source` with an OCI registry client, read the `application/vnd.aquasec.trivy.db.layer.v1.tar+gzip` layer and extract its `trivy.db` and `metadata.json` into `trivy/`. The pull is skipped while `NextUpdate` in the stored `metadata.json` is still in the future.
+
+**Health and freshness.** `cve_update` registers the check `cve_nvd` and, only when `data.trivy.enabled` is true, the check `trivy_db` (a disabled Trivy database is omitted from `checks`). Both use the same fixed `max_age` of 72 hours as the blocklists (three missed daily runs): past it the check is `degraded` and the last good copy stays in use. If no valid copy has ever loaded, the check is `error`; this noncritical dataset error leaves the service overall `degraded` and never causes startup failure or maintenance mode. Neither check is registered `critical`, and neither can cause server startup failure or maintenance mode.
+
+**Atomic update (every data set in this section):** download or extract into a temporary file or directory beside the final path, validate it (non-empty, parses, at least one valid entry or record), then rename it over the old one; a directory is swapped by renaming the old one aside and deleting it afterwards. Write the UTC RFC 3339 freshness marker only after the successful atomic replacement. A data set updated as one unit uses its own `.last_updated` marker. GeoIP databases update independently: after validating and atomically replacing one database file, write only its `{database}.last_updated` marker (the City IDs are `city_ipv4` and `city_ipv6`, matching health keys `geoip_city_ipv4` and `geoip_city_ipv6`); a failed source leaves its previous database and marker untouched and affects only that database’s freshness and health. Blocklists also update independently, with one `{id}.last_updated` marker per source, so a restart never lets one source’s success stand for another’s. On any failure, the previous data stays untouched and in use, a warning is logged, and only the affected data set’s health check reports it as stale (PART 12).
+
 ## Display Rules
 
 | Rule | Description |
@@ -15843,6 +15962,7 @@ Server-Timing: db;dur=12.4, render;dur=3.1, total;dur=18.7
 | **Disclosed** | Every enabled service is listed in `server.privacy.third_party.services` automatically (name, purpose, `data_sent`, `policy_url`) and therefore on `/server/privacy`; the admin list cannot remove an entry for a service that is enabled. A service that gets the visitor's address from the browser says so in `data_sent` |
 | **Narrow CSP** | An enabled service that the browser contacts adds its host, by name, to the one directive it needs (`img-src` for tiles, `frame-src` for an embed) and only on the pages that use it (the default `img-src` already allows `https:`; an operator who tightens it keeps the named hosts): never `script-src` or `connect-src`, except the three defined exceptions above |
 | **Failure is quiet** | When a service is down, slow or refused, the feature degrades to a text fallback (coordinates and a link, the address as text) and the page still renders; a service never blocks the page and never fails a request that did not need it |
+| **Source URLs are verified** | Every remote URL the project puts in its code or defaults (a data set, a block or threat list, a feed, an API endpoint) is checked before it ships: a test in `make test` requests each one (`HEAD`, falling back to a ranged `GET` of the first bytes) and fails on `404` or `410`, naming the source and URL; with no network the test is skipped and says so, it never passes silently. At runtime a `404` or `410` is permanent, not transient: the source's health check reports `error` with the source id (a blocklist source keeps its fail-open `degraded` state), the last good copy stays in use, and ONE `WARN` is logged per source per day through the logger (`Data source {id} is gone: HTTP {status} for {url}`), never once per attempt and never as an ad-hoc `{app}: {package}: warning:` line. Any other failure (timeout, `5xx`, `429`) is transient and retried on the normal schedule |
 | **Tor and I2P** | A request that arrives over Tor or I2P never makes the browser contact a clearnet host ("Third-party clearnet embeds"): a map is shown only through the tile proxy below, otherwise the map is replaced by its text fallback |
 | **Terms of use** | The provider's usage policy is part of the contract: the attribution the license requires is always visible, bulk download and prefetching are never done, an identifying `User-Agent` and a `Referer` are sent where the policy asks for them, and a provider that forbids the use is not used. The public OpenStreetMap servers are for modest use; an application with real map traffic points `tile_url` at its own or a commercial tile server |
 
