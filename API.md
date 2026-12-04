@@ -23250,7 +23250,7 @@ fi
 | `sm` | `--size-sm` (2 rem) | `--icon-sm` (1 rem) | Dense desktop contexts: table row actions, toolbars, filter chips |
 | `md` (default) | `--size-md` (2.75 rem, the 44 px touch target) | `--icon-md` (1.25 rem) | Everything else: forms, cards, dialogs, the preferences action row |
 | `lg` | `--size-lg` (3.25 rem) | `--icon-lg` (1.5 rem) | Prominent single actions (a page's main call to action) |
-| `xl` | `--size-xl` (3.75 rem) | `--icon-xl` (2 rem) | Hero and landing blocks, empty states |
+| `xl` | `--size-xl` (3.75 rem) | `--icon-xl` (2 rem) | The brand logo and empty states (the homepage has no hero block, "Homepage Rendering") |
 
 | Rule | Detail |
 |------|--------|
@@ -24165,7 +24165,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Menus | `.menu` (the `<details>` overflow menu of per-item actions), `.dropdown`, `.dropdown-content` | Per-item actions and CSS-First Patterns |
 | Status | `.status`, `.status-ok`, `.status-info`, `.status-warning`, `.status-error`, `.status-neutral`, `.status-banner`, `.status-text`, `.spinner`, `.auto-refresh` | Status and health sections |
 | Code and copy | `.code-block`, `.code-content`, `.code-block-multi`, `.code-header`, `.code-lang`, `.copy-btn` (state `.is-copied`), `.copy-icon`, `.copy-text`, `.copy-value`, `.long-string`, `.onion-address`, `.i2p-address`, `.monospace-data`, `.ip-address`, `.uuid`, `.api-token`, `.hash` | Code Elements, Long Strings and URL Lists sections |
-| Stats and lists | `.stats-grid`, `.feature-list`, `.feature-enabled`, `.feature-disabled`, `.node-list`, `.node-item` | Feature Lists and URL Lists sections |
+| Stats and lists | `.stats-grid`, `.feature-list`, `.feature-enabled`, `.feature-disabled`, `.node-list`, `.node-item` | Feature Lists and URL Lists sections (the health page; never the homepage, "Homepage Rendering") |
 | Admin shell | `.topbar`, `.sidebar`, `.admin-footer`, `.dropdown-item`, `.notification-bell`, `.profile-menu`, `.avatar` | Admin panel section |
 | Theme toggle | `.theme-toggle-form`, `.theme-button` | Header and Preferences sections |
 | Skip link | `.skip-link` | Accessibility section |
@@ -30009,7 +30009,7 @@ func trackingScript(r *http.Request) template.HTML {
 | Rule | Detail |
 |------|--------|
 | **Look** | Every visible block carries the catalog class that gives it its look: the lead block is `.page-header`, a button row is a `.cluster` of `.btn`, a section is a `.section-card`, cards are `.hub-list` items in a `.grid`, a command example is a `.code-block` ("Code and copy"). The page wrapper `.page-home` may only set the documented custom properties of the primitives ("Page placement") |
-| **Nothing else** | Content outside the data above (a stats strip, a status badge such as "API v1.0 - Live", marketing counters such as "15+ / REST / 100%") is not part of the homepage. A project that wants such a block declares it as a project component in IDEA.md `### UI components`, styles it in `components.css` and gives it a `/debug/components` entry; it never ships an unstyled block |
+| **Nothing else** | Content outside the data above is not part of the homepage: no stats strip, no status badge such as "API v1.0 - Live", no marketing counters such as "15+ / REST / 100%", and no features or benefits list ("No Tracking", "Multiple Engines", "Tor Support"): what the project offers is described on `/server/about`, never on `/`. A homepage section is either the linked items above or a FUNCTIONAL block the visitor uses there ("Project sections"); only such a functional block may be a project component, declared in IDEA.md `### UI components`, styled in `components.css` and given a `/debug/components` entry, and it never ships an unstyled block |
 | **Project sections** | A project section (a "Quick Start" of command examples, a search box) is another `.section-card` built from catalog components (`.code-block`, `.form-group`, `.input`, `.btn`) |
 | **Tests** | The page test asserts this structure (`.page-header` with one `<h1 class="page-title">`, one `.section-card` per section, one `.hub-link` per item) and that every class on the page resolves to a rule in the stylesheets, except the hook-only names of "Classes" |
 
