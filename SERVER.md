@@ -8633,9 +8633,10 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 |----------|-------|
 | `APPLICATION_NAME` | `server.branding.title` |
 | `APPLICATION_TAGLINE` | `server.branding.tagline` |
-| `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | The separate database settings (`driver`, `host`, `port`, `name`, `username`, and the password, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings"). `DATABASE_DRIVER` is a deprecated alias of `DB_TYPE` |
+| `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | The separate database settings (`driver`, `host`, `port`, `name`, `username`, and the password, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings (`DB_*`)"). `DATABASE_DRIVER` is a deprecated alias of `DB_TYPE` |
 | `DATABASE_URL` | The full database connection string, saved to `secrets.yml` when it carries a credential, otherwise to `server.yml` ("Connection Strings") |
 | `CACHE_URL` | The full cache connection string (`valkey://`, `redis://`), saved the same way |
+| `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | The separate cache settings (`type`, `host`, `port`, `db`, `username`, and the password, saved to `secrets.yml`) when `CACHE_URL` is not set ("Connection Strings" → "Separate settings (`CACHE_*`)") |
 | `CLUSTER_API_KEY` | NOT RECOMMENDED, automation only: the global cluster key (64-512 printable characters). The node that initializes the cluster stores its hash in the shared database; a joining node uses it to join and reads it on every start until it has joined (PART 34 → "Automated Join") |
 | `CLUSTER_API_SERVER` | Optional: the primary's base URL for an automated join; read on every start until the node has joined, ignored by the primary itself (PART 34 → "Automated Join") |
 | `I2P_ENABLED` | `server.i2p.enabled` (the `--i2p` flag still applies at every start, like every flag; PART 31.2) |
@@ -8761,8 +8762,8 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 
 | Connection | Key | Environment variable |
 |------------|-----|----------------------|
-| Database | `server.database.url`, or the separate fields below | `DATABASE_URL` (first run only; the driver comes from the scheme), or the separate `DB_*` variables ("Separate settings" below) |
-| Cache | `server.cache.url` | `CACHE_URL` (first run only; the type comes from the scheme) |
+| Database | `server.database.url`, or the separate fields below | `DATABASE_URL` (first run only; the driver comes from the scheme), or the separate `DB_*` variables ("Separate settings (`DB_*`)" below) |
+| Cache | `server.cache.url`, or the separate fields below | `CACHE_URL` (first run only; the type comes from the scheme), or the separate `CACHE_*` variables ("Separate settings (`CACHE_*`)" below) |
 
 **Separate settings (`DB_*`).** Instead of one URL, the database may be given as separate values, in the files (the fields `driver`, `host`, `port`, `name`, `username`, `password`, `sslmode` under `server.database`) or as these INIT-ONLY variables, which seed those fields on the first run exactly like `DATABASE_URL` seeds the URL ("Precedence" below):
 
@@ -8776,6 +8777,19 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | `DB_PASSWORD` | `password` | `server.database.password`, saved to `secrets.yml` |
 
 `DATABASE_URL` wins over every `DB_*` variable; when both are set, the `DB_*` ones are ignored with ONE warning naming them. Without `DB_TYPE`, the type comes from `DB_HOST`: a `file:` URL or an absolute path means `sqlite`; a host name or a `unix://` socket needs `DB_TYPE`, and without it the server logs ONE error naming `DB_TYPE` and treats the connection like a rejected URL ("Not accepted" below: it starts, in maintenance with the database-connection reason). With neither a URL nor any `DB_*` value, the default is SQLite at `{db_dir}/server.db`.
+
+**Separate settings (`CACHE_*`).** The cache takes separate values the same way, in the files (`type`, `host`, `port`, `db`, `username`, `password` under `server.cache`) or as these INIT-ONLY variables, which seed those fields on the first run:
+
+| Variable | Field | Values |
+|----------|-------|--------|
+| `CACHE_TYPE` | `type` | `valkey` or `redis` (case-insensitive; `memory` and `none` need no connection) |
+| `CACHE_HOST` | `host` | A host name or IP (`mycache`), or a Unix socket as `unix:///run/valkey/valkey.sock` (saved as the `unix://` URL) |
+| `CACHE_PORT` | `port` | The port; `6379` when unset |
+| `CACHE_DB` | `db` | The numeric database index; `0` when unset |
+| `CACHE_USER` | `username` | The ACL user name (Redis 6+ and Valkey); empty for the default user |
+| `CACHE_PASSWORD` | `password` | The password, saved to `secrets.yml` |
+
+`CACHE_URL` wins over every `CACHE_*` variable; when both are set, the `CACHE_*` ones are ignored with ONE warning naming them. Without `CACHE_TYPE`, a `CACHE_HOST` means `valkey` (the protocol is the same for Redis). With neither a URL nor any `CACHE_*` value, the cache stays the built-in default (`memory`).
 
 | Rule | Behavior |
 |------|----------|
@@ -15882,7 +15896,7 @@ Agents are NEVER cluster nodes; they don't share the DB; they don't get `app_sec
 | Heartbeat timeout | 90 seconds | 3 missed heartbeats = node considered unresponsive |
 | Degraded threshold | 90 seconds | Node marked as `degraded` |
 | Offline threshold | 5 minutes | Node marked as `offline` |
-| Removal threshold | 12 hours (`server.cluster.prune_after`) | The primary removes a node with no heartbeat for this long ("Automatic Node Removal"); `0` turns automatic removal off. Manual removal stays self-only (PART 34) |
+| Removal threshold | 1 hour (`server.cluster.prune_after`) | The primary removes a node with no heartbeat for this long ("Automatic Node Removal"); `0` turns automatic removal off. Manual removal stays self-only (PART 34) |
 
 **Node States:**
 
@@ -15911,7 +15925,7 @@ If now - last_heartbeat > 5 minutes:
    Mark as "offline", exclude from cluster operations
          │
          ▼
-If now - last_heartbeat > server.cluster.prune_after (default 12 hours):
+If now - last_heartbeat > server.cluster.prune_after (default 1 hour):
    the primary removes the node ("Automatic Node Removal");
    an admin never removes another node by hand (PART 34: manual removal is self-only)
 ```
@@ -15939,7 +15953,7 @@ If now - last_heartbeat > server.cluster.prune_after (default 12 hours):
 
 | Rule | Behavior |
 |------|----------|
-| **Threshold** | `server.cluster.prune_after`, a duration, default `12h`; `0` turns automatic removal off. A value below `1h` (other than `0`) is invalid and falls through to the default ("Invalid → default"), so a node is never pruned close to the 5-minute `offline` mark. It is a shared key, the same on every node |
+| **Threshold** | `server.cluster.prune_after`, default `1h`; `0` turns automatic removal off. The value is a number with an optional unit: `m` minutes, `h` hours, `d` days (`60m` = 1 hour, `2d` = 2 days); a bare number is hours (`2` = `2h`). A value below `1h` (other than `0`), or one that does not parse, is invalid and falls through to the default ("Invalid → default"), so a node is never pruned close to the 5-minute `offline` mark. It is a shared key, the same on every node |
 | **Who** | The built-in task `cluster_prune` (every 15 minutes, cluster mode only), which like every scheduled task runs only on the primary. It never removes the primary itself, and a node that is sending heartbeats is never removed |
 | **What** | For each node whose `last_heartbeat` is older than the threshold: the same server-side steps as a self-removal ("Removed-Node Local Cleanup": delete its `nodes` row and record the `app_secrets` versions it held in `app_secret_revocations`), and the audit event `cluster.node_pruned` (node id, last heartbeat, threshold) |
 | **Quorum** | The removed node no longer counts for the rotation majority ("Secret Rotation in a Cluster"), so a cluster that scaled in can still rotate secrets |
@@ -45521,7 +45535,7 @@ exec /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
 | `DB_PASSWORD` | generated at first init unless supplied | Optional bootstrap password; stored in `/data/db/postgres/app-password` with mode `0600`, reused on every restart, and never logged. Changing this environment variable after initialization has no effect. |
 | `I2P_ENABLED` | (unset) | I2P eepsite (default ON in an application container; `false` on the first run seeds `server.i2p.enabled: false`, init-only; prefers i2pd binary, falls back to SAM) |
 
-**How the AIO variables are classified.** `DB_NAME`, `DB_USER` and `DB_PASSWORD` are the binary's own init-only `DB_*` variables (PART 5 → "Connection Strings" → "Separate settings"), and in the AIO image the entrypoint ALSO reads them to initialize the bundled PostgreSQL; later changes have no effect, because the database, its user and the password file already exist. The entrypoint exports `DATABASE_URL` on every start, which wins over the `DB_*` variables, and the binary treats it as init-only: it seeds the connection on the first run and uses the saved connection afterwards; the password file is authoritative and never changes, so the exported URL always equals the saved one.
+**How the AIO variables are classified.** `DB_NAME`, `DB_USER` and `DB_PASSWORD` are the binary's own init-only `DB_*` variables (PART 5 → "Connection Strings" → "Separate settings (`DB_*`)"), and in the AIO image the entrypoint ALSO reads them to initialize the bundled PostgreSQL; later changes have no effect, because the database, its user and the password file already exist. The entrypoint exports `DATABASE_URL` on every start, which wins over the `DB_*` variables, and the binary treats it as init-only: it seeds the connection on the first run and uses the saved connection afterwards; the password file is authoritative and never changes, so the exported URL always equals the saved one.
 
 **App Connection Strings (internal):**
 
@@ -54063,7 +54077,7 @@ A missing, `null`, empty or invalid value falls through to the next lower layer.
 ## Environment Variables
 
 Every start: `PORT`, `LISTEN`, `DOMAIN`, `MODE`, `DEBUG`, `PID_FILE`, `TZ`, the directory variables, `NO_COLOR`, `TERM`.
-First run only (init-only): `APPLICATION_NAME`, `APPLICATION_TAGLINE`, `DATABASE_URL`, `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `CACHE_URL`, `I2P_ENABLED`, `SMTP_*`; until the node has joined a cluster: `CLUSTER_API_KEY`, `CLUSTER_API_SERVER` (not recommended, automation only).
+First run only (init-only): `APPLICATION_NAME`, `APPLICATION_TAGLINE`, `DATABASE_URL`, `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `CACHE_URL`, `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD`, `I2P_ENABLED`, `SMTP_*`; until the node has joined a cluster: `CLUSTER_API_KEY`, `CLUSTER_API_SERVER` (not recommended, automation only).
 
 ```bash
 PORT=8080 DOMAIN=example.com {project_name}
@@ -68074,7 +68088,7 @@ func updateHeartbeat(db *sql.DB, nodeID string) {
    - Node creates fresh local databases
    - Other nodes see removal, adjust node count
 
-**Cannot remove other nodes by hand** - prevents accidental/malicious removal. The one exception is automatic: the primary removes a node that has sent no heartbeat for `server.cluster.prune_after` (default 12 hours; PART 10 → "Automatic Node Removal"), so a stopped autoscaled or CI node disappears on its own.
+**Cannot remove other nodes by hand** - prevents accidental/malicious removal. The one exception is automatic: the primary removes a node that has sent no heartbeat for `server.cluster.prune_after` (default 1 hour; PART 10 → "Automatic Node Removal"), so a stopped autoscaled or CI node disappears on its own.
 
 #### Viewing Nodes
 
