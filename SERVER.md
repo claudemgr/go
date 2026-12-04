@@ -15953,8 +15953,8 @@ If now - last_heartbeat > server.cluster.prune_after (default 1 hour):
 
 | Rule | Behavior |
 |------|----------|
-| **Threshold** | `server.cluster.prune_after`, default `1h`; `0` turns automatic removal off. The value is a number with an optional unit: `m` minutes, `h` hours, `d` days (`60m` = 1 hour, `2d` = 2 days); a bare number is hours (`2` = `2h`). A value below `1h` (other than `0`), or one that does not parse, is invalid and falls through to the default ("Invalid → default"), so a node is never pruned close to the 5-minute `offline` mark. It is a shared key, the same on every node |
-| **Who** | The built-in task `cluster_prune` (every 15 minutes, cluster mode only), which like every scheduled task runs only on the primary. It never removes the primary itself, and a node that is sending heartbeats is never removed |
+| **Threshold** | `server.cluster.prune_after`, default `1h`; `0` turns automatic removal off. The value is a number with an optional unit: `m` minutes, `h` hours, `d` days (`60m` = 1 hour, `2d` = 2 days); a bare number is hours (`2` = `2h`). The smallest value is `1m`; a value below it (other than `0`), or one that does not parse, is invalid and falls through to the default ("Invalid → default"). A threshold shorter than the 5-minute `offline` mark removes a node before it is ever shown `offline`, and one near the 90-second heartbeat timeout also removes a node that only missed a few heartbeats (a short network blip): that node then wipes its cluster secrets at its next heartbeat and must join again, automatically when `CLUSTER_API_KEY` and `CLUSTER_API_SERVER` are set. It is a shared key, the same on every node |
+| **Who** | The built-in task `cluster_prune` (every minute, cluster mode only, so a node is removed at most a minute after its threshold), which like every scheduled task runs only on the primary. It never removes the primary itself, and a node that is sending heartbeats is never removed |
 | **What** | For each node whose `last_heartbeat` is older than the threshold: the same server-side steps as a self-removal ("Removed-Node Local Cleanup": delete its `nodes` row and record the `app_secrets` versions it held in `app_secret_revocations`), and the audit event `cluster.node_pruned` (node id, last heartbeat, threshold) |
 | **Quorum** | The removed node no longer counts for the rotation majority ("Secret Rotation in a Cluster"), so a cluster that scaled in can still rotate secrets |
 | **A pruned node that returns** | Its next heartbeat `UPDATE` affects 0 rows, so it runs the removed-node cleanup (it wipes the cluster secrets it held). With `CLUSTER_API_KEY` and `CLUSTER_API_SERVER` still set it then joins again automatically (it is no longer a member, so the variables are read again); without them it needs a new join token |
@@ -38655,7 +38655,7 @@ Every project MUST include these scheduled tasks:
 | `tor_health` | Every 10 minutes | Check Tor connectivity, restart if needed | No (when Tor installed) |
 | `i2p_health` | Every 10 minutes | Check I2P provider, restart if needed | No (only when I2P is enabled: the resolved `server.i2p.enabled`) |
 | `cluster_heartbeat` | Every 30 seconds | Cluster node heartbeat (cluster mode only) | No |
-| `cluster_prune` | Every 15 minutes | Remove nodes with no heartbeat for `server.cluster.prune_after` (cluster mode only, primary only; "Automatic Node Removal") | No |
+| `cluster_prune` | Every minute | Remove nodes with no heartbeat for `server.cluster.prune_after` (cluster mode only, primary only; "Automatic Node Removal") | No |
 
 Task activity is logged to log files only — the scheduler NEVER prints to the console (see Console vs Logs → Runtime Console Silence).
 
