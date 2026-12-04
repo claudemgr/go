@@ -17426,7 +17426,7 @@ When GDPR/CCPA (right to erasure) conflicts with HIPAA/SOC2 (retention requireme
 |-------|--------|-------------|
 | `/server/privacy` | GET | Privacy policy |
 | `/server/dpo` | GET | Data Protection Officer contact (GDPR) |
-| `/server/consent` | POST | The cookie-consent banner choice (CSRF-protected form; field `choice`: `accept`, `decline` or `save`); sets the `cookie_consent` cookie and answers `303` back to the originating page |
+| `/server/consent` | POST | The cookie-consent banner choice (CSRF-protected form; field `choice`: `accept`, `decline` or `save`; with `save`, the checkboxes `consent_preferences` and `consent_analytics`, `on` = granted and absent = off; the cookie's JSON keys are `preferences` and `analytics`); sets the `cookie_consent` cookie and answers `303` back to the originating page |
 | `/server/ccpa` | POST | The CCPA "Do Not Sell" opt-out form on the privacy page (CSRF-protected; rendered only when `server.privacy.data.sold` is `true`); sets the `ccpa_opt_out` cookie and redirects back |
 | `/server/announcements/dismiss` | POST | Dismiss an announcement banner (CSRF-protected form; field `id`); appends the id to the `dismissed_announcements` cookie and redirects back |
 
@@ -19957,7 +19957,7 @@ Statistics
 
 #### Plain Text — API (`/api/{api_version}/server/healthz`, `.txt`, `Accept: text/plain` on API routes)
 
-**Machine surface: raw values (ISO 8601 timestamps, compact uptime), dot notation, ONE feature per line.** Feature lines are `features.{name}: {status}` followed by an optional hostname and optional `key=value` pairs (`provider=i2pd state=running`); a boolean feature is `enabled` / `disabled`.
+**Machine surface: raw values (ISO 8601 timestamps, compact uptime), dot notation, ONE feature per line.** Feature lines are `features.{name}: {status}` followed by an optional hostname and optional `key=value` pairs (`provider=i2pd state=running`); a boolean feature prints its JSON value, `true` or `false` (the machine surface uses the raw values of the JSON response; the words `enabled` and `disabled` belong to the human plain text and the HTML page only).
 
 **Fields in canonical order, flattened with dot notation. References specification PARTS.**
 
@@ -24230,7 +24230,8 @@ document.addEventListener('click', function(e) {
   }
 
   /* Unless feature has sub-content (like Tor address) */
-  .feature-list li:has(.code-block) {
+  .feature-enabled:has(.code-block),
+  .feature-disabled:has(.code-block) {
     flex-basis: 100%;
   }
 }
