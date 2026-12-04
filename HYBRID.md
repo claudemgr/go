@@ -28773,7 +28773,7 @@ server:
 | Value | Rule |
 |-------|------|
 | `https://` URL | Fetched and cached locally (see "Remote URL Fetching"); the cache is derived data and is not synced |
-| `data:` URI | At most 256 KiB, type `image/png`, `image/jpeg`, `image/webp`, `image/x-icon` or `image/svg+xml` |
+| `data:` URI | At most 256 KiB decoded, in the configuration and through the branding API alike, type `image/png`, `image/jpeg`, `image/webp`, `image/x-icon` or `image/svg+xml` |
 | File name | A file in `{config_dir}/assets/` (`.svg`, `.png`, `.ico`, `.webp`, `.jpg`, at most 2 MiB each). A name with a path, or a file that is missing, is ignored and the embedded default is used |
 
 SVG is rendered only through `<img>`, never inline. `assets/` is optional, `0700` with `0600` files (PART 8 → "Directory Validation Rules": private paths), watched like `yaml.d/`, and included in backups whenever it exists (PART 20 → "Backup Contents").
@@ -45592,7 +45592,7 @@ When `use_network` is enabled, the torrc includes `SocksPort 127.0.0.1:auto` for
 
 ### Tor Settings (config file)
 
-**`server.yml` → `tor` section:**
+**`yaml.d/tor.yml` → `server.tor` (its area file, PART 5 "Area Files"; a key written in `server.yml` is migrated there at the next start):**
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
@@ -49495,7 +49495,7 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/{api_version}/server/{admin_path}/branding` | GET | Get branding settings |
-| `/api/{api_version}/server/{admin_path}/branding` | PATCH | Update branding: a partial JSON body in the shape of `yaml.d/branding.yml` (`{ "branding": { "title", "tagline", "description", "favicon", "logo" }, "seo": { ... } }`, the same keys as "Branding File"; an omitted key is unchanged, an unknown key `400`, an invalid value `422`). The API takes no multipart upload: `favicon` and `logo` are an https URL, a `data:` URI (the image bytes, at most 1 MiB decoded; larger answers `413`) or the name of a file already in `{config_dir}/assets/`, which the web form's multipart upload writes; a `data:` value is stored to `{config_dir}/assets/` and the key then holds the file name. Returns the updated object |
+| `/api/{api_version}/server/{admin_path}/branding` | PATCH | Update branding: a partial JSON body in the shape of `yaml.d/branding.yml` (`{ "branding": { "title", "tagline", "description", "favicon", "logo" }, "seo": { ... } }`, the same keys as "Branding File"; an omitted key is unchanged, an unknown key `400`, an invalid value `422`). The API takes no multipart upload: `favicon` and `logo` are an https URL, a `data:` URI (the image bytes, at most 256 KiB decoded, the same limit as the configuration, "Image Sources"; larger answers `413`) or the name of a file already in `{config_dir}/assets/`, which the web form's multipart upload writes; a `data:` value is stored to `{config_dir}/assets/` and the key then holds the file name. Returns the updated object |
 
 ### Admin - SSL (`/api/{api_version}/server/{admin_path}/ssl/`)
 
