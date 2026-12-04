@@ -155,7 +155,7 @@ IDEA.md is the project PLAN. AI.md (this file) is the authoritative template bas
 
 **A feature IDEA.md defines that AI.md has no contract for** (for example operator-level billing or federation) is built from IDEA.md under the full AI.md baseline: security, authentication, database, API conventions, configuration, audit, i18n and every PART the feature touches. AI.md defines no protocol for it and forbids nothing about it. The project's SPEC.md states the feature's technical contract (data, endpoints, signatures, retries, conflict handling) and is the only place that does; the feature never loosens a baseline rule, and a baseline rule it cannot meet is a SPEC.md exception (PART 0).
 
-A feature that builds or runs user-supplied source (a PaaS build path) also defines `server.builds.*` like any other configuration: a builder image pinned by digest, memory, CPU, disk and process limits (defaults `2g`, `1`, `4g` of scratch disk and `512` processes; the disk limit covers all writable space the build can use, which is exactly the container's writable layer with `/tmp` and the workspace inside it: no volume, no bind mount of a host directory and no `tmpfs` (RAM-backed, it would count against the memory limit; `/dev/shm` stays small and is charged to the memory limit); the limit is `docker run --storage-opt size={disk}`, so the one supported host setup is the Docker Engine `overlay2` storage driver on an XFS filesystem mounted with `pquota` (the only combination in which that option is honored; Docker rejects it elsewhere), and the project's README names that prerequisite; at start, and again after the container runtime or its storage setup changes, the server provisions its own probe with the pinned builder image it already requires: one throwaway container started with `--storage-opt size=1m` writes 2 MiB, and the probe passes only when that write fails with `ENOSPC`; when it does not pass (the option is rejected or the write succeeds) the server reports the build feature unavailable with reason `disk_quota_unsupported` and the prerequisite as the remedy, and refuses builds, because a build never runs without an enforced limit; reaching the limit makes writes fail with `ENOSPC`, ends the build as `failed` with reason `disk_limit` and removes the container, and with it the workspace), a timeout (default `15m`) and an egress proxy: `server.builds.egress_proxy` is an UPSTREAM proxy URL that the build container is pointed at as its only route out, and `server.builds.egress_proxy_token` is the bearer token that proxy requires, sent in `Proxy-Authorization` (operator-provided, kept in `secrets.yml`); each build runs in its own container network that reaches nothing but that proxy, and an empty address means the build has no network at all. Each key follows the area-file rules.
+A feature that builds or runs user-supplied source (a PaaS build path) also defines `server.builds.*` like any other configuration: a builder image pinned by digest, memory, CPU, disk and process limits (defaults `2g`, `1`, `4g` of scratch disk and `512` processes; the disk limit covers all writable space the build can use, which is exactly the container's writable layer with `/tmp` and the workspace inside it: no volume, no bind mount of a host directory and no `tmpfs` (RAM-backed, it would count against the memory limit; `/dev/shm` stays small and is charged to the memory limit); the limit is `docker run --storage-opt size={disk}`, so the one supported host setup is the Docker Engine `overlay2` storage driver on an XFS filesystem mounted with `pquota` (the only combination in which that option is honored; Docker rejects it elsewhere), and the project's README names that prerequisite; at start, and again after the container runtime or its storage setup changes, the server provisions its own probe with the pinned builder image it already requires: one throwaway container started with `--storage-opt size=1m` writes 2 MiB, and the probe passes only when that write fails with `ENOSPC`; when it does not pass (the option is rejected or the write succeeds) the server reports the build feature unavailable with reason `disk_quota_unsupported` and the prerequisite as the remedy, and refuses builds, because a build never runs without an enforced limit; reaching the limit makes writes fail with `ENOSPC`, ends the build as `failed` with reason `disk_limit` and removes the container, and with it the workspace), a timeout (default `15m`) and an egress proxy: `server.builds.egress_proxy` is an UPSTREAM proxy URL that the build container is pointed at as its only route out, and `server.builds.egress_proxy_token` is the bearer token that proxy requires, sent in `Proxy-Authorization` (operator-provided, kept in `secrets.yml`); each build runs in its own container network that reaches nothing but that proxy, and an empty address means the build has no network at all. Each key follows the area-file rules. **Steps inside the build container (clone, detect, build, scan, SBOM).** Every step runs in that one limited container, from tools baked into the digest-pinned builder image (or one more digest-pinned helper image the project names, run under the same limits): the template defines no scanner, and a project whose IDEA.md requires scans or an SBOM names each tool, its version and image digest, and its data source in SPEC.md ("A feature IDEA.md defines that AI.md has no contract for"). Scanner databases are never downloaded by a build: the server refreshes them with a scheduled task into `{data_dir}/builds/db/` and mounts that directory READ-ONLY into the build, so the build's only egress stays the proxy above. A step reports its result as one JSON document on standard output, capped at 1 MiB (larger output fails the step with reason `result_too_large`); the server parses that bounded document, never a file the build wrote, and a required step that fails or reports a finding at the configured threshold fails the build.
 
 **Billing** (plans, subscriptions, payment providers, invoices, dunning, usage metering, tax) is such a feature. The "Free & open source" and "No artificial limits" rules (PART 0) bar the template itself from paid tiers, an enterprise edition and monetization quotas on its own features; a billing feature that IDEA.md defines is the owner's product feature, never gates a template feature and never turns a rate limit into a usage limit. When IDEA.md defines it, the reference for the SPEC.md billing contract is `~/.claude/TEMPLATES/BILLING.md`, and the `billing-builder` agent implements it. CAVEAT: that file is an optional, machine-level reference outside this specification: it may be absent, it is never copied into a project, it only informs the SPEC.md contract and never overrides AI.md (AI.md wins every conflict), and when it is absent the project's SPEC.md states the billing contract itself. The project's SPEC.md (with the user's approval) is where the provider list is chosen: it may drop or add providers relative to that file, and a provider the user removes there is never reintroduced from the reference. A project that defines no billing ignores it.
 
@@ -4277,6 +4277,17 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 
 **`DATABASE_DIR` locates the SQLite files.** `{db_dir}` is `DATABASE_DIR` when it is set, otherwise `{data_dir}/db` natively and in a container alike (container detection is not part of the default); the default SQLite file is `{db_dir}/server.db` (and `{db_dir}/users.db` where the project has it). Every path in this specification written as `{data_dir}/db/server.db` is that default with `DATABASE_DIR` unset; the container image sets `DATABASE_DIR=/data/db/sqlite`, so the same file is `/data/db/sqlite/server.db` there. A configured `server.database.url` always wins over the default path.
 
+### Command-Scoped Variables
+
+**Read only by the command named, never by the running server and never written to any file.** They are the complete set besides the tables above; there is still no generic `{PROJECT_NAME}_*` override.
+
+| Variable | Read by | Description |
+|----------|---------|-------------|
+| `{PROJECT_NAME}_BACKUP_PASSWORD` | `--maintenance restore` and `--maintenance backup test` | The archive password, for non-interactive use ("Restore Password Handling"); never logged |
+| `{PROJECT_NAME}_BACKUP_PASSWORD_NEW` | `--maintenance restore` | The new scheduled-backup password a restore of an encrypted archive requires ("Restore Password Handling"); never logged |
+| `{PROJECT_NAME}_OUTPUT_COLOR` | The binary's own terminal output | Loaded as `output.color` (PART 8 output policy) |
+| `{PROJECT_NAME}_OUTPUT_EMOJI` | The binary's own terminal output | Loaded as `output.emoji` (PART 8 output policy) |
+
 ### Init-Only Variables (First Run Only)
 
 | Variable | Description |
@@ -4368,7 +4379,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | **When** | After the full configuration load (PART 8 startup, step 13), as the service user, on every start |
 | **Nothing to move** | Nothing is written |
 | **Moving** | The renames and removals of "Legacy Keys" run first. Then a section the table assigns to another file moves there (the file is created `0600` when missing); the credentials listed in "Secrets File" move to `secrets.yml` wherever they are found. Before migration, compute the effective merged value after merging `server.yml` and all byte-sorted drop-ins. For ordinary area settings, if any drop-in defines a path being moved, leave the drop-in untouched and do not materialize that path in the destination area file; otherwise write the effective value. For secrets, move the effective value from its source to `secrets.yml` and remove duplicate source copies only after verifying the merged value is unchanged. Remove any old source path only after verifying the effective value is unchanged; on failure, retain the source and report an error. Never let a generated area file change precedence. A section the table does not know goes to `app.yml` |
-| **Order** | (1) copy the original to `server.yml.bak` (`0600`, replaced by each migration that changes something), (2) write every area file atomically (temporary file, fsync, rename), (3) rewrite `server.yml` without the moved keys and with the header comment. A crash in between leaves both copies, and the next start finishes the job because the merged result is the same either way |
+| **Order** | (1) copy each file the migration will change to a byte-for-byte `.bak` beside it before touching it: `server.yml.bak`, and `{name}.yml.bak` for a drop-in `yaml.d/{name}.yml` that a rename or removal edits (`0600`, each replaced by the next migration that changes that file; a `.bak` is never itself loaded as a drop-in, because its name does not end in `.yml`), (2) write every area file atomically (temporary file, fsync, rename), (3) rewrite `server.yml` without the moved keys and with the header comment. A crash in between leaves both copies, and the next start finishes the job because the merged result is the same either way |
 | **Values** | Never changed or re-validated by the migration, except the explicitly defined encrypted DNS credential conversion in the Legacy Keys table. Comments inside moved sections are lost |
 | **Not possible** | A read-only configuration directory (for example a mounted ConfigMap): the migration is skipped with ONE warning per start and the server runs on the merged result as it is. A `server.yml` that cannot be parsed is not migrated ("Validation" above) |
 | **Database** | The file migration only moves keys between files and writes nothing to the database, because the merged values do not change. The one exception is NOT part of it: the legacy secret keys that the Legacy Keys table imports into `app_secrets` are a separate startup step that runs after the database is open and its schema is applied, before any listener starts. For each such key it inserts the row when missing, in one transaction, and only after that commit removes the key from the file (the same atomic rewrite and `.bak` copy as above). A crash between the two leaves the key in the file and the row in the database; the next start finds the row present and only removes the file key, and a file value never overrides an existing row |
@@ -4376,7 +4387,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 
 ### Legacy Keys
 
-**Older deployments used other names for the same settings. The automatic migration applies this table on every start, before it moves sections between files.** It works on the effective (merged) value: when a drop-in already sets the key, that value is the effective one and the migration neither writes nor moves the legacy value. A row either renames a key (the value is kept) or removes it (the value stays in `server.yml.bak`). When both the old and the new key exist, the new one wins and the old one is dropped, except where a table row defines a conflict rule. For the two legacy DNS provider aliases, equal values migrate once; differing values with no canonical value are both preserved in the source and backup, migration is skipped for those keys, and configuration health is degraded. A key the table does not list, inside a section the spec defines, is ignored with ONE warning and is never deleted.
+**Older deployments used other names for the same settings. The automatic migration applies this table on every start, before it moves sections between files.** It works on the effective (merged) value: when a drop-in already sets the key, that value is the effective one and the migration neither writes nor moves the legacy value. A row either renames a key (the value is kept) or removes it (the value stays in the `.bak` of the file it came from: `server.yml.bak` or `yaml.d/{name}.yml.bak`). When both the old and the new key exist, the new one wins and the old one is dropped, except where a table row defines a conflict rule. For the two legacy DNS provider aliases, equal values migrate once; differing values with no canonical value are both preserved in the source and backup, migration is skipped for those keys, and configuration health is degraded. A key the table does not list, inside a section the spec defines, is ignored with ONE warning and is never deleted.
 
 | Legacy key | Becomes |
 |------------|---------|
@@ -4444,7 +4455,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 |------|----------|
 | **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the admin panel, the CLI or the files. At any time a saved `url` wins over the separate fields (the cache's `host`, `port`, `username`, `password` and `db`, and the database `token`), which are then ignored |
 | **Driver** | The scheme selects the driver ("Accepted forms"). When `DATABASE_DRIVER` disagrees with the scheme, the scheme wins, with one warning |
-| **Not accepted** | ADO.NET or key-value strings (`Server=...;Password=...`, `host=... user=...`) and `jdbc:` URLs. The server reports one error that names the key and says "use the URL form", never the value. The "Invalid → default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `server.database.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--service restart` or the admin restart action triggers; the running process never swaps its active database. It is the one configuration value with no default substitute, and it never stops startup |
+| **Not accepted** | ADO.NET or key-value strings (`Server=...;Password=...`, `host=... user=...`) and `jdbc:` URLs. The server reports one error that names the key and says "use the URL form", never the value. The "Invalid → default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `server.database.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--service restart` or the admin restart action triggers; the running process never swaps its active database. Self-healing ("Maintenance Mode") only reconnects to the connection the process started with, during an outage or otherwise; no recovery path applies a changed URL to a running server, so the restart rule has no exception. It is the one configuration value with no default substitute, and it never stops startup |
 | **Encoding** | The user does NOT have to encode a password. The userinfo ends at the LAST `@` before the host (a host name cannot contain `@`), and the user name is split from the password at the FIRST `:`, so a password may hold `@`, `:`, `/`, `?`, `#`, `[`, `]` and spaces as typed. A valid `%XX` is read as already encoded and decoded; a `%` that is not followed by two hex digits is a literal. A password that literally contains something like `%41` is ambiguous: put it in the separate `password` field (cache) or `token` field (database), raw value, or write the percent sign as `%25`. Query values are left as written. The server never rewrites a URL it was given; a URL it builds itself (for example from the setup wizard fields) is percent-encoded per RFC 3986. In a Docker Compose file a `$` in the value must be written `$$` (Compose's own rule) |
 | **Password only** | A cache URL may carry only a password: `valkey://:{password}@host:6379/0` (empty user name), or `valkey://{password}@host:6379/0` (no colon: the whole userinfo is the password) |
 | **Query options** | Driver options in the query (`tls` for the cache, ...) are read and passed to the driver (libSQL is the exception: its driver accepts NO query option, so a token in the query, `authToken`, `auth_token` or `jwt`, is moved to the `token` key, "libSQL token in a URL", and any other parameter is removed with one warning that names it); the TLS ones are mapped as in "TLS" below. An option in the URL wins over the matching separate field |
@@ -8262,7 +8273,7 @@ PHASE 5: Server startup (actual server start)
    ├─ {backup_dir}  (see PART 8 GetBackupDir - /mnt/Backups/... if writable, else {data_dir}/backup/ in system mode)
    └─ Never resolve ~/$HOME again after step 8h — the service account's HOME is {data_dir}
 
-7b. IF ROOT: unless this process carries the matching internal update-attempt marker, first finalize or roll back `{current_binary}.update-pending.json`; then, if `{data_dir}/update/` holds a staged update, verify and apply it NOW before any other root-phase work, then re-execute the new binary (see "Update Privileges" and "Rollback After an Unhealthy Update")
+7b. IF ROOT (Unix; on Windows the service is never elevated, so its step 7b only consumes the attempt marker and the elevated `--update yes` process performs recovery, "Windows recovery"; a per-user install runs this step as its own UID, "Per-user installs"): unless this process carries the matching internal update-attempt marker, first finalize or roll back `{current_binary}.update-pending.json`; then, if `{data_dir}/update/` holds a staged update, verify and apply it NOW before any other root-phase work, then re-execute the new binary (see "Update Privileges" and "Rollback After an Unhealthy Update")
 
 8. IF RUNNING AS ROOT - setup system resources BEFORE dropping privileges:
    a. Check/create system user:
@@ -10206,7 +10217,7 @@ Raw machine values belong to JSON/API responses, Prometheus metrics, and logs on
 | **Shared helpers** | One implementation: `format.Duration()` / `format.Size()` / `format.Count()` in the shared/common formatting package — never per-page ad-hoc formatting |
 | **i18n** | Unit names go through translation keys (plural messages `plurals.duration.seconds`, `.minutes`, `.hours` and `.days`, each holding the language's own CLDR categories, PART 26 → "Plural Rules"; never flat `_one`/`_other` keys) — never hardcoded English unit strings |
 | **Raw value preserved** | HTML MAY carry the machine value in a `title=`/`data-` attribute for tooltips; the visible text is always the human form |
-| **Machine surfaces unchanged** | JSON API fields, Prometheus metrics, and log files keep raw base units (seconds, bytes) — formatting is a presentation concern only. The one exception is the health `uptime`, which is the compact string `{d}d {h}h {m}m` on every surface (PART 13); a numeric uptime is a metric (`uptime_seconds`), never the health field |
+| **Machine surfaces unchanged** | JSON API fields, Prometheus metrics, and log files keep raw base units (seconds, bytes) — formatting is a presentation concern only. The one exception is the health `uptime`, which is the compact string `{d}d {h}h {m}m` on the machine surfaces, the JSON and the API text form, while the HTML health page shows it through `format.Duration()` (PART 13 → "`uptime` (JSON, API text)" and "`uptime` (frontend)"); a numeric uptime is a metric (`uptime_seconds`), never the health field |
 
 ## URL & FQDN Detection
 
@@ -16374,7 +16385,7 @@ web:
 
 **robots.txt and security.txt are configured via config file (see `web.robots` and `web.security` sections above).**
 
-**Well-Known Settings:**
+**Well-Known Overview (read-only metadata and previews; `/.well-known` itself has no settings):**
 
 | Element | Type | Description |
 |---------|------|-------------|
@@ -17926,7 +17937,7 @@ For a Tor request the connection's remote address is the local Tor daemon (loopb
 
 ### Tor Timestamp Normalization (UTC)
 
-User-facing timestamps normally render the server's local timezone (`%B %d, %Y at %H:%M:%S %Z` → e.g. `EST`). Served over the onion that leaks the operator's timezone, and thus their rough location — a server-side deanonymization vector. For Tor requests, render all user-facing timestamps in **UTC** (force the zone to `UTC`, never the server's local zone). Audit any other locale-, timezone-, or `Accept-Language`-derived output for the same operator-location leak and normalize or omit it for Tor requests.
+User-facing timestamps normally render in the zone of "Time zone for formatting" (PART 31: a signed-in user's timezone where the project has accounts, otherwise the server timezone `TZ`; e.g. `EST`), and that one order already puts Tor first; this section explains why. Rendered in the server timezone over the onion, a timestamp leaks the operator's timezone, and thus their rough location — a server-side deanonymization vector. For Tor requests, render all user-facing timestamps in **UTC** (force the zone to `UTC`, never the server's local zone). Audit any other locale-, timezone-, or `Accept-Language`-derived output for the same operator-location leak and normalize or omit it for Tor requests.
 
 ### Onion-Location Advertisement (Clearnet Responses)
 
@@ -17966,7 +17977,7 @@ Expires: {expiry_date}
 
 - `{tor_contact_line}` = `Contact: mailto:{tor.contact_email}` — **omitted entirely if `server.tor.contact_email` is unset**; never falls back to the clearnet contact email
 - All URLs use `http://` and `tor.onion_address` — no clearnet FQDN appears anywhere in this file
-- `Preferred-Languages:` line is **omitted** (locale fingerprinting risk on Tor)
+- `Preferred-Languages:` line is **omitted** (locale fingerprinting risk on Tor), whatever `server.i18n.available_languages` holds; the Tor variant has no other language-dependent content, so it is byte-identical for every request language
 - Served per-request via `BuildURL(r, path)`; never cached or frozen at startup
 
 > **Full Tor implementation:** The above covers request detection, `BuildURL` integration, and privacy rules only. For Tor binary lifecycle, hidden service setup, outbound routing, and `github.com/cretz/bine` integration, see **PART 27.1 → "Tor Hidden Service"**.
@@ -26494,7 +26505,7 @@ Sync page (`/server/preferences/sync`), one form, one Import button:
 | **HTML pages** | Network-first; cache fallback for public pages only (`X-Offline-Cache: public`) | Show the cached copy of a public page; any other page shows the offline page |
 | **API calls** | Network-only (the service worker never intercepts them) | Show the offline indicator; nothing is queued unless IDEA.md names the action ("Background Sync"), and that queue belongs to page code, not to the fetch handler |
 | **Fonts** | Cache-first | Served from cache |
-| **User data** | IndexedDB | Full offline access |
+| **User data** | IndexedDB, ONLY when IDEA.md defines an offline feature for it | None by default: a signed-in user's data is never stored offline. When IDEA.md names a dataset that must be readable offline, page code (never the service worker) stores just that dataset in IndexedDB after an authenticated online fetch, keyed by the account; it is deleted at logout, on an account switch and by `Clear-Site-Data` ("User Sessions in PWA" logout), it never holds a credential, and offline reads show it as possibly stale. Without such a declaration this row does not apply |
 
 **Service Worker Caching Limits:**
 
@@ -29087,7 +29098,7 @@ server:
 | Favicon | `server.branding.favicon` | Custom favicon |
 | Logo | `server.branding.logo` | Custom logo (header) |
 
-**Localized tagline and description.** `server.branding.tagline` and `server.branding.description` take either one string (used for every language) or a map of language tag to string (`{en: "...", de: "..."}`, keys from `server.i18n.available_languages`; an unknown key is ignored with one warning). A map is resolved per request with the request language ("Language Selection"): that language's value, else the `server.i18n.default_language` value, else `en`, else the first entry; the health response, page meta tags, `llms.txt` and the manifest use the resolved string. `server.branding.title` stays ONE string: it is the brand name and is never translated.
+**Localized tagline and description.** `server.branding.tagline` and `server.branding.description` take either one string (used for every language) or a map of language tag to string (`{en: "...", de: "..."}`, keys from `server.i18n.available_languages`; an unknown key is ignored with one warning). A map is resolved per request with the request language ("Language Selection"): that language's value, else the `server.i18n.default_language` value, else `en`, else the first entry; the health response, page meta tags, `llms.txt` and the manifest use the resolved string. `server.branding.title` stays ONE string: it is the brand name and is never translated. The values are literal operator text, never translation keys: they are the one user-facing text that the server's locale files do not translate, and the language map is how the operator localizes it; a language with no entry falls back as above, which the localization rule accepts for operator-supplied content.
 
 When the admin panel is enabled (PART 28) these are also editable at `/server/{admin_path}/branding` (file upload supported for images).
 
@@ -32059,7 +32070,7 @@ server:
 | Toast position | `top-right` | Corner for toast notifications |
 | Toast duration | `duration: 3` seconds (success/info), `warning_duration: 5` (warning); errors are always manual | Auto-dismiss time under `server.notifications.webui` (0 = manual) |
 | Error dismiss | `manual` | Errors require manual dismiss |
-| Banner type | `info` | Default announcement type when `announcements[].type` is unset |
+| Banner type | `info` | Default announcement type when `web.announcements.messages[].type` is unset |
 
 ## Operator Notification Preferences
 
@@ -35055,6 +35066,8 @@ A successful manual `--update check` or `update_check` task upserts the singleto
 - Re-exec the candidate with the internal `{PROJECT_NAME}_UPDATE_ATTEMPT={new_version}` environment marker, set only by the elevated updater for that child. The candidate skips pending-update recovery only for that matching attempt, starts a 60-second watchdog, and after its listeners are bound and local readiness check succeeds writes `{data_dir}/update/{new_version}.ready`. If not ready by the deadline it exits nonzero; the service manager or next manual elevated start then enters recovery. The ready marker is an availability signal only, never authorization or checksum evidence. Do not emit `update_installed` before readiness.
 - On the next elevated startup, startup step 7b checks `{current_binary}.update-pending.json` before applying another staged version. A matching `{new_version}.ready` marker finalizes the update: record `update.installed` with previous/new versions, remove the marker, pending record and `.previous`, then continue startup. If the marker is absent or does not match, stop the service, restore `.previous`, remove the failed candidate and pending state, record `update.rollback_started` and `update.rolled_back` with `previous_version`, `attempted_version`, `failure_stage`, and `reason`, and send Server Admins the existing `update_failed` notification with both versions and the failure stage/reason. Never include filesystem paths or secrets in the notification.
 - **Windows handoff of the attempt marker.** The Service Control Manager starts a service with its configured environment, so the elevated updater cannot pass `{PROJECT_NAME}_UPDATE_ATTEMPT` to the restarted service, and the service account cannot write the protected install directory, so the pending record beside the binary stays read-only to it. The marker therefore travels as its own one-shot file in the service-writable update directory: the elevated updater writes `{data_dir}/update/{new_version}.attempt` (owned by the service account, content: the attempted version) before it stops and starts the service through the SCM, and records the same version as `attempt` in `{current_binary}.update-pending.json` (Administrator-owned, unchanged ACL). At startup step 7b the service reads the pending record (read access is enough), and when its `attempt` equals its own version it consumes the marker by renaming `{new_version}.attempt` to `{new_version}.attempt.consumed` (one atomic rename inside its own directory; only the start whose rename succeeds counts) and treats this one start exactly as a start that carried the environment marker (it skips pending-update recovery and runs the 60-second watchdog). A later start that finds only the `.consumed` file and no matching `{new_version}.ready` marker is the failed-attempt case and enters recovery, so the marker works once and cannot be replayed. Finalization and rollback (both elevated) remove the record and both marker files; the service account never gains create or delete rights in the install directory.
+- **Windows recovery (who finalizes or rolls back).** A Windows service runs as its virtual service account and is never elevated, so it never performs step 7b's finalize-or-rollback and never installs automatically (a non-elevated server only notifies). On Windows the update is always the elevated `--update yes` process, and that process performs the recovery itself: after the SCM start it waits up to 90 seconds for `{data_dir}/update/{new_version}.ready`; when the marker appears it finalizes (records `update.installed`, removes the record, the markers and `.previous`); when it does not, it stops the service through the SCM, restores `.previous` as described below, starts the service again and records `update.rollback_started` and `update.rollback_completed` (or `update.rollback_failed`). It appends those events to `audit.log` itself and leaves `{data_dir}/update/{new_version}.rolled_back` (owned by the service account), from which the restarted service sends the `update_failed` notification once and then deletes the file. The service's own step 7b only consumes the attempt marker.
+- **Per-user installs (never elevated).** A manual `--update yes` on a user-installed binary ("Automatic installation privilege") runs the same flow with every root- or Administrator-owned file read as owned by the installing UID (`.previous`, the pending record, mode `0600`) and every "elevated startup" read as a start by that same UID. The `--update yes` process supervises readiness like the Windows updater: when a user service manager (systemd `--user`, launchd agent) runs the server, it restarts it there, waits up to 90 seconds for the ready marker and finalizes or rolls back itself; with no supervisor it writes the one-shot `.attempt` file and leaves the pending record, and the next start by that UID consumes the marker exactly like a Windows service start and runs the watchdog, while a later start that finds only `.attempt.consumed` and no ready marker rolls back. It never escalates privileges.
 - A new update is not staged or applied while a prior update is pending. Both candidate and previous binaries remain on the same filesystem to preserve atomic rename semantics. A failed or mismatched restore leaves the pending record and backup intact, fails startup closed, and alerts Server Admins for manual recovery.
 - Unix restores with an atomic same-directory rename. Windows first stops the service/process so the running image is unlocked, renames the failed candidate aside, then renames `.previous` into place; `.previous` is never scheduled for reboot deletion while the update is pending. Apply the original owner and mode to the restored binary.
 
@@ -36997,7 +37010,7 @@ docker run --rm --no-healthcheck \
 echo "Testing in Docker (Alpine)..."
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD/$BIN_DIR:/app" \
+  -v "$BIN_DIR:/app" \
   alpine:latest sh -c "
     set -e
 
@@ -37645,9 +37658,9 @@ GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME
 GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD" "$BIN_DIR"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD:/app" -v "$GO_CACHE:/usr/local/share/go/pkg/mod" -v "$GO_BUILD:/usr/local/share/go/cache" \
+  -v "$PWD:/app" -v "$BIN_DIR:/project-tmp/go/bin" -v "$GO_CACHE:/usr/local/share/go/pkg/mod" -v "$GO_BUILD:/usr/local/share/go/cache" \
   -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest go build -buildvcs=false -gcflags "all=-N -l" -o "/app/${BIN_DIR}/${PROJECT_NAME}" ./src
+  casjaysdev/go:latest go build -buildvcs=false -gcflags "all=-N -l" -o "/project-tmp/go/bin/${PROJECT_NAME}" ./src
 VM_PREFIX="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
 VMS=()
 
@@ -43699,7 +43712,7 @@ server:
 
 ## Environment Variables
 
-Only the variables listed in PART 5 -> "Environment Variables" are read from the environment:
+Only the variables listed in PART 5 -> "Environment Variables" (including its "Command-Scoped Variables") are read from the environment:
 
 ```bash
 # Only the variables listed in PART 5 (runtime, directory and init-only) are read; there is no generic
@@ -45013,7 +45026,7 @@ separate Makefile target is needed.
 
 ### Date/Time/Number Formatting
 
-**Use Go's `golang.org/x/text` packages (`message`, `number`, `currency`) for locale-aware numbers, percentages and currency. `x/text` has no date or time formatter (`message` does not format a `time.Time`), so dates and times use the locale file instead:** each language provides `format.date`, `format.time` and `format.datetime` as Go reference-time layouts (**Date and time layouts**: en `01/02/2006`, `3:04 PM` and `January 02, 2006 at 15:04:05 MST`; de `02.01.2006`, `15:04` and `02.01.2006 15:04:05 MST`; every shipped language, es, fr, ja and zh included, sets all three in its locale file, and the table below shows examples only; an account's `date_format` or `time_format` other than `auto` replaces the date or time part of the layout for that account, and `auto`, the default, keeps the language's layout), optional `format.am` and `format.pm` for the day-period words, and optional `format.digits` (the ten digits of the language's numeral system, for example Arabic-Indic). `FormatTimeInZone(t, lang, zone)` applies `t.In(zone).Format(layout)`, then substitutes the day-period words and the digits; the request-aware `FormatTime(r, t, lang)` resolves `zone` as below and calls it, and code without a request passes an explicit IANA zone and never reads the host's implicit local timezone.
+**Use Go's `golang.org/x/text` packages (`message`, `number`, `currency`) for locale-aware numbers, percentages and currency. `x/text` has no date or time formatter (`message` does not format a `time.Time`), so dates and times use the locale file instead:** each language provides `format.date`, `format.time` and `format.datetime` as Go reference-time layouts (**Date and time layouts**: en `01/02/2006`, `3:04 PM` and `January 02, 2006 at 15:04:05 MST`; de `02.01.2006`, `15:04` and `02.01.2006 15:04:05 MST`; every shipped language (every entry of the locale registry and its embedded locale file) sets all three in its locale file, and the table below shows examples only; an account's `date_format` or `time_format` other than `auto` replaces the date or time part of the layout for that account, and `auto`, the default, keeps the language's layout), optional `format.am` and `format.pm` for the day-period words, and optional `format.digits` (the ten digits of the language's numeral system, for example Arabic-Indic). `FormatTimeInZone(t, lang, zone)` applies `t.In(zone).Format(layout)`, then substitutes the day-period words and the digits; the request-aware `FormatTime(r, t, lang)` resolves `zone` as below and calls it, and code without a request passes an explicit IANA zone and never reads the host's implicit local timezone.
 
 **Time zone for formatting.** `zone` is a `*time.Location` argument that the caller resolves once per request, in this order: (1) a Tor request, `UTC` ("Tor Timestamp Normalization"); (2) the server timezone: this project has no account or preference that carries a timezone (`TZ`, default `America/New_York`). The zone is never read from global state and never from the request's `Accept-Language`. This order is the server's; the client binaries (CLI, TUI and the agent's own output) run on the user's machine and format in that machine's zone (`TZ` when set, else the operating-system zone). A stored zone that is not a valid IANA name is treated as unset. API bodies, logs and audit entries are not affected: they stay RFC 3339 UTC.
 
@@ -46876,18 +46889,18 @@ func enforcePrivate(path string, mode os.FileMode) error {
 
 | Endpoint | Method | Auth | Classification |
 |----------|--------|------|-----------------|
-| `/server/tor/status` | GET | Loopback source only | INTERNAL — same tier as `/server/metrics` (PART 20); never in OpenAPI, well-known, or FeaturesInfo |
-| `/server/tor/validate` | POST | Loopback source only | INTERNAL |
-| `/server/tor/restart` | POST | Loopback source only | INTERNAL |
-| `/server/tor/regenerate` | POST | Loopback source only | INTERNAL |
-| `/server/tor/vanity/start` | POST | Loopback source only | INTERNAL |
-| `/server/tor/vanity/stop` | POST | Loopback source only | INTERNAL |
-| `/server/tor/vanity/apply` | POST | Loopback source only | INTERNAL |
-| `/server/tor/import-keys` | POST | Loopback source only | INTERNAL |
+| `/server/tor/status` | GET | Loopback source AND operator token | INTERNAL — same tier as `/server/metrics` (PART 20); never in OpenAPI, well-known, or FeaturesInfo |
+| `/server/tor/validate` | POST | Loopback source AND operator token | INTERNAL |
+| `/server/tor/restart` | POST | Loopback source AND operator token | INTERNAL |
+| `/server/tor/regenerate` | POST | Loopback source AND operator token | INTERNAL |
+| `/server/tor/vanity/start` | POST | Loopback source AND operator token | INTERNAL |
+| `/server/tor/vanity/stop` | POST | Loopback source AND operator token | INTERNAL |
+| `/server/tor/vanity/apply` | POST | Loopback source AND operator token | INTERNAL |
+| `/server/tor/import-keys` | POST | Loopback source AND operator token | INTERNAL |
 
-- **"No REST API for Tor configuration" means no *public* REST API** — nothing under `/server/tor/*` is documented, versioned, advertised in `FeaturesInfo`, or reachable through `/api/{api_version}/**`. It is exactly as internal as `/server/metrics`, just without the bearer-token requirement (Tor control has no legitimate remote caller — the CLI always runs on the same host as the server).
+- **"No REST API for Tor configuration" means no *public* REST API** — nothing under `/server/tor/*` is documented, versioned, advertised in `FeaturesInfo`, or reachable through `/api/{api_version}/**`. It is exactly as internal as `/server/metrics`, and it is authorized twice, matching the maintenance-command table: the request must come from loopback (below) AND carry the operator token, `Authorization: Bearer {server.token}`. The CLI sends that token: run as root it reads `server.token` from `secrets.yml`, otherwise the caller supplies it (the `server.token` OR root authorization of `--maintenance tor`); a missing or wrong token is the same `404` as a non-loopback peer.
 - **Loopback-gated, not public-gated**: handlers only accept requests whose immediate TCP peer is `127.0.0.1`/`::1` — same "trusted" address set as PART 12 → "Trusted Proxies". A request arriving from any other address is rejected (404, not 403 — the endpoint must not be discoverable).
-- **CLI resolution of the server's port**: identical to how `--status` locates the running server (the PID file `{pid_file}` of PART 3, native installs only, plus the configured bind port from `server.yml`/env; a containerized server writes no PID file, so the CLI probes `/server/healthz` on the configured bind address instead) — no new discovery mechanism is introduced.
+- **CLI resolution of the server's port**: identical to how `--status` locates the running server (the PID file `{pid_file}` of PART 3, native installs only, plus the configured bind port from `server.yml`/env; a containerized server writes no PID file, so the CLI probes `/server/healthz` instead) — no new discovery mechanism is introduced. The CLI always CONNECTS over loopback (`127.0.0.1`, then `::1`) on the configured port, never to the configured bind address, so the peer is loopback. A wildcard bind (`[::]`, `0.0.0.0`) already includes loopback; a server bound only to specific non-loopback addresses also binds the same port on `127.0.0.1` for its INTERNAL routes only (`/server/tor/*` and `/server/healthz`; every other path there is `404`), so the control channel works without widening the public listener.
 - **No running server**: `tor restart`/`regenerate`/`vanity start`/`vanity stop`/`vanity apply`/`import-keys` all require a live server (they mutate a process Tor owns); if no server is detected, exit 1 with `Error: no running server detected — start the server first`. `tor status`/`tor validate` MAY fall back to reading on-disk state (`{data_dir}/tor/site/hostname`, `{config_dir}/tor/torrc`) directly when no server is running, since those two are read-only.
 
 ### Control Endpoint Contracts
@@ -48276,7 +48289,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `theme` | Select | `dark` | Theme (dark/light/auto) |
 | `font_size` | Select | `medium` | Font size (small/medium/large) |
 | `reduce_motion` | Toggle | Off | Reduce animations |
-| `date_format` | Select | `auto` | Date display format: `auto` (the language's layout, "Date and time layouts"), `YYYY-MM-DD`, `MM/DD/YYYY` or `DD/MM/YYYY` |
+| `date_format` | Select | `auto` | Date display format: `auto` (the language's layout, PART 31 → "Date/Time/Number Formatting", "Date and time layouts"), `YYYY-MM-DD`, `MM/DD/YYYY` or `DD/MM/YYYY` |
 | `time_format` | Select | `auto` | Time display format: `auto` (the language's layout), `12h` or `24h` |
 
 **Admin Appearance Settings UI:**
@@ -48490,7 +48503,7 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 |------------|-------------|------------------|
 | `POST /server/{admin_path}/settings` | the keys of the Settings table (`[Save All]`) | `PATCH /api/{api_version}/server/{admin_path}/settings` |
 | `POST /server/{admin_path}/security/settings` | the security settings | `PATCH /api/{api_version}/server/{admin_path}/security/settings` |
-| `POST /server/{admin_path}/branding` | the branding fields; the logo and favicon files make it `multipart/form-data` | `PATCH /api/{api_version}/server/{admin_path}/branding` |
+| `POST /server/{admin_path}/branding` | the branding fields, plus the optional file parts `logo_file` and `favicon_file` that make it `multipart/form-data` (an uploaded file is stored in `{config_dir}/assets/` and its name written to the key) | `PATCH /api/{api_version}/server/{admin_path}/branding` (JSON; images as URL, `data:` URI or asset file name) |
 | `POST /server/{admin_path}/network` | `address`, `port`, `trusted_proxies.additional` (a textarea, one address or CIDR per line, blank lines ignored) and `trusted_proxies.client_ip_header` | `PATCH /api/{api_version}/server/{admin_path}/network` with `{ "trusted_proxies": { "additional": [...], "client_ip_header": "..." } }` |
 | `POST /server/{admin_path}/privacy` | the `server.privacy.*` fields | `PATCH /api/{api_version}/server/{admin_path}/privacy` |
 | `POST /server/{admin_path}/network/geoip` | `deny_countries`, `allow_countries` (country codes separated by spaces, commas or new lines), `unknown_behavior`, `tor_behavior`, `content_restrictions`, `presets` (one `name: CODE,CODE` line per preset) and the optional `preset_name` with `preset_source` | `PATCH /api/{api_version}/server/{admin_path}/network/geoip` |
@@ -49219,10 +49232,10 @@ Response `data` (inside the standard `{"ok": true, "data": ...}` envelope) for `
 
 | Event | Description | Logged Data |
 |-------|-------------|-------------|
-| `blocklist.updated` | Blocklist source updated | name, rule_count, duration |
-| `blocklist.update_failed` | Update failed | name, error |
-| `blocklist.source_added` | New source added | name, url, added_by |
-| `blocklist.source_removed` | Source removed | name, removed_by |
+| `blocklist.updated` | Blocklist source updated | id, rule_count, duration |
+| `blocklist.update_failed` | Update failed | id, error |
+| `blocklist.source_added` | New source added | id, url, added_by |
+| `blocklist.source_removed` | Source removed | id, removed_by |
 | `blocklist.enabled` | Blocklists enabled/disabled | enabled, changed_by |
 | `blocklist.ip_blocked` | Request blocked by blocklist | ip, path, matched_list, matched_range |
 
@@ -49443,7 +49456,7 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 | `/api/{api_version}/server/{admin_path}/security/settings` | PATCH | Update the security settings (partial body; unknown key `400`, invalid value `422`; returns the updated `settings`) |
 | `/api/{api_version}/server/{admin_path}/status` | GET | Server status (detailed) |
 | `/api/{api_version}/server/{admin_path}/stats` | GET | Statistics |
-| `/api/{api_version}/server/{admin_path}/restart` | POST | Restart server: body `{ "confirm": "RESTART" }` (the same typed word as the web form; anything else is `422`); answers `202 { "restarting": true }` and then exits for the service manager to restart it (exit `75`, "Restart support"); without a supervising service manager it answers `409 NO_SUPERVISOR` and does not exit; audit `server.restart_requested` |
+| `/api/{api_version}/server/{admin_path}/restart` | POST | Restart server: body `{ "confirm": "RESTART" }` (the same typed word as the web form; anything else is `422`); answers `202` with the standard envelope `{ "ok": true, "data": { "restarting": true } }` and then exits for the service manager to restart it (exit `75`, "Restart support"); without a supervising service manager it answers `409 NO_SUPERVISOR` and does not exit; audit `server.restart_requested` |
 | `/api/{api_version}/server/{admin_path}/network` | GET | Network overview: listeners (address, port, protocol), TLS state, trusted proxies, Tor and I2P status (the page's data) |
 | `/api/{api_version}/server/{admin_path}/network` | PATCH | Update the editable network settings: `address`, `port` and `trusted_proxies`. `trusted_proxies` is a JSON object with the two editable keys `additional` (an array of IP or CIDR strings; it replaces the whole list; at most 256 entries, each normalized; the always-trusted ranges are never listed) and `client_ip_header` (`auto` or one HTTP header name, 1–64 token characters); either key may be omitted and an omitted key is unchanged, an invalid entry answers `422` naming its index. A trusted-proxy change applies at once; a changed `address` or `port` answers `200` with `restart_required: true`. The page form is `POST /server/{admin_path}/network` |
 | `/api/{api_version}/server/{admin_path}/privacy` | GET | The `server.privacy.*` settings the page edits (consent text, `data.sold`, retention, cookie categories) |
@@ -49482,7 +49495,7 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/{api_version}/server/{admin_path}/branding` | GET | Get branding settings |
-| `/api/{api_version}/server/{admin_path}/branding` | PATCH | Update branding |
+| `/api/{api_version}/server/{admin_path}/branding` | PATCH | Update branding: a partial JSON body in the shape of `yaml.d/branding.yml` (`{ "branding": { "title", "tagline", "description", "favicon", "logo" }, "seo": { ... } }`, the same keys as "Branding File"; an omitted key is unchanged, an unknown key `400`, an invalid value `422`). The API takes no multipart upload: `favicon` and `logo` are an https URL, a `data:` URI (the image bytes, at most 1 MiB decoded; larger answers `413`) or the name of a file already in `{config_dir}/assets/`, which the web form's multipart upload writes; a `data:` value is stored to `{config_dir}/assets/` and the key then holds the file name. Returns the updated object |
 
 ### Admin - SSL (`/api/{api_version}/server/{admin_path}/ssl/`)
 
@@ -49561,11 +49574,11 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 | `/api/{api_version}/server/{admin_path}/web/security` | GET | Get security.txt config |
 | `/api/{api_version}/server/{admin_path}/web/security` | PATCH | Update security.txt |
 | `/api/{api_version}/server/{admin_path}/web/security/preview` | GET | Preview security.txt |
-| `/api/{api_version}/server/{admin_path}/web/well-known` | GET | Get well-known namespace settings and supported entries |
-| `/api/{api_version}/server/{admin_path}/web/well-known` | PATCH | Update `expires` and canonical `contact` inputs (body `{"contact": [...], "expires": "RFC 3339"}`): `contact` maps `web.security.report_url` and the optional `mailto:` to `server.contact.security.email`; the generated form URL is read-only. Other entries are generated and read-only; an operator file in `{data_dir}/web/.well-known/` overrides a generated entry |
+| `/api/{api_version}/server/{admin_path}/web/well-known` | GET | Get the read-only well-known metadata: the supported entries, their source and status (there are no well-known settings) |
+| `/api/{api_version}/server/{admin_path}/web/well-known` | PATCH | Update the security.txt INPUTS these entries render from (they are `web.security.*` and contact settings, not well-known settings): `expires` and canonical `contact` (body `{"contact": [...], "expires": "RFC 3339"}`): `contact` maps `web.security.report_url` and the optional `mailto:` to `server.contact.security.email`; the generated form URL is read-only. Other entries are generated and read-only; an operator file in `{data_dir}/web/.well-known/` overrides a generated entry |
 | `/api/{api_version}/server/{admin_path}/web/well-known/preview/{name}` | GET | Preview the exact rendered body for one well-known entry |
 
-**`/api/{api_version}/server/{admin_path}/web` includes `server.healthz.root.enabled` and well-known namespace status in its settings payload.**
+**`/api/{api_version}/server/{admin_path}/web` includes `server.healthz.root.enabled` in its settings payload and the well-known namespace status as read-only metadata.**
 
 ### Admin - Pages (`/api/{api_version}/server/{admin_path}/pages/`)
 
