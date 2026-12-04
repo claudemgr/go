@@ -10597,7 +10597,7 @@ func main() {
     mode := fs.String("mode", "", "Application mode")
     daemon := fs.Bool("daemon", false, "Run as background daemon")
     debug := fs.Bool("debug", false, "Enable debug logging")
-    color := fs.String("color", "auto", "Color output: auto, yes, no")
+    color := fs.String("color", "auto", "Color output: auto, on, off (any truthy/falsey value)")
     showVersion := fs.Bool("version", false, "Show version and exit")
 
     fs.Usage = func() { printHelp(fs) }
@@ -51040,7 +51040,7 @@ auth:
 output:
   # table, json or plain (the same set as the --output flag)
   format: table
-  # auto, yes, no (match terminal detection)
+  # auto, on, off (any truthy/falsey value; auto matches terminal detection)
   color: auto
   # true or false forces emojis (overriding NO_COLOR, never TERM=dumb); leave unset for automatic
   # emoji: true
@@ -51177,7 +51177,7 @@ func saveIfUnset(current, newValue string, validate func(string) bool) (string, 
 |------|-------|-------------|
 | `--help` | `-h` | Show help |
 | `--version` | `-v` | Show version |
-| `--color {auto\|yes\|no}` | — | Color output (default: auto, respects `NO_COLOR`) |
+| `--color {auto\|on\|off}` | — | Color output (default: auto, respects `NO_COLOR`) |
 | `--lang CODE` | — | Language for output (default: auto-detect from `LANG` env) |
 
 **Only `-h` and `-v` have short forms. Everything else is long-form only.**
