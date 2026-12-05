@@ -11022,13 +11022,9 @@ userAgent := fmt.Sprintf("%s-cli/%s", projectName, version)
 
 | Flag | Description |
 |------|-------------|
-| `--server URL` | Server base URL; when unset, interactive CLI prompts if no configured URL resolves |
+| `--server URL` | Server base URL; when unset, the other sources of "Server Address Resolution" are tried, and the interactive CLI opens the setup wizard when none passes the `/api/autodiscover` check |
 
-**Server sources (priority order):**
-1. `--server` flag (explicit)
-2. Environment variable: `{PROJECT_NAME}_SERVER_PRIMARY`
-3. Config file: `cli.yml` → `server.primary: https://...`
-4. If no URL resolves, prompt only in an interactive CLI; fail with setup instructions otherwise
+**Server sources:** the order, the `/api/autodiscover` check and the save and error rules of "Server Address Resolution" (`--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN` with `PORT`, `server.primary` in `cli.yml`, then the embedded `OfficialSite`; the setup wizard when none passes). This list does not repeat or change them.
 
 **Usage:**
 ```bash
@@ -13102,7 +13098,7 @@ For public-site metadata, use a URL explicitly supplied by the user. `site.txt` 
 
 **Metadata rule:** `site.txt` and IDEA.md `official_site` have documentation/build metadata roles and may differ. Do not change either value merely to make them match, and never use either as a server connection URL.
 
-**Public project URL metadata:** If IDEA.md `official_site` is unset, ask whether to include the exact source-repository URL or public project homepage. It may be a repository URL; allow the user to leave it unset. Never invent a URL. This value does not configure the CLI server connection.
+**Public project URL metadata:** If IDEA.md `official_site` is unset, ask whether to include the exact source-repository URL or public project homepage. It may be a repository URL; allow the user to leave it unset. Never invent a URL. This value configures the CLI and agent connection only as the conditional, last candidate of "Server Address Resolution", used when its `/api/autodiscover` answers as this project.
 
 ### Standard Flags
 
