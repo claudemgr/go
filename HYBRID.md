@@ -23323,6 +23323,30 @@ Startup (for configured FQDN)
 
 # PART 15: WEB FRONTEND
 
+## UI/UX When a Detail Is Not Defined
+
+**This PART defines the UI in detail; no project spells out every screen. When a UI detail is not defined, do not ask and do not invent a new style: find the closest thing this specification already defines, follow it as the example, and stay consistent with the project's own existing pages.** "Never assume or guess" covers behavior and data (what a feature does, what it shows, who may use it); how a screen looks and behaves is decided from this table.
+
+| When you need… | Model it on |
+|---|---|
+| A new public page | "Page Shell (one markup for every public `/server/*` page)" and the nearest page in "Standard Pages" (`/server/about` for text, `/server/help` for a hub) |
+| The homepage, or a tool that runs on `/` | "Homepage Rendering (`/`)" |
+| An admin page | "Admin Panel Layout" and the nearest existing admin page |
+| A visual element | "Component catalog" and "Component Standard (use these, never page-specific lookalikes)", then "Reuse Before Creating"; a genuinely new one is a project component ("Feature components and exempt CSS") |
+| Layout, spacing, sizes, responsive behavior | "Layout primitives", "Mobile-First Responsive Design", "Layout Integrity & Polish Contract (REQUIRED)" |
+| A form | "Form Layout & Action Rows", "Form Validation", "Buttons" (Submit Button Behavior) |
+| Feedback, confirmation, loading and empty screens | "Toast vs Modal: When to Use Which", "Modals", "Empty States", "Component State Matrix (REQUIRED)" |
+| Showing data | "Data Display Patterns" (key-value lists, tables, cards), "Status & Badge Elements", "Code Elements", "Long Strings (IPv6, Tor, Tokens, Hashes)" |
+| Colors, icons, motion | "Themes (NON-NEGOTIABLE - PROJECT-WIDE)", "Themes, direction, motion and contrast", "Icons and SVG (every SVG has a size)" |
+| Wording, numbers, dates, sizes | "Human-Readable Values (Frontend)" and PART 26 (I18N & A11Y) |
+| Behavior without JavaScript | "HTML5 & CSS Over JavaScript", "No JavaScript-Disabled Broken State" |
+| Import or export | "Import/Export UI Convention" |
+| Accessibility | "Accessibility" and PART 26 |
+
+**When nothing similar exists,** decide in this order: (1) the project's own existing screens and components, (2) the closest pattern in the table above, (3) the web's common conventions (what visitors already know from well-made sites), (4) the user's main task first and most prominent, content before chrome, no decorative block, (5) every state handled (loading, empty, error, success). Accessibility, working without JavaScript, theme tokens and mobile-first layout are never traded away. A rule written for one kind of page is never forced onto another kind (the `/server/*` card rule does not apply to `/`).
+
+**Ask only product questions** (what a feature does, which data it shows, who may use it). Never ask about spacing, placement, wording style or which component to use: decide, and turn a new pattern that will repeat into a reusable component.
+
 ## Single-Binary Embedding
 
 **This is not an optional add-on frontend bolted onto an API — the frontend below IS part of the single static server binary.** There is no separate deploy step, no separate web server, no separate build artifact to ship: every template, stylesheet, script, image, font, and manifest file described in this PART is embedded into the same binary as the server (via `go:embed`, see "Embedding Templates" below) and served by the same process that answers `/api/*`. One binary, one process, one deployment — frontend and server are inseparable at build and runtime.
