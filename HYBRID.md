@@ -4479,7 +4479,7 @@ metrics:
 
 - Keys follow "Key Layout and Examples": at most three levels, short singular sections, a fourth level joined with `_`.
 - Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials*`) belong in `secrets.yml`, which uses the same key paths.
-- Client keys (`cli.yml`, `agent.yml`) are defined in their own parts, never in these tables.
+- Client keys (`cli.yml`) are defined in "Client Configuration Key Reference" (PART 29), never in these tables.
 - Reload: every key is live-reloadable unless it names a listener, a directory or the database connection, which need a restart.
 
 #### `server.*`: Server identity
@@ -4911,7 +4911,6 @@ metrics:
 | `update.branch` | `stable` | Release channel |
 | `update.auto_install` | `false` | Install updates the update check finds (false: notify only) |
 | `update.defer_days` | `0` | Adopt a release only after it is this many days old (0-365) |
-| `update.check_interval` | `6h` | How often to check /api/autodiscover for a newer agent_versions entry (also checked on every reconnect) |
 | `update.cli_min_version` | `""` | Lowest CLI version the server accepts; empty = no minimum |
 
 #### `tor.*`: Tor
@@ -6080,7 +6079,7 @@ All machine-dependent settings MUST be detected at runtime on the target machine
 
 ### Logging & Log Rotation (Non-Server Modes)
 
-GUI/TUI/CLI modes write `app.log` and `error.log` to the platform log directory (see the PART 3 per-OS path tables). Rotation is built in — no external logrotate needed. **Server mode uses the same `rotate`/`keep` schema, writing `server.log` instead (see `logging:` under Configuration above) — the two share one rotation/retention implementation.**
+GUI/TUI/CLI modes write `app.log` and `error.log` to the platform log directory (see the PART 3 per-OS path tables). Rotation is built in — no external logrotate needed. **Server mode uses the same `rotate`/`keep` schema, writing `server.log` instead (see `log:` under Configuration above) — the two share one rotation/retention implementation.**
 
 #### Rotation Options
 
@@ -6109,29 +6108,28 @@ GUI/TUI/CLI modes write `app.log` and `error.log` to the platform log directory 
 #### Configuration
 
 ```yaml
-logging:
+log:
   # Global log level: debug, info, warn, error
   level: warn
+  # Rotation policy for every log
+  rotate: weekly,50MB
+  # Rotated files to keep
+  keep: none
 
-  # All log types share these options:
-  #   filename: name of log file
-  #   format: output format (text, json)
-  #   rotate: rotation policy
-  #   keep: retention policy
-  #   compress: compress rotated logs (only useful if keep > 0)
+  # Each log type (log.app, log.error) has these options:
+  #   file: name of log file
+  #   type: output format (text, json)
+  #   rotate: rotation policy of that log, overriding log.rotate
+  #   compress: compress rotated logs (only useful when keep is not none)
 
   app:
-    filename: app.log
-    format: text
-    rotate: weekly,50MB
-    keep: none
+    file: app.log
+    type: text
     compress: false
 
   error:
-    filename: error.log
-    format: text
-    rotate: weekly,50MB
-    keep: none
+    file: error.log
+    type: text
     compress: false
 ```
 
@@ -11728,8 +11726,7 @@ update:
   # default false: auto-updates silently only in non-interactive runs; interactive runs prompt unless --update yes is explicitly passed, which updates without prompting.
   # The server's equivalent is update.auto_install (default false).
   auto: false
-  # CLI is short-lived; checks once per command. No background poll.
-  check_interval: per_invocation
+  # There is no check_interval key: the CLI is short-lived and checks once per command, with no background poll
   # The CLI follows the channel of the server it talks to (autodiscover serves that channel's cli_versions); there is no CLI-side channel setting
 ```
 
@@ -12777,10 +12774,10 @@ func IsRemoteSession() bool {
 #### CLI Theme Configuration
 
 ```yaml
-# cli.yml - theme section (same format as server.yml)
-theme:
-  # dark (default), light, auto
-  mode: auto
+# cli.yml - the one theme key ("Client Configuration Key Reference")
+tui:
+  # dark (default), light, system
+  theme: dark
 ```
 
 #### TUI Styles from Palette
@@ -13318,7 +13315,7 @@ The client uses the same user directory structure as the server in user mode. Th
 - `C:\ProgramData\` (Windows system data)
 - Any other system-owned directory for CLI config/data/cache/logs
 
-**User-selected paths are the exception.** The ban covers the CLI's own default state locations. A path the user names with `--config` or `logging.file` may be anywhere the invoking user can read (config) or write (log), including `/etc/...`, and does not move the CLI's state into a system directory. For such a path the CLI never escalates privileges, never changes its owner or mode, and never creates directories outside `{config_dir}` or `{log_dir}`. `--config` is read-only: a missing file outside `{config_dir}` is an error (a new file is created only inside `{config_dir}`); on Unix the CLI refuses a config file that is writable by group or others, and warns once when a file holding a token or password is readable by group or others. `logging.file` takes an absolute path whose parent directory already exists and is writable (else the CLI warns once and logs to `{log_dir}/cli.log`); the CLI creates the file with mode `0600` and rotates it by the `logging` settings.
+**User-selected paths are the exception.** The ban covers the CLI's own default state locations. A path the user names with `--config` or `log.file` may be anywhere the invoking user can read (config) or write (log), including `/etc/...`, and does not move the CLI's state into a system directory. For such a path the CLI never escalates privileges, never changes its owner or mode, and never creates directories outside `{config_dir}` or `{log_dir}`. `--config` is read-only: a missing file outside `{config_dir}` is an error (a new file is created only inside `{config_dir}`); on Unix the CLI refuses a config file that is writable by group or others, and warns once when a file holding a token or password is readable by group or others. `log.file` takes an absolute path whose parent directory already exists and is writable (else the CLI warns once and logs to `{log_dir}/cli.log`); the CLI creates the file with mode `0600` and rotates it by the `log` settings.
 
 ##### CLI Startup Sequence
 
@@ -13578,21 +13575,61 @@ func resolveYamlExtension(path string) string {
 {project_name}-cli --config ~/work/prod.yml list
 
 # Config profiles allow different servers/tokens without flags
-# dev.yml:   server: https://dev.example.com, token: dev-token
-# staging.yml: server: https://staging.example.com, token: staging-token
+# dev.yml:     server.primary: https://dev.example.com, auth.token: dev-token
+# staging.yml: server.primary: https://staging.example.com, auth.token: staging-token
 ```
+
+#### Client Configuration Key Reference
+
+**This is the single definition of every `cli.yml` key and default. The `cli.yml` example, the environment table, the flag tables and every other mention agree with it, and when one differs, this table wins.** `cli.yml` is the client's own file and its own namespace: `server.*` here names the REMOTE server the client talks to (it is not the server's `server.*` identity section), and nothing in this table is ever read from `server.yml`. Keys are at most three levels deep, the same as `server.yml`.
+
+| Key | Default | Flag | Environment | Description |
+|-----|---------|------|-------------|-------------|
+| `server.primary` | `""` | `--server` | `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN` + `PORT` | The server URL ("Server Address Resolution"); the flag saves it only while the key is empty |
+| `server.api_version` | `v1` | - | - | API version prefix; must match the server |
+| `server.timeout` | `30s` | - | `{PROJECT_NAME}_SERVER_TIMEOUT` | Request timeout |
+| `server.retry` | `3` | - | - | Retry attempts on failure |
+| `server.retry_delay` | `1s` | - | - | Delay between retries |
+| `auth.token` | `""` | `--token` | `{PROJECT_NAME}_TOKEN`, `TOKEN` | API token; the flag saves it only under the token validity rule ("Authentication"), and an environment token is never saved |
+| `auth.token_file` | `""` | `--token-file` | - | File holding the token; a relative path resolves under `{config_dir}` |
+| `output.format` | `table` | `--output` | `{PROJECT_NAME}_OUTPUT_FORMAT` | `table`, `json` or `plain` |
+| `output.color` | `auto` | `--color` | `{PROJECT_NAME}_OUTPUT_COLOR` | `auto`, or any truthy or falsey value |
+| `output.emoji` | unset | - | `{PROJECT_NAME}_OUTPUT_EMOJI` | Truthy or falsey forces emojis on or off; unset is automatic |
+| `output.pager` | `auto` | - | - | `auto`, `always` or `never` |
+| `output.quiet` | `false` | - | - | Suppress non-essential output |
+| `output.verbose` | `false` | - | - | Extra detail lines; there is no `--verbose` flag |
+| `tui.enabled` | `true` | - | - | `false` makes the client CLI-only |
+| `tui.mouse` | `true` | - | - | Mouse support in the TUI |
+| `tui.unicode` | `true` | - | - | `false` draws ASCII only |
+| `tui.theme` | `dark` | - | - | `dark`, `light` or `system`; `system` follows the terminal's background by the `COLORFGBG` rule ("System Theme Detection") and an invalid value uses `dark`; the one theme key, there is no `theme.mode` |
+| `display.mode` | `auto` | - | - | `auto`, `gui` or `tui`; config only, no flag ("CLI Display Mode Hierarchy") |
+| `log.level` | `warn` | - | - | `debug`, `info`, `warn` or `error` |
+| `log.file` | `""` | - | - | Log file; empty is `{log_dir}/cli.log` |
+| `log.rotate` | `weekly,50MB` | - | - | Rotation policy, the server's default for every non-access log |
+| `log.keep` | `none` | - | - | Rotated files kept |
+| `cache.enabled` | `true` | - | - | Response caching |
+| `cache.ttl` | `5m` | - | - | Cache lifetime |
+| `cache.max_size` | `100MB` | - | - | Cache size cap |
+| `update.auto` | `false` | `--update yes` (one run) | - | `true` installs updates silently in non-interactive runs; there is no `check_interval` key, the client checks once per invocation |
+| `debug` | `false` | `--debug` | `{PROJECT_NAME}_DEBUG` | Debug output |
+| `defaults.lang` | `auto` | `--lang` | - | Output language; `auto` detects it from `LANG` |
+| `defaults.{flag}` | per flag | the project flag of that name | - | The default of a project-specific flag (`defaults.public`, `defaults.expire`, `defaults.limit`); a project adds one row per flag |
+
+**Rules for this table:**
+- A key without a flag has no flag, and a key without an environment variable has none: the environment table in "cli.yml Configuration" is the complete list.
+- Every flag with a stored default has a key here ("Flag Defaults from Config"); the exceptions are the flags that name a file, a profile or a one-run action (`--config`, `--shell`, `--help`, `--version`).
+- The client never writes `auth.token`, `server.primary` or any other key silently, except the documented cases: the flag rule in the rows above and the owner token ("Authentication").
 
 #### cli.yml Configuration
 
 **EVERYTHING must be configurable via cli.yml. Sane defaults match server where applicable.**
 
 ```yaml
+# ~/.config/{internal_org}/{internal_name}/cli.yml
+# client configuration - ALL options with defaults
 server:
-  # ~/.config/{internal_org}/{internal_name}/cli.yml
-  # client configuration - ALL options with defaults
-
-  # Server connection
-  # Empty: the embedded OfficialSite when its /api/autodiscover answers as this project ("Server Address Resolution"); with that empty too, an interactive CLI prompts and noninteractive use requires an explicit connection URL
+  # Empty: the embedded OfficialSite when its /api/autodiscover answers as this project ("Server Address Resolution")
+  # With that empty too, an interactive CLI prompts and noninteractive use requires an explicit connection URL
   primary: ""
   # API version prefix (default: v1, must match server)
   api_version: v1
@@ -13629,15 +13666,20 @@ output:
 tui:
   # Allow TUI mode (false = CLI-only)
   enabled: true
-  # dark, light, system (match server theme options)
-  theme: dark
   # Enable mouse support
   mouse: true
   # Use unicode characters (false = ASCII only)
   unicode: true
+  # dark (default), light, system (see "CLI Theme Configuration")
+  theme: dark
+
+# Display mode (config only, no flag; see "CLI Display Mode Hierarchy")
+display:
+  # auto, gui, tui
+  mode: auto
 
 # Logging
-logging:
+log:
   # debug, info, warn, error (match server default)
   level: warn
   # Log file path (empty = {log_dir}/cli.log); an absolute path may be outside {log_dir} when its parent exists and is writable
@@ -13656,12 +13698,19 @@ cache:
   # Max cache size
   max_size: 100MB
 
+# Self-update (see "CLI Auto-Update")
+update:
+  # false: interactive runs prompt, non-interactive runs only report; true: non-interactive runs update silently
+  auto: false
+
 # Debug
 # Enable debug mode (same as --debug)
 debug: false
 
 # Project-specific defaults (flag defaults)
 defaults:
+  # Output language (auto = detect from env, or "en", "es", etc.)
+  lang: auto
   # These become defaults for project-specific flags
   # Example for pastebin:
   # public: unlisted               # --public default
@@ -13808,13 +13857,14 @@ See PART 5: Boolean Handling for the complete implementation.
 
 **Config file (cli.yml):**
 ```yaml
-server:
+tui:
   # Truthy
-  verify_ssl: yes
+  mouse: yes
   # Falsey
-  auto_update: false
-# Truthy
-notify: enabled
+  unicode: no
+update:
+  # Truthy
+  auto: enabled
 ```
 
 **ALL boolean inputs MUST use `config.ParseBool()` or `config.IsTruthy()` - NEVER `strconv.ParseBool()`.**
@@ -13889,6 +13939,29 @@ notify: enabled
 # Dangerous ops need confirm
 {project_name}-cli delete abc123 --force
 ```
+
+#### Client Flag Reference
+
+**The flags of `{project_name}-cli`. Each flag appears here with the key that holds its default, and the table in "Client Configuration Key Reference" lists the same pairs from the key side.**
+
+| Flag | Short | Config key | Notes |
+|------|-------|------------|-------|
+| `--help` | `-h` | - | Stdout, exit `0`; never opens the TUI |
+| `--version` | `-v` | - | Stdout, exit `0`; never opens the TUI |
+| `--shell completions [SHELL]` | - | - | Prints the completion script |
+| `--shell init [SHELL]` | - | - | Prints the eval-ready wrapper |
+| `--server URL` | - | `server.primary` | One run; saved only while the key is empty |
+| `--token TOKEN` | - | `auth.token` | One run; saved only under the token validity rule ("Authentication") |
+| `--token-file FILE` | - | `auth.token_file` | One run; never saved |
+| `--config NAME` | - | - | A config PROFILE (a name or a path, "--config Flag (Config File Selection)"); the server and agent `--config DIR` is a directory, a different meaning on purpose |
+| `--output FORMAT` | - | `output.format` | `table`, `json` or `plain`; the one canonical format flag |
+| `--color {auto\|on\|off}` | - | `output.color` | Default `auto`, respects `NO_COLOR` |
+| `--lang CODE` | - | `defaults.lang` | Default `auto` |
+| `--debug` | - | `debug` | Debug output |
+| `--update [check\|yes]` | - | `update.auto` | `check` reports only; `yes` installs without prompting for this run |
+| project flags | - | `defaults.{flag}` | Added per project, one `defaults` key each |
+
+**The client has NO `--port`, `--address`, `--data`, `--log`, `--mode`, `--tui`, `--cli`, `--gui`, `--format`, `--verbose` or `--status` flag.** Only `-h` and `-v` have short forms.
 
 #### Flag Defaults from Config
 
@@ -14114,7 +14187,9 @@ Flags:
 --token TOKEN                          - API token for authentication
 --token-file FILE                      - Read token from file
 --config NAME                          - Config profile name (default: cli.yml)
+--output FORMAT                        - Output format: table, json or plain (default: from config)
 --debug                                - Debug output
+--update [check|yes]                   - Check for or install a client update
 --color {auto|on|off}                  - Color output (default: auto)
 --lang CODE                            - Language for output (default: auto)
 
@@ -14796,10 +14871,10 @@ func CurrentTUIStyles(name string) TUIStyles {
 }
 ```
 
-**Theme is set in cli.yml:**
+**Theme is set in cli.yml (`tui.theme`; `system` is resolved to `dark` or `light` before the styles are chosen):**
 ```yaml
 tui:
-  # dark (default) or light
+  # dark (default), light, system
   theme: dark
 ```
 
@@ -29653,9 +29728,11 @@ the hex values from `ThemePaletteDark`/`ThemePaletteLight`.
 | **Linux** | `gsettings get org.gnome.desktop.interface color-scheme` | GNOME |
 | **macOS** | `defaults read -g AppleInterfaceStyle` | Returns "Dark" if dark mode |
 | **Windows** | Registry `AppsUseLightTheme` | 0 = dark, 1 = light |
-| **Terminal** | `COLORFGBG` env or fallback to dark | Terminal-specific |
+| **Terminal** | Parse the final semicolon-delimited decimal `COLORFGBG` field as the background index: `0`–`6` means dark, `7`–`15` means light; missing, malformed, or out-of-range values fall back to dark | Terminal-specific |
 
 **See PART 2 for the native GUI/TUI/CLI surfaces of this same binary; the standalone client binary is PART 29.**
+
+For terminal theme selection, an explicit `tui.theme: dark` or `light` wins. `tui.theme: system` uses the `COLORFGBG` rule above; invalid or missing values use dark. The CLI accepts `dark`, `light`, or `system` for `tui.theme`; there is no separate `theme.mode` key.
 
 **Theme Detection Flow:**
 ```
