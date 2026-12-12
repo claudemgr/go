@@ -18149,7 +18149,7 @@ When GDPR/CCPA (right to erasure) conflicts with HIPAA/SOC2 (retention requireme
 | Control | Kind and detail |
 |---------|----------|
 | Data disclosure | **Server:** `{project_name} --maintenance data export` - what data is collected (we do not sell data) |
-| Opt-out of sale | **Server:** Dynamic: if `privacy.data.sold=false` shows notice; if `privacy.data.sold=true` shows opt-out toggle |
+| Opt-out of sale | **Server:** Dynamic: if `privacy.data.sold=false` shows the "we do not sell" notice and no opt-out control; if `privacy.data.sold=true` shows the opt-out toggle (the only case in which the control exists) |
 | Right to delete | **Server:** `{project_name} --maintenance data delete` CLI command |
 | Non-discrimination | **Operator:** Cannot deny service for exercising rights (the server has no feature for it) |
 | Privacy notice | **Server:** Dynamic based on `privacy.data.sold` setting |
@@ -32059,6 +32059,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 | Data Retention | `privacy.retention` | How long data is kept |
 | Third Parties | `privacy.third_party` | Services that receive data (if any) |
 | Your Rights | `privacy.retention` | Export/deletion options |
+| **CCPA notice** | Conditional | **Only shown when `privacy.data.sold = false`** - the "we do not sell your personal information" text, no control |
 | **CCPA Opt-Out** | Conditional | **Only shown when `privacy.data.sold = true`** - Do Not Sell toggle |
 | Manage Preferences | Link | Button to open cookie preferences modal |
 | Contact | DPO email when set, else a link to `/server/security` (never the report form) | How to make a privacy request |
@@ -32356,7 +32357,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 - `cookies.analytics.description`: From `GetAnalyticsDescription()` (includes suffix)
 - `content.consent_message`: From `GetConsentMessage()` (returns sold/not-sold message)
 - `content.data_usage`: From `GetDataUsageContent()` (returns sold/not-sold content)
-- `ccpa.applicable`: `true` only when `privacy.data.sold = true`
+- `ccpa.applicable`: `true` only when `privacy.data.sold = true` (the opt-out UI is only shown then; when it is `false` the page shows the "we do not sell" notice and no control)
 - `ccpa` object: only included in the response when `privacy.data.sold = true`; `ccpa.user_opted_out` reflects the server-side check of the `ccpa_opt_out` cookie
 
 **Note:** The `tracking` and `third_party.services` fields are populated based on `tracking` config. If no tracking is configured, they remain empty.
@@ -32449,7 +32450,7 @@ When the admin panel is enabled (PART 28) these are editable at `/server/{admin_
 | **Entry points** | ONLY the `Contact:` line of `/.well-known/security.txt` (with `security_id`) and `/server/security`, the human rendering of the same file. `/server/security` links to the form for security reports, and, for terms violations, DMCA notices and privacy requests, to the same route without `security_id` |
 | **Forbidden** | A link to `/server/contact` anywhere else: header, navigation, footer, home, about, help, privacy, DPO, terms, error and maintenance pages, `sitemap.xml`, feeds, `llms.txt` and every email or notification template. A page that must point people to a reporting channel (the privacy page, the DPO page) links to `/server/security`, never to the form |
 | **Indexing** | The form pages are served with `X-Robots-Tag: noindex, nofollow` and `<meta name="robots" content="noindex,nofollow">`, and `sitemap.xml` never lists the route. `robots.txt` gets no `Disallow` line for it, because that line would advertise the path |
-| **Switch** | `pages.contact.enabled: false` turns the form off: `GET` and `POST` return `404`, and the form `Contact:` line leaves `security.txt` (the GitHub and `mailto:` lines stay) |
+| **Switch** | `page.contact.enabled: false` turns the form off: `GET` and `POST` return `404`, and the form `Contact:` line leaves `security.txt` (the GitHub and `mailto:` lines stay) |
 | **Link rule** | In `abuse`, `dmca` and `privacy` submissions a link is accepted ONLY when its host is `{fqdn}` (the request's resolved fqdn, PART 8 → "Resolution Order"), a host in the `DOMAIN` list, or the Tor or I2P host that served the request. Any other host rejects the submission as `content`. A link in Name or Subject is always rejected. `security` submissions are not restricted, because a vulnerability report cites CVEs, proofs of concept and third-party pages |
 
 #### Captcha providers (`page.contact.captcha`)
@@ -32722,7 +32723,7 @@ curl -H "Accept: application/xml" https://jokes.example.com/api/v1/joke</code></
 | `#connect` | Connect a client | Copy-paste snippets using the resolved URL and the project name: a Claude Code command (`claude mcp add --transport http {project_name} {url} --header "Authorization: Bearer $MCP_TOKEN"`), a generic JSON client config (`mcpServers` with `type`, `url`, `headers`), and a `curl` `tools/list` request that verifies the connection (the endpoint has no `initialize` handshake: the request carries the Bearer token, `MCP-Protocol-Version: 2026-07-28` and `Mcp-Method: tools/list`, built exactly as "MCP Endpoint" defines). The token is the only value the page cannot know, so it appears as the shell variable `$MCP_TOKEN` — no other placeholders |
 | `#tools` | Tools | The live tool list a standard, non-operator token sees (name and description from the same registry that backs `tools/list`) — never hand-written. When the operator token sees more tools, say so |
 | `#limits` | Behavior and limits | `POST` only; no sessions; the same rate limits and audit as the API; `Origin` validated; the supported MCP protocol versions |
-| `#troubleshooting` | Troubleshooting | A table of `400` (protocol-version or header mismatch), `401` (missing, invalid or expired token — `WWW-Authenticate: Bearer`), `403` (bad `Origin` or insufficient scope), `405` (GET or DELETE; the endpoint is POST-only) with the fix for each |
+| `#troubleshooting` | Troubleshooting | A table of `400` (protocol-version or header mismatch), `401` (missing, invalid or expired token — `WWW-Authenticate: Bearer`), `403` (bad `Origin` or insufficient scope), `404` (unknown method: JSON-RPC `-32601`, call a method the server lists), `405` (GET or DELETE; the endpoint is POST-only) with the fix for each |
 
 **Project expansion (required content):** the project appends its own section, `#project`, after the base sections. The text comes from IDEA.md `## Business logic` and is stored as Markdown in `page.help.mcp` (stored in the merged configuration (`server.yml` or a `server.d/` drop-in), key `page.help.mcp`, edited there by the operator and applied on config reload; the admin panel also exposes it in Pages → Help as its own "MCP project section" field, separate from the general Help `content` field (`page.help.content`, served by `/api/{api_version}/server/help`), and the MCP help API `/api/{api_version}/server/help/mcp` serves the base sections plus this `project` section; the file and the admin field both edit the same `page.help.mcp` value, the admin field in the file that supplies it). It MUST use the project's real tool names and real data — example prompts a user can paste into an assistant, per-tool tips and limits, and documentation of any MCP resources or prompts the project exposes. It never repeats or contradicts the base sections, and generic placeholder text is forbidden (same rule as `/server/help`).
 
