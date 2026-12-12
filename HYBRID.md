@@ -4135,7 +4135,7 @@ This applies to:
 - Case-insensitive: `YES`, `yes`, `Yes` all → `true`
 - Internally convert all to `true` or `false`
 - Empty string or unset → use default value
-- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and uses the default, so startup never stops (PART 5 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`400`), never a silent default, except `POST /server/preferences` and `POST /server/preferences/sync`: their web forms drop invalid boolean fields and return `303` by the explicit preferences contract; their JSON API counterparts remain strict and return `400`
+- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and ignores that layer's value, so the next lower layer applies (the built-in default last) and startup never stops (PART 5 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`400`), never a silent default, except `POST /server/preferences` and `POST /server/preferences/sync`: their web forms drop invalid boolean fields and return `303` by the explicit preferences contract; their JSON API counterparts remain strict and return `400`
 
 **Go Implementation (`src/config/bool.go`):**
 
@@ -4192,12 +4192,12 @@ func ParseBool(s string, defaultVal bool) (bool, error) {
 }
 
 // ParseBoolOrDefault is the helper for ALL configuration input (environment variables, config files, flags): an invalid value
-// never fails startup, it is replaced by the default with ONE warning that names the setting. There is deliberately no
+// never fails startup, it is ignored with ONE warning that names the setting, and `defaultVal` is what the next lower layer gives (the built-in default at the bottom). There is deliberately no
 // panicking variant: a bad configuration value must never stop the server (PART 5 -> "Invalid → default").
 func ParseBoolOrDefault(name, s string, defaultVal bool) bool {
 	val, err := ParseBool(s, defaultVal)
 	if err != nil {
-		slog.Warn("invalid boolean, using default", "setting", name, "value", s, "default", defaultVal)
+		slog.Warn("invalid boolean, ignoring this layer", "setting", name, "value", s, "default", defaultVal)
 		return defaultVal
 	}
 	return val
@@ -13583,8 +13583,8 @@ func resolveYamlExtension(path string) string {
 | `server.primary` | `""` | `--server` | `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN` + `PORT` | The server URL ("Server Address Resolution"); the flag saves it only while the key is empty |
 | `server.api_version` | `v1` | - | - | API version prefix; must match the server |
 | `server.timeout` | `30s` | - | `{PROJECT_NAME}_SERVER_TIMEOUT` | Request timeout |
-| `server.retry` | `3` | - | - | Retry attempts on failure |
-| `server.retry_delay` | `1s` | - | - | Delay between retries |
+| `server.retry` | `3` | - | - | Retry attempts for a transient failure (network error, timeout, `429`, `502`, `503`, `504`) of an idempotent request ("Retry scope", PART 9); never a non-idempotent `POST` |
+| `server.retry_delay` | `1s` | - | - | Base of the exponential backoff: the wait doubles each attempt (`1s`, `2s`, `4s`, …) up to 30 seconds, with jitter; a `Retry-After` header wins |
 | `auth.token` | `""` | `--token` | `{PROJECT_NAME}_TOKEN`, `TOKEN` | API token; the flag saves it only under the token validity rule ("Authentication"), and an environment token is never saved |
 | `auth.token_file` | `""` | `--token-file` | - | File holding the token; a relative path resolves under `{config_dir}` |
 | `output.format` | `table` | `--output` | `{PROJECT_NAME}_OUTPUT_FORMAT` | `table`, `json` or `plain` |
@@ -13630,9 +13630,9 @@ server:
   api_version: v1
   # Request timeout (match server default)
   timeout: 30s
-  # Retry attempts on failure
+  # Retry attempts for a transient failure of an idempotent request
   retry: 3
-  # Delay between retries
+  # Base of the exponential backoff (doubles each attempt, at most 30s)
   retry_delay: 1s
 
 # Authentication
@@ -18515,10 +18515,10 @@ func IsAllowlisted(ctx context.Context) bool {
 
 ## Config Validation Rule
 
-**If config setting is invalid, warn and replace with default. Never fail startup.**
+**If a config setting is invalid, warn once and ignore that layer's value: the next lower layer applies, finally the built-in default ("Invalid → default"). Never fail startup.**
 
 ```go
-// validateConfig validates all config values, replacing invalid with defaults
+// validateConfig is the last check of the MERGED values (after every layer has fallen through): a value still invalid, such as a port or a cross-field rule, takes its built-in default
 func validateConfig(cfg *Config) {
     // Example: server.port is a STRING holding one port ("8090") or two ("{http},{https}", "80,443"); a YAML integer is accepted
     // and read as its decimal string. Every number must be 1-65535 and there are at most two (PART 5 "Dual Port Support")
