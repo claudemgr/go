@@ -249,7 +249,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-30; PART 3
   - `### API routes`
 - `### API routes` MUST list every route the project defines beyond the template's own: method, path, auth requirement, purpose and a request/response summary, native and compatibility APIs included. A project with none writes `No project-defined routes.` The route drift test (PART 14) reads this inventory
 - `### Page routes` is REQUIRED for every project that serves server-rendered pages or HTML form actions of its own beyond the template's (pages and token or form actions of an IDEA.md feature): each row gives method, path, page or action, auth requirement, purpose and, for an action, its form fields and paired API route (or `N/A`). A project with none writes `No project-defined pages.` API routes and server-rendered page routes have SEPARATE inventories (`### API routes` and `### Page routes`): a route is listed in exactly one, and the route drift test (PART 14) reads both.
-- `### Homepage` is REQUIRED for every project that serves a web page at `/`: the content "Homepage Rendering" draws. Fields: `title` (default `app_name`), `description` (default the branding `tagline`), optional `badge` (a label and a status of `ok`, `info`, `warning` or `neutral`, showing a real state), optional `lead_component` (the main functional block shown in the lead, such as a search box, named as it appears in `### UI components`), optional `actions` (at most two links, each a stable `id`, `label` and `url`, the first one primary), optional `stats` (each a stable `id`, `label` and a real `value`), and `sections` in order, each with a stable `id`, a `title` (required for `items` and `commands`; a `component` section without a title is drawn directly on the page with no heading and no card, the "Tool homepage" form), an optional `description`, and ONE of: `items` (feature or link cards: each a stable `id`, `label`, `description` and an optional `url`), `commands` (a Quick Start: each a stable `id`, a `lang` label such as `bash` and the `command` text) or one functional `component` (named as in `### UI components`)
+- `### Homepage` is REQUIRED for every project that serves a web page at `/`: the content "Homepage Rendering" draws. Fields: `title` (the page title that names what the page does; default the branding `tagline`, or the translated "Home" when there is none; never the app name, which is the brand, so the `<h1>` never repeats the brand text), `description` (default the branding `tagline`), optional `badge` (a label and a status of `ok`, `info`, `warning` or `neutral`, showing a real state), optional `lead_component` (the main functional block shown in the lead, such as a search box, named as it appears in `### UI components`), optional `actions` (at most two links, each a stable `id`, `label` and `url`, the first one primary), optional `stats` (each a stable `id`, `label` and a real `value`), and `sections` in order, each with a stable `id`, a `title` (required for `items` and `commands`; a `component` section without a title is drawn directly on the page with no heading and no card, the "Tool homepage" form), an optional `description`, and ONE of: `items` (feature or link cards: each a stable `id`, `label`, `description` and an optional `url`), `commands` (a Quick Start: each a stable `id`, a `lang` label such as `bash` and the `command` text) or one functional `component` (named as in `### UI components`)
 - `### UI components` is REQUIRED for every project that adds a feature component beyond the "Component catalog": a table of name, block and elements, variants and states ("Feature components and exempt CSS"); a project with none writes `No project-defined components.`
 - `### JavaScript features` is REQUIRED for every project whose `app.js` holds code beyond the closed list of "JavaScript budget and the closed list": one row per feature with the user action and why HTML and CSS cannot do it; a project with none writes `No project-defined JavaScript.`
 - `### Threat model & abuse cases` MUST name:
@@ -576,6 +576,8 @@ Resize with the first available tool in this order: `imagemagick` (`convert`/`ma
 **IDEA.md is the WHAT and AI.md is the HOW. When IDEA.md contradicts AI.md, IDEA.md is updated. The implementation never bends to the contradiction, and AI.md is never edited to match it.**
 
 **The test for every IDEA.md line:** would removing it change what the product does for its users or operators? Yes means it is WHAT and stays. Would it change only how the product is built? Yes means it is HOW: it belongs in AI.md or in the code, so it is removed from IDEA.md (or reworded into product terms).
+
+**One declared exception:** a row of IDEA.md `### JavaScript features` carries the one implementation rationale IDEA.md may hold, the "why HTML and CSS cannot do it" column: it is the exception record that the JavaScript lint and review read. The rest of how the feature is built belongs in the code, never in IDEA.md.
 
 | IDEA.md line | WHAT or HOW | Action |
 |--------------|-------------|--------|
@@ -4463,10 +4465,11 @@ metrics:
 
 **This is the one place that defines a configuration key.** Every key of `server.yml` is listed once below with its default and meaning; every other part of this spec points here and never redefines a default, so a value is read in one place only. A key not in these tables is unknown (ignored with the one warning of "Unset, empty and invalid values"). A default here and a default in a YAML example elsewhere must be equal; when they differ, this table wins and the example is wrong.
 
+- A key of a PROJECT-SPECIFIC feature (a raw-service port, a limit on the project's own content) is not in these tables: the project lists it in IDEA.md `## Business logic` under a section named for the feature, with its default and meaning, and it follows the rules of this list; it is not an unknown key, and a key this specification defines is never redefined there.
 - Keys follow "Key Layout and Examples": up to four levels, short singular sections, a group for related settings, `_` only inside one setting's name.
 - Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials*`) belong in `secrets.yml`, which uses the same key paths.
 - Client keys (`cli.yml`) are defined in "Client Configuration Key Reference" (PART 29), never in these tables.
-- Reload: every key is live-reloadable unless it names a listener, a directory or the database connection, which need a restart.
+- Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (a listener, a directory, the database connection, and the process-level keys `server.daemonize`, `server.pid`, `log.audit.group` and `log.audit.file`), which apply at the next start.
 
 #### `server.*`: Server identity
 
@@ -4603,8 +4606,8 @@ metrics:
 |-----|---------|-------------|
 | `ssl.enabled` | `false` | Serve HTTPS directly (false: plain HTTP behind a reverse proxy) |
 | `ssl.letsencrypt.enabled` | `false` | Obtain and renew certificates from Let's Encrypt |
-| `ssl.cert` | `""` | Manual certificate path (user managed, no auto-renewal) |
-| `ssl.key` | `""` | Manual key path (optional) |
+| `ssl.cert` | `""` | Manual certificate path (PEM, full chain; user managed, no auto-renewal); when set and loadable the pair is used INSTEAD of auto-detection |
+| `ssl.key` | `""` | Manual private-key path (PEM); empty means the key is in the `ssl.cert` file; a key without `ssl.cert` is ignored with ONE warning; a pair that cannot be loaded is ONE warning and auto-detection applies ("Startup Never Fails") |
 | `ssl.min_version` | `"TLS1.2"` | TLS1.2, TLS1.3 |
 | `ssl.letsencrypt.email` | `""` | ACME account e-mail; empty uses `contact.admin.email` |
 | `ssl.letsencrypt.challenge` | `http-01` | http-01, tls-alpn-01, dns-01 |
@@ -4712,6 +4715,8 @@ metrics:
 
 | Key | Default | Description |
 |-----|---------|-------------|
+| `security.encryption_key` | `""` | Base64 key (32 bytes) for data at rest; empty = generated at first run (secret) |
+| `security.encryption_key_version` | `1` | Version of the at-rest key, raised by each rotation; kept in `secrets.yml` next to the key (not a secret itself) |
 | `security.blocklists.enabled` | `true` | Master enable/disable for all blocklist enforcement |
 | `security.blocklists.extra_sources` | `[]` | Blocklist sources the operator adds (the built-in firehol_level1 is always on) |
 | `security.allowlist` | `# IPv4 - cidr: 10.0.0.0/8 descripti...` | IPs and CIDR ranges that bypass blocklists and country blocking |
@@ -4874,6 +4879,16 @@ metrics:
 | `scheduler.backup_hourly.enabled` | `false` | Run the backup hourly task |
 | `scheduler.database_check.schedule` | `"@every 1m"` | Cron expression or `@every {duration}` |
 | `scheduler.disk_check.schedule` | `"@every 5m"` | Cron expression or `@every {duration}` |
+| `scheduler.security_cleanup.enabled` | `true` | Run the security cleanup task |
+| `scheduler.security_cleanup.schedule` | `"30 3 * * *"` | Cron expression or `@every {duration}` |
+| `scheduler.ip_block_cleanup.enabled` | `true` | Run the ip block cleanup task |
+| `scheduler.ip_block_cleanup.schedule` | `"@every 1m"` | Cron expression or `@every {duration}` |
+| `scheduler.health_probe.enabled` | `true` | Run the health probe task |
+| `scheduler.health_probe.schedule` | `"@every 30s"` | Cron expression or `@every {duration}` |
+| `scheduler.i2p_health.enabled` | `true` | Run the i2p health task |
+| `scheduler.i2p_health.schedule` | `"@every 10m"` | Cron expression or `@every {duration}` |
+| `scheduler.disk_check.enabled` | `true` | Run the disk check task |
+| `scheduler.database_check.enabled` | `true` | Run the database check task |
 
 #### `maintenance.*`: Maintenance
 
@@ -5183,7 +5198,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 **Database part (legacy secrets).** The legacy secret keys that the table imports into `app_secrets` are handled after the database is open and its schema is applied, before any listener starts: for each such key the server inserts the row when it is missing, in one transaction, and only after that commit removes the key from the file it was found in (the same `.bak` copy and atomic rewrite). A crash between the two leaves the key in the file and the row in the database; the next start finds the row present and only removes the file key, and a file value never overrides an existing row.
 
-**Scheduler tasks.** A task under `scheduler.tasks` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`; the lock lease is twice the configured timeout with a 10-minute minimum) (backup retention is NOT a task key: it lives only in `backup.retention`, PART 20). Any other per-task key is ignored with ONE warning, and a built-in task that keeps its default values need not appear in any file.
+**Scheduler tasks.** A task `scheduler.{id}` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`; the lock lease is twice the configured timeout with a 10-minute minimum) (backup retention is NOT a task key: it lives only in `backup.retention`, PART 20). Any other per-task key is ignored with ONE warning, and a built-in task that keeps its default values need not appear in any file.
 
 **Layout.** A file the server creates lists sections and keys in the order this specification lists them; a file it edits keeps its own order, so a change never reshuffles a file and diffs stay small.
 
@@ -5193,7 +5208,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Rule | Behavior |
 |------|----------|
-| **Keys** | Only these, for every one the project has: `server.token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp_password`; `cache.password`; `builds.egress_proxy_token`; `db.password` and `db.token`; `db.url` and `cache.url` (each only while the URL carries a credential); `page.contact.captcha_secret_key`; `ssl.letsencrypt.dns_credentials`; `data.cve.api_key`; `backup.encryption.password`; `metrics.{prometheus,grafana}.token` and `metrics.loki.token.pull`; `metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`; every webhook URL and its `_secret` under `contact.{role}.webhooks`; and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
+| **Keys** | Only these, for every one the project has: `server.token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp_password`; `cache.password`; `builds.egress_proxy_token`; `db.password` and `db.token`; `db.url` and `cache.url` (each only while the URL carries a credential); `page.contact.captcha_secret_key`; `ssl.letsencrypt.dns_credentials`; `data.cve.api_key`; `backup.encryption.password`; `metrics.{prometheus,grafana}.token` and `metrics.loki.token.pull`; `metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`; every webhook URL `contact.{role}.webhooks_{transport}` and its `contact.{role}.webhooks_{transport}_secret`; and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
 | **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.token`; `security.encryption_key` (with `encryption_key_version: 1`); `metrics.prometheus.token`, `metrics.grafana.token` and `metrics.loki.token.pull`; and a `contact.{role}.webhooks_{transport}_secret` whenever its webhook URL `contact.{role}.webhooks_{transport}` is set. A nonempty `server.token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved, never replaced automatically, and the server still starts: operator authentication fails closed and health is `degraded` with `server_token_invalid` in `degraded_reasons`; the log names the key, never the value. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
 | **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `notify.email.smtp_password`, `cache.password`, `builds.egress_proxy_token`, `db.password` and `db.token`, `db.url` and `cache.url` with a credential in them, `page.contact.captcha_secret_key`, `ssl.letsencrypt.dns_credentials`, `data.cve.api_key`, `backup.encryption.password`, the webhook URLs and every project-specific credential; remote Loki credentials (`metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`) |
 | **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
@@ -5889,7 +5904,7 @@ Binary checks:
 │   │        ├─ Y → Re-exec with sudo
 │   │        └─ N → Error (exit 1): "Port 80 requires administrator privileges. Choose a port >= 1024 with --port."
 │   └─ NO → the same error, with no prompt
-└─ A port the user asked for (flag, environment or config) is NEVER replaced silently; only the first-run
+└─ A VALID port the user asked for (flag, environment or config) is NEVER replaced; an invalid one (including `0`) is ignored with ONE warning like any invalid value, and the next lower layer applies; only the first-run
    default is random (64000-64999), and it is never below 1024
 ```
 
@@ -6866,7 +6881,7 @@ make release
 |----------|-------|
 | Trigger | Git tag push with semver pattern (`v*`) |
 | Version format | Semantic (`X.Y.Z`) — NUMBERS only |
-| Git tag | `v1.2.3`, `v0.2.0`, or `1.2.3` (numeric versions) |
+| Git tag | `v1.2.3`, `v0.2.0` (always with `v`: the release trigger is `v*`, and a bare `1.2.3` is not a release tag) |
 | Release name | `v{version}` (always with v: `v1.2.3`, `v0.2.0`) |
 | version.txt | `{version}` (without `v`: `1.2.3`, `0.2.0`) |
 | sha256.txt | SHA-256 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
@@ -8326,7 +8341,7 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 | `74` | `EX_IOERR` | I/O error on a file or device | disk full, unreadable database file |
 | `75` | `EX_TEMPFAIL` | Temporary failure; a retry or a restart will help | a staged update waiting for the privileged restart |
 | `77` | `EX_NOPERM` | Permission denied or authentication failed | an invalid token, or a `--service` action on a system service by a caller who is not root (a non-root `--service --install` is not an error: it installs a user service, PART 23) |
-| `78` | `EX_CONFIG` | Configuration is invalid or missing | a configuration the process cannot run with at all, such as a configuration directory that cannot be read or created; an invalid value or a file that cannot be parsed is never fatal (an invalid key falls through to the next lower layer, finally its default, and an unparseable file keeps its last good copy; "Invalid → default"), so a bad `server.yml` never stops startup |
+| `78` | `EX_CONFIG` | Configuration is invalid or missing | a configuration the process cannot run with at all: a configuration directory that cannot be read or created, or a private path that is neither private nor fixable; an invalid value or a file that cannot be parsed is never fatal (an invalid key falls through to the next lower layer, finally its default, and an unparseable file keeps its last good copy; "Invalid → default"), so a bad `server.yml` never stops startup |
 
 | Rule | Requirement |
 |------|-------------|
@@ -8579,7 +8594,7 @@ Run '{project_name} <flag> --help' (for example `--service --help`) for detailed
 |------|----------|
 | **Which paths** | Every app directory (`{config_dir}`, `{data_dir}`, `{cache_dir}`, `{log_dir}`, `{backup_dir}`, `{db_dir}`, and every directory below them such as `server.d/`, `assets/`, `ssl/`, `tor/`) and every app file (`server.yml`, `secrets.yml`, the database files) may be a symlink; the target may be anywhere |
 | **Resolution** | Resolved once per start (the real path, all link levels), before the root phase uses it, and logged at INFO as `{path} -> {target}`. A dangling link to a missing DIRECTORY gets that directory created at the target (with its parents); a dangling link to a missing file is treated as the missing file (created at the target when the app creates that file). A link loop, or a link whose target cannot be resolved, is an error naming the path; for a required path it is a startup error, for an optional one a WARN and the feature stays off |
-| **Ownership and modes** | The every-start repair (PART 8 startup steps 8c and 8d, or step 9 in user mode) applies to the TARGET exactly as it would to the original path: the same owner and the same modes (`{backup_dir}`: the directory itself only). A target the service cannot change (an NFS root-squash mount, a read-only mount, a file the process does not own) is used as it is with ONE warning per start naming the path, under the same read-only rules as "Configuration Files" → Permissions |
+| **Ownership and modes** | The every-start repair (PART 8 startup steps 8c and 8d, or step 9 in user mode) applies to the TARGET exactly as it would to the original path: the same owner and the same modes (`{backup_dir}`: the directory itself only). A target the service cannot change (an NFS root-squash mount, a read-only mount, a file the process does not own) is used as it is with ONE warning per start naming the path, under the same read-only rules as "Configuration Files" → Permissions, EXCEPT a private path ("Private paths") whose target group or others can access: it cannot be made private, so the start stops with the error of "Private path enforcement" |
 | **Nested links** | The recursive repair never follows a symlink it finds INSIDE an app tree: only the app paths above are resolved. A symlink inside an app tree (an individual drop-in in `server.d/`, an image in `assets/`) may point anywhere and is READ through the link, but the app never writes, chowns or chmods it; a change to a key that such a drop-in supplies is refused like any read-only file ("Where a change is written"), and an asset behind such a link cannot be replaced or deleted from the admin panel |
 | **SQLite** | The database is opened at its RESOLVED path, so SQLite's `-wal`, `-shm` and `-journal` files sit beside the real file, on the same filesystem; the target directory must be writable by the service user (it is repaired like the file). A backup copies the content of the target, and a restore writes through to the target, never replacing the link with a file |
 | **Never replaced** | The app never replaces a symlink with a real file or directory: an atomic write (temporary file, fsync, rename) happens in the TARGET's directory, and the old-layout rename of `yaml.d/` to `server.d/` renames the link, not its target |
@@ -8835,7 +8850,7 @@ func RemovePIDFile(pidPath string) error {
 | Tor, I2P or any overlay | `unavailable` in health and one warning; never blocks, restarts or fails the server |
 | An optional feature that cannot start | Disabled for this run with one warning |
 
-**The only startup exits:** a command-line usage error (exit `2`), and a state in which the process cannot serve anything at all (no listener can be bound after the port rules, or the data directory cannot be written after the permission repair), which exits with one error naming the cause and the fix. Everything else degrades. **GeoIP, blocklists, CVE data and other downloaded datasets, and third-party upstreams such as search engines, are NEVER registered `critical`**: a failed download or a dead upstream must not turn the health response into `503`.
+**The only startup exits:** a command-line usage error (exit `2`); a state in which the process cannot serve anything at all (no listener can be bound after the port rules, or the data directory cannot be written after the permission repair); a configuration directory that cannot be read or created, and a private path that is neither private nor fixable (exit `78`, "Private path enforcement"). Each exits with one error naming the cause and the fix. A `server.yml`, drop-in or `secrets.yml` that is unreadable after the permission repair or cannot be parsed is NOT one of them: it is handled like an unparseable file (ONE error naming the path, the layer is skipped or its last good copy kept). Everything else degrades. **GeoIP, blocklists, CVE data and other downloaded datasets, and third-party upstreams such as search engines, are NEVER registered `critical`**: a failed download or a dead upstream must not turn the health response into `503`.
 
 ### Start Checklist
 
@@ -9167,7 +9182,7 @@ PHASE 5: Server startup (actual server start)
 | **The banner is one write** | The banner is built as ONE string and written with ONE write while holding the lock the logger uses (`logging.ConsoleMu`, the mutex the logger takes for every console line), so no log line from any goroutine (Tor, I2P, scheduler, file watcher) can land between two banner lines. Work that finishes after step 20 is logged after the banner |
 | **Banner header** | `{appName} · {version}` always shows the version. The first-run state is the line after the banner, never a replacement for the version |
 | **Banner order** | One sequence, in this order: the startup log lines of steps 1–19, then the banner (step 20, one contiguous write), then the step 21 lines (`Listening on {address}:{port}`, `Mode`, `Tor`, `I2P`) and any work that finishes after step 20, then the main loop. Nothing credential- or setup-related comes before the banner: the first-start `token: ... (shown once)` line is part of the banner (in every layout) and the setup URL line follows it in the same write; neither is printed earlier or in any other wording |
-| **Disabled is silent** | An optional feature that is not active logs nothing at INFO or above: I2P with no provider (step 17b), or a feature the project does not have. A missing Tor binary logs only the one INFO line of step 17 |
+| **Disabled is silent** | An optional feature that is not active logs nothing at INFO or above: I2P with `i2p.enabled` false (step 17b; I2P enabled with no provider is a requested feature that cannot start, so it logs the ONE WARN of that step), or a feature the project does not have. A missing Tor binary logs only the one INFO line of step 17 |
 | **Failure wording** | `Failed to start {feature}: {reason}` is only for an enabled feature that failed, logged ONCE at WARN (step 17: "log WARN, continue") |
 | **Tests** | A startup test captures the console and asserts: no emoji outside the banner, every log message appears once, the banner lines are contiguous, the step 21 lines come after the banner and the step 1–19 lines before it, and a default start (I2P off) has no I2P line. A banner test renders every layout (Plain with stdout not a TTY, Boxed, Lines, Micro) and asserts the lines and their order from "Responsive Startup Banner", the `Server started on` timestamp format, no box and no emoji in Plain, no box line wider than the terminal, and the admin-token line right after the banner and nowhere else |
 
@@ -10107,7 +10122,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_log(target_type, target_id)
 -- Feeds the CORS allow-list and the CSP connect-src list (PART 11 and "CORS Allow-list Resolution Order")
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS learned_origins (
-    -- Lowercase hostname (RFC 1123), with ":port" only when the port is not the scheme default; the CORS and CSP lists use https://{host}
+    -- Lowercase hostname (RFC 1123), with ":port" only when the port is not the scheme default; the CORS and CSP lists use {scheme}://{host} (https while scheme is NULL)
     host        TEXT PRIMARY KEY,
     -- The scheme the trusted proxy last reported for this host (X-Forwarded-Proto, X-Forwarded-Ssl or X-Url-Scheme); feeds only "Scheme without a request" (PART 8), which uses the row with the newest observed_at and survives restarts here
     -- NULL: no scheme report for this host yet (a row from before scheme reporting, or a request without a forwarded scheme); never read as https
@@ -11072,7 +11087,7 @@ All templates, Swagger/OpenAPI, GraphQL, email links, etc. MUST use these resolv
 
 **Scheme without a request.** `DOMAIN=mydom.tld` carries no scheme, and a link built outside a page request (a background notification, the startup banner) has no `X-Forwarded-Proto` of its own to read. The scheme is then the first of:
 1. `https` when the server itself serves HTTPS: `ssl.enabled`, the single port `443`, or the HTTPS listener of a dual port. The app knows its own listeners, so no guessing is involved;
-2. the scheme a trusted proxy last reported (`X-Forwarded-Proto`, `X-Forwarded-Ssl` or `X-Url-Scheme` on a request from a trusted peer, PART 12 "Trusted Proxies"), stored in `learned_origins.scheme` with the learned proxy hosts (the row with the newest `observed_at` whose `scheme` is not NULL wins; NULL means no report, so an upgraded row is never taken for an HTTPS observation; a legacy `trusted_proxy_scheme` setting is copied once, at that migration, into the newest row and then deleted) and so kept across restarts, so a proxy that terminates TLS is detected from its first request;
+2. the scheme a trusted proxy last reported (`X-Forwarded-Proto`, `X-Forwarded-Ssl` or `X-Url-Scheme` on a request from a trusted peer, PART 12 "Trusted Proxies"), stored in `learned_origins.scheme` with the learned proxy hosts (the row with the newest `observed_at` whose `scheme` is not NULL wins; NULL means no report, so an upgraded row is never taken for an HTTPS observation; a project that stored a reported scheme elsewhere before this table existed moves it with its own one-time migration, listed in IDEA.md, into the newest row) and so kept across restarts, so a proxy that terminates TLS is detected once its host has reached `min_samples` (until then step 4 applies);
 3. otherwise `http`: the proxy is expected to redirect to HTTPS, and a link that arrives as `http` is upgraded by it. The admin panel shows one notice ("Links are built as http: your proxy terminates TLS but has not reported it yet") until a trusted proxy has reported `https`.
 
 **The request `Host` header (between priorities 1 and 2).** Priority 1 applies only when the TCP peer is a trusted proxy (PART 12 → "Trusted Proxies"); forwarded headers from any other peer are ignored. When no usable forwarded host exists, the request's own `Host` header is used when it is a valid hostname (RFC 1123, optional port) AND either `DOMAIN` is empty or the host is an entry of the `DOMAIN` list (or matches its inferred wildcard). A `Host` that is not in a non-empty `DOMAIN` list is NEVER copied into a URL, redirect, sitemap, feed, `robots.txt` or email link: the first `DOMAIN` entry is used instead (host-header injection defense). Priorities 2-7 apply when no request exists (the startup banner) or when this rule found nothing.
@@ -11199,7 +11214,7 @@ Inference:
 
 **Learning is request-time only.** What a trusted-proxy observation updates is request-time state: the learned hosts behind the CORS allow-list and the CSP `connect-src` list, the wildcard inference, and the learned scheme. The startup sequence has no request context, so reverse-proxy headers never apply to it and a learned host is never a startup `{fqdn}` source. The only learned value a startup consumer (the banner, `BuildStartupURL`) reads is the persisted scheme, through "Scheme without a request". The "Reload all URL vars" triggers above mean the resolver's request-time state.
 
-**Samples are process-local.** The request counters behind `min_samples` and `sample_window` live in memory and start again at zero after a restart. Only a host that has reached the threshold is written to `learned_origins` (one row per host), and that row persists: a learned host stays learned across restarts, while a candidate still below the threshold counts again from zero.
+**Samples are process-local.** The request counters behind `min_samples` and `sample_window` live in memory and start again at zero after a restart. Only a host that has reached the threshold is written to `learned_origins` (one row per host), and that row persists: a learned host stays learned across restarts, while a candidate still below the threshold counts again from zero. A below-threshold host and the scheme it reported stay in memory with its counter and are lost at a restart; only the written row stores a scheme, and `observed_at` of an existing row is refreshed at most once a minute.
 
 **Configuration:**
 
@@ -15664,7 +15679,7 @@ func isColumnExistsError(err error) bool {
 | **No renames of a project's own columns** | Add new column, migrate data in app code, deprecate old ("Handling Column Renames"). The one exception is a column this specification itself renames to its canonical name ("Canonical Column Renames") |
 | **Existing key types stay** | A primary key's type is never converted and a table is never rebuilt. A database created with another key type for a table (for example a text `scheduler_history.id`) keeps it; fresh databases use the canonical definition, and code treats such a key as an opaque value read through the driver, never as an integer it computes |
 | **Order inside one migration run** | Create missing tables first, then `ADD COLUMN` for every column the canonical schema added to a table that already exists, and only then create indexes, constraints and anything else that names those columns. `CREATE TABLE IF NOT EXISTS` never alters an existing table, so a statement that names a new column (an index, a view, a default) before its `ADD COLUMN` fails with "no such column" on every upgraded database. Each step checks the table's column list before it acts, so the run is idempotent |
-| **Upgrades never need an operator command** | Every migration, including the legacy-key and rename migrations below, runs automatically in the schema step at every start and finishes on its own. Startup never refuses to start and never prints "run this command first": a container that exits on an upgrade restarts forever. A migration that truly cannot proceed logs ONE error naming the table and the statement, and the server starts degraded (`maintenance` status) rather than exiting |
+| **Upgrades never need an operator command** | Every migration, including the legacy-key and rename migrations below, runs automatically in the schema step at every start and finishes on its own. Startup never refuses to start and never prints "run this command first": a container that exits on an upgrade restarts forever. A migration that truly cannot proceed logs ONE error naming the table and the statement, and the server starts degraded (`maintenance` status) rather than exiting. The one exception is the one-time adoption of an installation that predates this template ("Canonical Column Renames"): the adopting project writes it, the maintainer runs it ONCE by hand with the old binary STOPPED and before the first start of the new binary, and it lies outside this guarantee because no upgrade of a project built on this template ever needs it |
 | **Comments in code** | Note version that introduced each change |
 
 ### Handling Column Renames
@@ -18983,7 +18998,7 @@ contact:
 
 ### Webhook Transports
 
-**Each role's `webhooks` map can hold any number of named transports. Built-in adapters cover the common ones; `generic` POSTs raw JSON for everything else.**
+**Each role has one `contact.{role}.webhooks_{transport}` key per transport (and its `_secret` sibling). Built-in adapters cover the common ones; `generic` POSTs raw JSON for everything else.**
 
 | Transport | Format expected | Server adapts to |
 |-----------|------------------|-------------------|
@@ -18999,7 +19014,7 @@ contact:
 
 **Severity and priority.** `severity` is `info`, `warning` or `critical` (a success or info event is `info`, a warning is `warning`, an error is `critical`). Pushover `priority` is `0` for `info` and `warning` and `1` for `critical`; the emergency priority `2` is never used because it needs retry and expire parameters. Gotify `priority` is `2` for `info`, `5` for `warning` and `8` for `critical`.
 
-**Additional transports can be plugged in by adding adapters in `src/notify/`. The config schema above is open — any key under `webhooks` is treated as a transport name, and the adapter for that name is invoked.**
+**Additional transports can be plugged in by adding adapters in `src/notify/`. The config schema above is open — any key `webhooks_{name}` under a role is treated as a transport name, and the adapter for that name is invoked.**
 
 **Outbound webhook signing (defense against URL leaks):**
 
@@ -19048,7 +19063,7 @@ if !subtle.ConstantTimeCompare([]byte(got), []byte(want)) {
 | `contact.abuse.email` | Public (contact page "Abuse Reports" section) when set | RFC 2142 role address (`abuse@{fqdn}`) recommended over a personal one. |
 | `contact.general.email` | Public where the DPO page falls back to it and in `llms.txt` when set | Same — role address recommended. |
 | `contact.dpo.email` | Public (DPO page and privacy policy) when set | Same — role address recommended. |
-| Any `webhooks.*` | NEVER public | URLs contain secrets / chat IDs / etc. |
+| Any `webhooks_*` | NEVER public | URLs contain secrets / chat IDs / etc. |
 
 ### Canonical Contact Keys Only
 
@@ -25130,7 +25145,7 @@ document.addEventListener('click', function(e) {
 |---|------|-------------------------------|-------|
 | 1 | **Stylesheets** are `common.css`, `components.css`, `public.css`, `admin.css` (plain CSS, no template actions inside) and the generated `runtime.css`, `swagger-theme.css` and `graphql-theme.css`; vendored files live under `static/vendor/` | `*.css.tmpl` with `{{.Dark.Primary}}` inside, `style.css`, `theme.css`, `app.css`, a `<style>` block, one file per page | A project palette is set through `web.ui.accent` and the generated `runtime.css` only |
 | 2 | **No CSS framework** and no framework output: no Tailwind, Bootstrap, Font Awesome, no compiled-component classes | `flex items-center py-2 rounded-md text-sm`, `fas fa-copy`, `svelte-1gf5iup`, `tw-bg-opacity` | `.cluster`, `.stack`, `.grid`, `.btn`, `.icon` and the utilities of "Utilities" |
-| 3 | **Token names** are exactly those of "CSS Variable Reference" and "Additional tokens", plus a component property `--{component}-{property}` or a project token `--{project}-{name}` ("Additional tokens"); a name outside them is a defect, a defined token that nothing uses is a defect | `--accent`, `--bg`, `--border`, `--text`, `--primary`, `--color-text-primary`, `--color-bg-tertiary`, `--color-on-accent`, `--font-family`, `--border-radius` | "Token name map" below |
+| 3 | **Token names** are exactly those of "CSS Variable Reference" and "Additional tokens", plus a component property `--{component}-{property}` or a project token `--{project}-{name}` ("Additional tokens"); a name outside them is a defect, a defined component or project token that nothing uses is a defect; the scale tokens of the "CSS Variable Reference" block are defined whole and are exempt (an entry such as `--space-10` without a consumer is not a defect) | `--accent`, `--bg`, `--border`, `--text`, `--primary`, `--color-text-primary`, `--color-bg-tertiary`, `--color-on-accent`, `--font-family`, `--border-radius` | "Token name map" below |
 | 4 | **Contrast of a color pair** is computed by the lint from the hex values of both themes: `--color-primary` on `--color-on-primary`, `--color-error` on `--color-on-error`, `--color-text`, `--color-muted` and `--color-border-strong` on `--color-bg` and `--color-bg-card`, each at least 4.5:1 (the border at least 3:1). `--color-on-primary` and `--color-on-error` are defined per theme, never one fixed `#ffffff` | A pastel primary with `color: #fff` (1.6:1), `--color-on-accent: #ffffff` in both themes | The pair of the reference palette, or a darker or lighter step until the lint passes |
 | 5 | **Flat controls**: a button, input, card or badge has no gradient, no glow, no hover lift, no `transition: all` and no literal shadow color | `background: linear-gradient(...)`, `box-shadow: 0 2px 12px var(--color-accent-glow)`, `.btn:hover { transform: translateY(-2px) }` | "Canonical buttons" below |
 | 6 | **Literal colors, sizes and durations** appear only in the `tokens` layer (`common.css`, and the generated `runtime.css`); every other file uses `var(--token)` | `color: #44475a`, `padding: 8px 16px`, `border-radius: 4px`, `font-size: 14px` outside the tokens layer | `var(--color-text)`, `var(--space-2)`, `var(--radius-sm)`, `var(--font-size-sm)` |
@@ -25996,7 +26011,7 @@ html.theme-light {
 | Layer | Holds | Rules |
 |-------|-------|-------|
 | `reset` | Box sizing, margin and padding reset | Nothing visual |
-| `tokens` | The `:root` custom properties (colors, spacing, radius, type) | The only place a literal color or a literal `font-size`, `margin`, `padding`, `gap` or `border-radius` value is written (other dimensions such as `width`, `max-width` or `border-width` may be literal when no token fits; a token is preferred) |
+| `tokens` | The `:root` custom properties (colors, spacing, radius, type) | The only place a literal color or a literal `font-size`, `margin`, `padding`, `gap` or `border-radius` value is written (every other dimension too: a `width`, `max-width` or `border-width` with no fitting token gets a component token `--component-{component}-{role}` defined here, "Additional tokens"; `0`, `auto`, percentages and keywords are not sizes) |
 | `base` | Bare element selectors (`body`, `a`, `h1`..`h6`, `label`, `input`) | Typography, color and spacing of plain elements, plus the one page-shell rule (`body` as a column flex container with `min-height: 100dvh`; the `<main>` flex rule is the `.site-main` primitive, never a bare `main` selector); never the layout or internals of a component |
 | `components` | Every shared component (`.btn`, `.section-card`, `.form-group`, `.toggle`, `.hub-list`, `.badge`, `.table-wrapper`) | Class selectors only, specificity at most `(0,4,1)` (a state selector such as `.toggle input:checked + .toggle-track` is allowed), self-contained: a component sets its own `display`, size and alignment and never relies on its parent for them. A descendant selector is allowed only when its parent is the component's OWN block class and its subject is an element that component owns (`.info-list dt`, `.data-table th`, `.toggle input`); one whose parent is a generic or foreign component (`.form-group label`, `.section-card h2`) is forbidden: write `.form-group-label` or `label:not(.toggle)` |
 | `pages` | Page-specific placement | Grid placement and spacing of shared components through their documented custom properties (`--toggle-size`); a page never restyles a component's internals and never invents a styled class (see "Classes" in the page shell rules) |
@@ -30604,7 +30619,7 @@ When the admin panel is enabled (PART 28) these are also editable at `/server/{a
 - The 1200x630 OG variant is exactly that size: the source is scaled to cover it and center-cropped (the one exception to preserving the ratio, because social platforms require it)
 - Generate multiple sizes on upload/fetch
 - Cache scaled versions locally
-- Re-fetch remote URLs every 24 hours (fixed, not configurable: no branding key sets it). This refresh is the branding code's own fetch, not a scheduler task, so `scheduler.tasks` has no entry for it and the scheduler configuration cannot change it
+- Re-fetch remote URLs every 24 hours (fixed, not configurable: no branding key sets it). This refresh is the branding code's own fetch, not a scheduler task, so `scheduler` has no `{id}` entry for it and the scheduler configuration cannot change it
 - Fallback to embedded default if remote URL fails
 
 ### Remote URL Fetching
@@ -30898,11 +30913,11 @@ web:
 | Scenario | Behavior |
 |----------|----------|
 | `web.cors: "*"` | The shipped default (unset): allow all origins, credentials NOT allowed; DOMAIN entries and trusted-proxy-learned hosts are not consulted |
-| `web.cors: "fqdn"` | Only the origins of the resolved `{fqdn}` and the `DOMAIN` entries, credentials allowed |
-| `web.cors: "remote"` | Only the hosts learned from a trusted reverse proxy ("CORS Allow-list Resolution Order"), credentials allowed |
-| `web.cors: "fqdn,remote,https://app.example.com"` | Keywords and explicit origins mixed, credentials allowed for the matching origin |
-| `web.cors: "https://example.com"` | Allow single origin, credentials allowed |
-| `web.cors: "https://a.com,https://b.com"` | Allow listed origins, credentials allowed |
+| `web.cors: "fqdn"` | The origin of the resolved `{fqdn}`, plus the `DOMAIN` entries and the learned origins (a list is always additive), credentials allowed |
+| `web.cors: "remote"` | The learned origins ("CORS Allow-list Resolution Order"), plus the `DOMAIN` entries, credentials allowed |
+| `web.cors: "fqdn,remote,https://app.example.com"` | Keywords and explicit origins mixed, plus the `DOMAIN` entries and learned origins; credentials allowed for the matching origin |
+| `web.cors: "https://example.com"` | That origin plus the `DOMAIN` entries and learned origins, credentials allowed |
+| `web.cors: "https://a.com,https://b.com"` | The listed origins (keywords may be mixed in) plus the `DOMAIN` entries and learned origins, credentials allowed |
 | `web.cors: ""` | No CORS headers (same-origin only) |
 | Preflight (OPTIONS) | Return CORS headers, 204 No Content |
 
@@ -30910,14 +30925,15 @@ web:
 
 ### CORS Allow-list Resolution Order
 
-The effective CORS allow-list is resolved from these sources in order; the request `Origin` is matched against the combined list:
+`web.cors` decides the policy first; the sources below build the allow-list only for a policy that is a list.
 
-1. **Explicit config** — `web.cors`: unset or `*` (the default) allows all origins and stops resolution (steps 2 and 3 do not apply); origins listed in it (comma-separated) start the allow-list; `""` disables CORS entirely and stops resolution. The shipped default `"*"` is NOT explicit config — it means "unset" and lets resolution continue (it is only the step-4 fallback).
-2. **DOMAIN env entries** — every hostname from the `DOMAIN` environment variable is added as an `https://` origin.
-3. **Reverse-proxy-learned hosts** — hostnames observed via `X-Forwarded-Host` from trusted proxies only (gated on `trusted_proxies` — see PART 12 → "Trusted Proxies") are appended at runtime.
-4. **Default** — `web.cors` unset or `*`: allow all origins (credentials NOT allowed).
+1. **Wildcard** — `web.cors` unset or `*` (the default): allow every origin, credentials NOT allowed. Nothing narrows it: `DOMAIN` entries and learned origins are not consulted for CORS.
+2. **Disabled** — `""`: no CORS headers, same-origin only; resolution stops.
+3. **List** — any other value is a comma-separated list of explicit origins and the keywords `fqdn` (the origin of the resolved `{fqdn}`) and `remote` (the learned origins of step 5). The allow-list is ADDITIVE: the listed origins, plus every hostname of the `DOMAIN` environment variable as an `https://` origin (step 4), plus the learned origins (step 5), so the keywords name what a list always contains and an explicit list never excludes them.
+4. **DOMAIN env entries** — every hostname from the `DOMAIN` environment variable becomes an `https://` origin.
+5. **Reverse-proxy-learned origins** — hosts observed via `X-Forwarded-Host` from trusted proxies only (gated on `trusted_proxies` — see PART 12 → "Trusted Proxies"), each stored with the scheme the proxy reported. A learned origin is the full origin `{scheme}://{host}`: the host with its non-default port exactly as observed, and the stored scheme (`https` while it is unknown). A request `Origin` matches it only when scheme, host and port are all equal.
 
-Credentials (`Access-Control-Allow-Credentials: true`) are sent only when the resolved list is explicit — never with `*`. CSP `connect-src` `{learned_origins}` (PART 11 → "Content Security Policy") uses this same resolved list.
+Credentials (`Access-Control-Allow-Credentials: true`) are sent only when the policy is a list and the request `Origin` matches one of its origins — never with `*`. CSP `connect-src` `{learned_origins}` (PART 11 → "Content Security Policy") is built from steps 4 and 5, whatever `web.cors` is.
 
 ### Mode-Specific Behavior
 
@@ -37579,6 +37595,19 @@ docker run --rm \
 
 **Connection-capacity acceptance contract:** Open 500,000 real HTTP/1.1 keep-alive connections to the production HTTP server. Each connection first makes `GET /server/healthz`, then sends that same existing health request at staggered intervals shorter than half the configured `limit.idle_timeout` (60 seconds when it is 120 seconds). Count only connections that remain established and receive a valid response; do not count timed-out sockets or add a test-only endpoint. Hold the target for the explicitly selected capacity-check duration. Run the 24-hour soak as a separate, explicitly started performance run; neither check is part of routine `make test`. The load generator's source addresses are on the allowlist (`security.allowlist`) for the run, so the per-IP limiter does not distort the measurement; the limits themselves are never raised for it.
 
+**Acceptance procedure and pass criteria (defaults; IDEA.md may tighten them, never loosen them):** the run is reproducible and resource-bounded, and its report records every value below.
+
+| Part | Rule |
+|------|------|
+| **Generator** | Any generator that opens real connections and sends the existing health request, run from a separate host or container, never inside the server's own container. One source address offers fewer than 65,000 ports, so the target needs enough source addresses (or hosts), all on the `security.allowlist` for the run |
+| **Capacity** | The report records the CPU count, memory, the file-descriptor limit and the kernel connection settings of the server and the generator hosts; the server host is sized for the target, never the limits changed to fit the host |
+| **Ramp** | New connections are opened in steps of at most 5,000 per second until the target is reached, then held |
+| **Duration** | Connection check: 30 minutes at the full target. Soak: 24 hours under a steady load whose connection count and request rate are written in the report (default: 10% of the connection target, each connection sending one health request per interval) |
+| **Pass: connections** | At the end of the hold at least 99.9% of the target connections are established and received a valid response, and the process did not crash, restart or get killed |
+| **Pass: latency** | The p99 of the health request during the hold is at most twice the p99 measured with 1% of the target open |
+| **Pass: memory and handles** | After the warm-up (the ramp and the first 10% of the duration) resident memory, the open-descriptor count and the goroutine or thread count each stay within 10% of their value at the end of the warm-up, with no steadily rising trend over the rest of the run |
+| **Output** | The run writes its report outside the project tree ("Temporary Directory Structure"), and a failed run names the first criterion that failed |
+
 
 ---
 
@@ -40765,14 +40794,8 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           # VERSION for version.txt (strip v if present)
           echo "VERSION=${TAG#v}" >> $GITHUB_ENV
-          # RELEASE_TAG: add v prefix only if semver without v
-          if [[ "$TAG" == v* ]]; then
-            echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
-          elif [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            echo "RELEASE_TAG=v$TAG" >> $GITHUB_ENV
-          else
-            echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
-          fi
+          # RELEASE_TAG: a stable tag already starts with v (the trigger is v*); a beta tag is kept as written
+          echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -41889,14 +41912,8 @@ jobs:
           TAG="${GITEA_REF_NAME}"
           # VERSION for version.txt (strip v if present)
           echo "VERSION=${TAG#v}" >> $GITEA_ENV
-          # RELEASE_TAG: add v prefix only if semver without v
-          if [[ "$TAG" == v* ]]; then
-            echo "RELEASE_TAG=$TAG" >> $GITEA_ENV
-          elif [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            echo "RELEASE_TAG=v$TAG" >> $GITEA_ENV
-          else
-            echo "RELEASE_TAG=$TAG" >> $GITEA_ENV
-          fi
+          # RELEASE_TAG: a stable tag already starts with v (the trigger is v*); a beta tag is kept as written
+          echo "RELEASE_TAG=$TAG" >> $GITEA_ENV
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -46512,7 +46529,7 @@ LANG=es_ES.UTF-8 {project_name}-cli --help
 | **Typography** | Follow the language's own rules (French non-breaking space before `: ; ! ?`, quotation marks, decimal and thousands separators come from `golang.org/x/text`, not from the translation) |
 | **AI and machine translation** | Expected and encouraged: when the AI is fluent enough in the language it translates the strings itself (natural, idiomatic wording, not word-for-word), and a language is NOT held back waiting for a native speaker. Where the AI is not fluent enough to produce a reliable translation (rare or low-resource languages), it says so and the language waits for a human translator instead of shipping guesses. Human translators fix mistakes at any time through a normal pull request, and their corrections win over the AI wording on every later sync |
 | **Layout check** | Translations are often longer than English (up to about 40%). The translator or reviewer opens the app in that language at 320, 768 and 1280 px (see the review matrix) and confirms nothing is clipped, wrapped badly or overflowing; right-to-left languages are also checked mirrored |
-| **Scripts needing fonts** | A language whose script the system font stack may not cover (for example CJK, Devanagari, Thai) is added together with a font-stack entry in `--font-family` and a check that long text wraps without spaces (`overflow-wrap: anywhere`) |
+| **Scripts needing fonts** | A language whose script the system font stack may not cover (for example CJK, Devanagari, Thai) is added together with a font-stack entry in `--font-sans` and a check that long text wraps without spaces (`overflow-wrap: anywhere`) |
 | **Review and merge** | A maintainer checks: tests pass, placeholders and plurals intact, glossary respected, layout check done, README count and `docs/translating.md` credits updated. Native-speaker review is welcome but is not a merge gate |
 | **Keeping translations current** | AI assistants keep every locale file in sync with each English string change (add, change, remove) using best-effort translations in the same change — the AI rule in PART 0 → "Translation Rule" — so key sets never drift. The AI writes them whenever it is fluent in the language; human translators refine or correct them at any time through the normal contribution flow, and no marker or flag is needed. A language is dropped from the build only if its maintainer asks to retire it |
 | **Credit** | Translators are credited in `docs/translating.md` and in the locale file's `meta.translators` (their choice of name or handle) |
@@ -50147,7 +50164,7 @@ Every `Setting` below is a key of the "Configuration Key Reference" (the full do
 | `limit.health.requests` | Number | `120` | No | Health/status requests per window, per IP |
 | `limit.global_burst` | Number | `240` | No | Absolute ceiling across all endpoint types per client identity (per IP anonymous, per token authenticated) |
 | `limit.{class}.window` | Duration | `60` (seconds) | No | Per-class rate limit window, integer seconds 1 to 86,400 ("Duration controls") |
-| `web.cors` | Text | `*` | No | The ONE CORS setting (PART 16 "CORS"): `*` (the default, which lets origin resolution continue), a comma-separated list of origins, or empty to disable CORS. There is no separate enable switch or methods setting: the allowed methods are those of the matched route |
+| `web.cors` | Text | `*` | No | The ONE CORS setting (PART 16 "CORS"): `*` (the default: allow all origins, nothing narrows it), a comma-separated list of origins, or empty to disable CORS. There is no separate enable switch or methods setting: the allowed methods are those of the matched route |
 | `web.csp.enabled` | Toggle | On | No | Content Security Policy (PART 16 "Content Security Policy") |
 | `web.hsts.enabled` | Toggle | On | No | HTTP Strict Transport Security |
 | `web.hsts.max_age_seconds` | Duration | `63072000` (seconds; 2 years) | No | HSTS max age in seconds; `0` disables HSTS and the page shows the startup warning, below `31536000` makes the site preload-ineligible |
