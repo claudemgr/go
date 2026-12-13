@@ -13918,6 +13918,7 @@ CREATE TABLE IF NOT EXISTS app_secret_revocations (
 **Cluster minimum requirements:**
 - 1× remote database (PostgreSQL, MySQL, MariaDB, or MSSQL)
 - 1× Valkey/Redis instance (does NOT need to be a cluster)
+- Both are required for every cluster, node and HA deployment; neither one alone makes a cluster
 
 **Supported Databases:**
 
@@ -14025,7 +14026,7 @@ db:
 | Configuration | Topology | Join and bootstrap |
 |---------------|----------|--------------------|
 | Primary driver is the local `sqlite` (the default) | Single Instance | None: no shared state |
-| Primary is a REMOTE database that several nodes use | Cluster: every node reads ONE shared database | The node join flow (PART 34 "Join Cluster Flow"): a `node_` token, then the bootstrap payload |
+| Primary is a REMOTE database that several nodes use | Cluster: every node reads ONE shared database and uses the shared Valkey/Redis cache | The node join flow (PART 34 "Join Cluster Flow"): a `node_` token, then the bootstrap payload |
 | `db.replicas` lists replica connections (usually of other types; a replica of the same type is allowed) | Mixed Mode: an addition to the Cluster row (it needs the REMOTE shared primary; a local `sqlite` primary is a Single Instance and has no Mixed Mode) | Nothing extra to join: replicas synchronize FROM the primary, never change which database is the source of truth, and each node lists its own replicas |
 
 **Multiple Connections & Mixed Mode:**
@@ -16892,7 +16893,7 @@ if err != nil && !isColumnExistsError(err) {
 
 ### Cluster Mode (Auto-detected)
 
-- Auto-enabled when the primary database is a REMOTE PostgreSQL, MySQL/MariaDB or MSSQL database that several nodes use: the database alone selects the topology ("Topology selection"), and an external cache alone never enables it
+- Auto-enabled when the primary database is a REMOTE PostgreSQL, MySQL/MariaDB or MSSQL database that several nodes use: the database selects the topology ("Topology selection"), a cache alone never enables clustering, and Valkey/Redis is required for every cluster, node and HA deployment
 - Requires ("Cluster minimum requirements"): a remote PostgreSQL, MySQL/MariaDB or MSSQL database + Valkey/Redis (libSQL is never a cluster database: it has no advisory lock for the initialization and election locks, so a libSQL server is always a Single Instance)
 - All nodes share same database and cache
 - Config changes propagate automatically
