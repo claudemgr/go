@@ -2086,7 +2086,7 @@ require modernc.org/sqlite {version}
 | `https://` with token | `https://your-db.turso.io` + separate `token` field |
 | `http://` with token | `http://127.0.0.1:8080` + separate `token` field (a self-hosted sqld on a loopback or private-network host only) |
 
-**Self-hosted sqld.** sqld answers queries over plain HTTP by default, so a self-hosted target uses one of two forms. (1) `https://`: sqld behind a TLS-terminating reverse proxy (or with its own TLS); the certificate is verified against the system trust store, which is where a private CA goes ("Private CA" below; `ssl_ca` does not apply to libSQL). (2) `http://`: a deliberately restricted local mode, accepted only when the host is loopback (`127.0.0.0/8`, `::1`) or a private address, where a host name counts only when EVERY address it resolves to is in those ranges (RFC 1918 and IPv6 unique-local `fc00::/7`); any other `http://` host is rejected at configuration validation with a clear error, so a credential never crosses a public network unencrypted. `libsql://` always means TLS.
+**Self-hosted sqld.** sqld answers queries over plain HTTP by default, so a self-hosted target uses one of two forms. (1) `https://`: sqld behind a TLS-terminating reverse proxy (or with its own TLS); the certificate is verified against the system trust store, which is where a private CA goes (there is no `db.ssl_ca` in this template: libSQL trusts the system store only). (2) `http://`: a deliberately restricted local mode, accepted only when the host is loopback (`127.0.0.0/8`, `::1`) or a private address, where a host name counts only when EVERY address it resolves to is in those ranges (RFC 1918 and IPv6 unique-local `fc00::/7`); any other `http://` host is rejected at configuration validation with a clear error, so a credential never crosses a public network unencrypted. `libsql://` always means TLS.
 
 **libSQL token in a URL.** A libSQL URL that arrives with a token in its query (`authToken`, `auth_token` or `jwt`, for example from `DATABASE_URL` or an older `server.yml`) is normalized when the configuration is loaded: the value moves to `db.token` in `secrets.yml` (when that key is empty; a different existing token wins and the URL's copy is dropped with one warning that names the key, never the value), and the parameter is removed from the saved URL. The token never appears in a log, an error or the admin panel. **Private CA:** the pure-Go driver has no per-connection trust setting, so the database key `ssl_ca` ("Connection Strings" → TLS; `tls_ca` is the cache's key and is unaffected) does not apply to libSQL: a self-hosted sqld behind a private CA needs that CA in the host's system trust store, and an `ssl_ca` set for a libSQL database is ignored with one warning that names the key.
 
@@ -4529,7 +4529,7 @@ metrics:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `db.driver` | `sqlite` | `sqlite`, `libsql`, `postgres`, `mysql` (`mariadb`) or `mssql`; empty keeps the SQLite default (MongoDB is only a project-specific block, never `db.driver`) |
+| `db.driver` | `sqlite` | `sqlite` or `libsql`; empty keeps the SQLite default (this template specifies no other driver; a project that adds one defines its schema, dialect and pool rules in IDEA.md `## Business logic`, and MongoDB is never `db.driver`) |
 | `db.url` | `""` | Full connection URL; empty uses SQLite at `{db_dir}/server.db`; when set it wins over host, port, name, username and password; `${DATABASE_URL}` ties it to the environment |
 | `db.token` | `""` | libSQL auth token (secret, kept in `secrets.yml`; "Secrets File") |
 | `db.cache.path` | `{data_dir}/db/cache.db` | Local SQLite mirror file kept beside a remote primary database |
@@ -17392,7 +17392,6 @@ CREATE INDEX IF NOT EXISTS idx_security_reports_status ON security_reports(statu
 CREATE TABLE IF NOT EXISTS security_thanks (
     tracking_id  VARCHAR(32) PRIMARY KEY,
     credit       VARCHAR(120) NOT NULL,
-    handle       VARCHAR(120),
     visible      BOOLEAN NOT NULL DEFAULT TRUE,
     severity     VARCHAR(16) NOT NULL,
     disclosed_on DATE NOT NULL
@@ -18679,6 +18678,8 @@ proxy:
   # Header that carries the client IP: auto, or one pinned header name (see "Client IP Detection")
   ip_header: auto
 ```
+
+**Terms.** In this specification `trusted_proxies` names the effective trusted set (the always-trusted ranges plus the `proxy.trusted` list), `additional` is the `proxy.trusted` list and `client_ip_header` is the `proxy.ip_header` key; they are concepts, never configuration keys, and only `proxy.trusted` and `proxy.ip_header` appear in `server.yml`.
 
 **Used by `X-Forwarded-*` trust gate.** Every header-based detection chain in the spec — `BuildURL(r, ...)` (PART 8 → "Resolution Order"), CORS allow-list resolution (PART 15), CSP `connect-src` learning, domain-learning algorithm — only honors the following proxy headers when the **immediate peer's IP** is in `trusted_proxies` (the always-trusted ranges in the table below, which include the configured listen address's `/24`, plus the `additional` allow-list):
 
@@ -29294,14 +29295,7 @@ function confirmDelete(form, dialogId = 'confirm-modal') {
 }
 ```
 
-**What goes in app.js:**
-- Clipboard with feedback
-- Toast notifications
-- Modal helpers
-- Form validation (complex only)
-- Dynamic content loading (AJAX)
-- WebSocket connections
-- `data-js-action` bindings for history/print/select helpers (see "Simple Operations" above)
+**What goes in app.js:** exactly the closed list of "JavaScript budget and the closed list" and nothing else: clipboard with feedback, toast notifications, modal helpers and the `data-js-action` bindings for history/print/select helpers (see "Simple Operations" above). A feature outside that list (dynamic content loading, a WebSocket connection, validation HTML cannot do) is declared in IDEA.md `### JavaScript features` first and then belongs to that project only.
 
 **What never needs JS at all (native HTML/CSS):**
 - Closing a dialog: `<form method="dialog"><button>Cancel</button></form>`
@@ -31978,7 +31972,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 ## PAGE CONTENT SOURCING
 | Page | Content Source |
 |------|----------------|
-| /server/about | IDEA.md → name, tagline, description, features, links |
+| /server/about | IDEA.md → name, description, features, links; the tagline is the optional `branding.tagline`, shown only when set |
 | /server/help | IDEA.md → real endpoints, real curl examples, real FAQ |
 | /server/privacy | Built-in privacy text (project data), extended by `branding.content.privacy`; `privacy.*` holds the behavior switches (consent, `privacy.data.sold`) AND the deployment facts the page shows (`privacy.data.sharing`, `retention`, `cookies`, `third_party`); the other sections are built-in text |
 | /server/terms | Config → customizable, default template |
@@ -32838,7 +32832,7 @@ When the admin panel is enabled (PART 28) all pages are editable at `/server/{ad
 
 | Route | Method | Description |
 |-------|--------|-------------|
-| `/api/{api_version}/server/about` | GET | About page (JSON, no auth): `title`, `content` (the source of `branding.content.about` for the request's language after placeholder substitution, never rendered HTML; the built-in About text derived from IDEA.md (name, tagline, description, features, links) as Markdown when there is no entry) and `format` (`markdown`, `html` or `text`, from its `format`; `markdown` when there is no entry) |
+| `/api/{api_version}/server/about` | GET | About page (JSON, no auth): `title`, `content` (the source of `branding.content.about` for the request's language after placeholder substitution, never rendered HTML; the built-in About text derived from IDEA.md (name, description, features, and the `branding.tagline` when set, links) as Markdown when there is no entry) and `format` (`markdown`, `html` or `text`, from its `format`; `markdown` when there is no entry) |
 | `/api/{api_version}/server/privacy` | GET | Privacy policy (JSON) |
 | `/api/{api_version}/server/contact` | GET | Contact form description (JSON, no auth): `fields` (list of `{name, type, required, max_length, required_when, max_length_when}`, see "Length limits"), `captcha` (`{provider: "simple", captcha_id, question}` for `simple`; `{provider, site_key, fallback}` for `recaptcha` and `hcaptcha`, where `fallback` is the same `{provider: "simple", captcha_id, question}` object; a new challenge on every call), `security_url`, `abuse_email`. Nothing else about recipients |
 | `/api/{api_version}/server/contact` | POST | Submit the report form in two calls (the first returns the `review` and a `review_token` and delivers nothing; the second repeats every field with `review_token` and `confirmed: true` and delivers): the fields above (including `type` and the fields that type requires), the `form_token` from the `GET`, no `website`, plus ONE captcha proof (`captcha_response`, or `captcha_id` + `captcha_answer`; see "No-JavaScript fallback and the simple challenge") |
@@ -36316,7 +36310,7 @@ backup only: highest priority wins, and it consumes no monthly, weekly or daily 
 | **Order in the 02:00 run** | Daily incremental FIRST (previous full -> `T0`), then the new full at `T0`. An incremental taken after the new full would cover an empty interval, which is the bug this order prevents |
 | **Base** | The most recent full on disk before this run. Hourly incremental: the newest full (including today's). The daily and the hourly incremental coexist on disk (one of each, each replaced by its own task) and may name different fulls: the exemption from pruning applies to both bases |
 | **Cumulative** | An incremental holds EVERY change since its base's `snapshot_at`, not since the previous incremental; each new run replaces the old one |
-| **Manifest fields** | `manifest.json` of every archive: `type` (`full`/`incremental`), `snapshot_at` (UTC ISO 8601), `source_driver` (the database driver the server ran with when the archive was made: `sqlite`, `postgres`, `mysql`, `mariadb`, `libsql` or `mssql`; in an encrypted archive it is inside the ciphertext and covered by the AES-GCM tag, in a plain one it is only as trustworthy as the file, so restore uses it ONLY to decide seeding, never to skip a check), `sha256`; incrementals add `base_backup` (file name), `base_sha256`, `deleted` (list of paths removed since the base) |
+| **Manifest fields** | `manifest.json` of every archive: `type` (`full`/`incremental`), `snapshot_at` (UTC ISO 8601), `source_driver` (the database driver the server ran with when the archive was made: `sqlite`, `libsql` or `mssql`; in an encrypted archive it is inside the ciphertext and covered by the AES-GCM tag, in a plain one it is only as trustworthy as the file, so restore uses it ONLY to decide seeding, never to skip a check), `sha256`; incrementals add `base_backup` (file name), `base_sha256`, `deleted` (list of paths removed since the base) |
 | **Changed-file detection** | Compare each file's size + mtime + SHA-256 against the base manifest's file list (the full's manifest lists `path`, `size`, `mtime` (Unix seconds) and `sha256` for every file). Changed or new files go in the archive, removed ones in `deleted` |
 | **Database** | A SQLite database that changed is stored whole in the incremental (no page-level delta) |
 | **Archive format** | Same `tar.gz[.enc]` and encryption as a full; contains only changed/new files plus `manifest.json` |
@@ -45268,7 +45262,7 @@ See [Configuration](configuration.md) for all options.
 | **Where changes are saved** | That the admin panel (when it is enabled), the CLI and setup write a change to the file that supplies the key (`server.yml` when only the default applies, `secrets.yml` for a credential), keep the rest of that file and its comments, and refuse when that file is read-only; that the server never moves settings between files (except a credential, which moves to `secrets.yml`) |
 | **Environment variables** | Two tables: the every-start variables and the init-only variables, each with its key or effect, and the rule that an init-only variable is read on the first run only |
 | **Upgrading** | The one-time `yaml.d/` → `server.d/` rename and the in-place renames of legacy keys, with their `.bak` copies |
-| **Reference** | Every key of the project: dotted path, type, default, whether a restart is needed, and a one-line meaning, grouped by section; the project's own keys included, the well-known entries the project defines (there are no well-known settings) and the public health toggles |
+| **Reference** | Every key of the project: dotted path, type (inferred from the default of the key reference), default, whether a restart is needed (yes only for the restart-required settings of "Smart Config Reload"), and a one-line meaning, grouped by section; the project's own keys included, the well-known entries the project defines (there are no well-known settings) and the public health toggles |
 
 ````markdown
 # Configuration
@@ -48488,7 +48482,7 @@ Tor Hidden Service: Connected
 
 ### Overview
 
-**I2P support is always built in (code, image and tests); it is its ACTIVATION that is opt-in: `i2p.enabled`. On bare metal and in a VM it is off by default; in an application container it is ON by default.** A container image is isolated and always ships `i2pd` (the image contract), so there is nothing to protect by asking; a host may already run its own router or SAM bridge, so the operator opts in there. Tor (PART 32.1) has its own `tor.enabled` (default `true`), which starts the hidden service whenever the `tor` binary is found. The eepsite is created **only** when `i2p.enabled` is true (set in the configuration, or by a first-run `I2P_ENABLED=true`, which only seeds `i2p.enabled`, or the computed default of `true` inside a container) **and** a provider is available.
+**I2P support is always built in (code, image and tests); its ACTIVATION is controlled by `i2p.enabled`: an explicit opt-in on bare metal and in a VM (off by default), ON by default in an application container.** A container image is isolated and always ships `i2pd` (the image contract), so there is nothing to protect by asking; a host may already run its own router or SAM bridge, so the operator opts in there. Tor (PART 27.1) has its own `tor.enabled` (default `true`), which starts the hidden service whenever the `tor` binary is found. The eepsite is created **only** when `i2p.enabled` is true (set in the configuration, or by a first-run `I2P_ENABLED=true`, which only seeds `i2p.enabled`, or the computed default of `true` inside a container) **and** a provider is available.
 
 **I2P provides one capability here:**
 1. **Eepsite** — server-side `.b32.i2p` hosting over the I2P network.
@@ -48686,20 +48680,24 @@ type I2PConfig struct {
     // i2p.enabled: computed default (true in an application container, false elsewhere)
     Enabled bool `yaml:"enabled" json:"enabled"`
 
-    // The eepsite is created only when a provider was found (no toggle).
-    Enabled          bool   `yaml:"enabled" json:"enabled"`
+    // i2p.expose: publish the .b32.i2p address on every public surface ("Autodiscover"); false unless the operator sets it, like tor.expose
+    Expose bool `yaml:"expose" json:"expose"`
+
     // i2pd binary path (empty = auto-detect). Model A when found.
-    Binary           string `yaml:"binary" json:"binary"`
+    Binary string `yaml:"binary" json:"binary"`
+
     // SAM bridge address for Model B (used only when no i2pd binary is found).
-    SAMAddress       string `yaml:"sam_address" json:"sam_address"`
+    SAMAddress string `yaml:"sam_address" json:"sam_address"`
 }
 
 // DefaultI2PConfig returns the base I2P configuration. Enabled is false here; the loader replaces it with the
 // computed default (true inside a container, false elsewhere) unless the flag, the environment or the config sets it.
 func DefaultI2PConfig() I2PConfig {
     return I2PConfig{
-        Enabled:          false, // OPT-IN: default off
-        SAMAddress:       "127.0.0.1:7656",
+        Enabled:    false,
+        Expose:     false,
+        Binary:     "",
+        SAMAddress: "127.0.0.1:7656",
     }
 }
 
