@@ -19831,9 +19831,9 @@ type PrivacyTemplateData struct {
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `message` | GDPR notice | Main banner text |
-| `policy.text` | "Privacy Policy" | Link text |
-| `policy.url` | "/server/privacy" | Link destination |
-| `policy.version` | `"1"` | The full key is `privacy.consent.policy_version`: the ONE policy version, recorded in every `compliance.consent_updated` event |
+| `policy_text` | "Privacy Policy" | Link text (the full key is `privacy.consent.policy_text`) |
+| `policy_url` | "/server/privacy" | Link destination (the full key is `privacy.consent.policy_url`) |
+| `policy_version` | `"1"` | The full key is `privacy.consent.policy_version`: the ONE policy version, recorded in every `compliance.consent_updated` event |
 | `buttons.decline` | "Decline" | Decline button label |
 | `buttons.accept` | "I Agree" | Accept button label |
 | `show_preferences` | `true` | Show "Manage Preferences" link |
