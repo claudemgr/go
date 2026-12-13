@@ -665,6 +665,39 @@ func DetectUIMode(env Env, caps Capabilities) UIMode {
 | TUI | structured terminal app | interactive terminal workflows | `TERM=dumb`, plain-output contexts |
 | CLI | plain commands/text/json | automation, scripts, CI, pipes | none |
 
+## Shell Completions (Built-in)
+
+**Every binary with a CLI surface MUST support shell completions, built into the binary with no separate files.** A project whose IDEA.md declares no CLI surface (GUI only) is exempt. The flag is handled before runtime mode selection: it never opens a window or a terminal UI, prints to stdout and exits `0`.
+
+| Flag | Description |
+|------|-------------|
+| `--shell completions [SHELL]` | Print the completion script to stdout |
+| `--shell init [SHELL]` | Print the eval-ready command for the shell's rc file |
+
+`[SHELL]` is optional: both commands auto-detect it from the `$SHELL` path (`/bin/bash` gives `bash`).
+
+| Shell | Completion | Init |
+|-------|------------|------|
+| `bash`, `zsh` | Full | `source <(...)` |
+| `fish` | Full | `... \| source` |
+| `powershell`, `pwsh` | Full | `Invoke-Expression` |
+| `sh`, `dash`, `ksh` | None (usage error, exit 2) | Safe no-op: prints one comment line, so `eval` does nothing |
+
+**Completion behavior (every generated script MUST):**
+- **Any position, any order.** Completion works at any cursor position and for command and flags in any order: `{project_name} {command} {flag} <tab>` and `{project_name} {flag} <tab> {command}` complete alike. The script reads the whole line typed so far, never only the previous word.
+- **Flag values.** After a flag that takes a value, `<tab>` offers that flag's values: `--shell` offers `completions` and `init`, `--ui` offers `gui`, `tui` and `cli`, `--output` offers `table`, `json` and `plain`, `--color` offers `auto` and the on/off forms. A flag whose value is a path offers files or directories.
+- **Scoped to the command.** Once a command or subcommand is on the line, `<tab>` offers its own flags and values; the global flags stay available at every position.
+- **No repeats.** A flag already on the line is not offered again, unless the flag is repeatable.
+- **Dynamic values come from the binary.** Values that depend on state are asked of the binary at completion time and are never hardcoded in the script.
+- **One definition.** The commands, flags and values the scripts offer are generated from the same definitions as `--help`, so help and completion cannot drift.
+- **Same behavior in every supported shell** (`bash`, `zsh`, `fish`, `powershell`, `pwsh`). A test per supported shell drives both orders above and fails when a command, flag or value is missing from the offer.
+
+```bash
+# Install for the current shell (auto-detect), or name the shell
+eval "$({project_name} --shell init)"
+{project_name} --shell completions bash > ~/.local/share/bash-completion/completions/{project_name}
+```
+
 ---
 
 # PART 4: PRIVILEGE ESCALATION & SYSTEM INTEGRATION
@@ -1531,6 +1564,7 @@ log:
 | `--version` | `-v` | — | Show version and exit 0 |
 | `--debug` | — | — | Enable debug output |
 | `--color` | — | `auto` (default) / `on` / `off` (any truthy/falsey value) | ANSI output — `auto`: TTY detection; `on`: force ANSI (including under `TERM=dumb`, never under a non-empty `NO_COLOR`); `off`: disable ANSI and emojis |
+| `--shell` | — | `completions` / `init` [SHELL] | Print the completion script or the init command and exit 0 (every binary with a CLI surface; "Shell Completions (Built-in)") |
 
 - `--color auto` and `--color=auto` (space and `=` forms) must both work — stdlib `flag` and `cobra`/`pflag` both handle this natively; no extra parsing needed either way.
 - **No escalation** — `--help` and `--version` must never be gated behind privilege checks; never call `sudo`, require root/admin, or check `os.Getuid()` before help/version output.
@@ -2626,6 +2660,7 @@ Drift between `go.sum` and the generated section of `LICENSE.md` is a CI failure
 - [ ] If GUI is in scope, both X11 and Wayland backends are supported and runtime-selected by the GUI toolkit
 - [ ] TUI is avoided for `TERM=dumb`, non-TTY, and plain-output contexts
 - [ ] CLI works for non-interactive/scripted use
+- [ ] `--shell completions` and `--shell init` work in every supported shell (CLI surface), and completion works in any position and order
 - [ ] Privilege escalation is optional and explicit-request only
 - [ ] Config/data/cache/log paths use per-user defaults unless system scope was explicitly requested
 - [ ] One stable temp root is `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; build, test, and CI reuse the canonical Go caches, and run-specific children are removed after use
