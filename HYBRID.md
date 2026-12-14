@@ -23006,7 +23006,7 @@ zone "example.com" {
 
 | Priority | Source |
 |----------|--------|
-| 1 | Reverse Proxy Headers (`X-Forwarded-Host`, etc.) |
+| 1 | Reverse Proxy Headers (`X-Forwarded-Host`, etc.), only from a trusted original TCP peer (PART 12 "Trusted Proxies"); then the request `Host` header under the rule of PART 8 "Resolution Order" |
 | 2 | `DOMAIN` env var |
 | 3 | `os.Hostname()` |
 | 4 | `$HOSTNAME` env var |
@@ -23059,7 +23059,13 @@ func GetHostFromRequest(r *http.Request, projectName string, devMode bool) strin
         }
     }
 
-    // 2. Fall back to static resolution
+    // 2. The request Host header, when it is a valid host name and DOMAIN is empty or lists it
+    // (PART 8 "Resolution Order": the request Host header rule)
+    if host := allowedRequestHost(r); host != "" {
+        return host
+    }
+
+    // 3. Fall back to static resolution
     return GetFQDN(projectName, devMode)
 }
 
