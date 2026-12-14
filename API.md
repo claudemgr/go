@@ -1,4 +1,4 @@
-# {PROJECT_NAME} Specification
+# {PROJECT_NAME} GO API Specification
 
 **Name**: {project_name}
 
@@ -11323,7 +11323,7 @@ func Print(b Banner) {
 | Binary | Default Name | Purpose | Key Flags |
 |--------|--------------|---------|-----------|
 | **Server** | `{project_name}` | Runs the HTTP server | `--config`, `--data`, `--port`, `--mode` |
-| **Client** | `{project_name}-cli` | User interface to server | `--server`, `--token`, `--output` |
+| **Client** | `{project_name}-cli` | User interface to server | `--server`, `--token`, `--format` |
 
 **Shared flags (ALL binaries):** `--help`, `--version`, `--shell`, `--debug`, `--color`, `--lang`
 
@@ -11448,7 +11448,7 @@ The client binary applies the same pre-scan to its own command flags (PART 32). 
 | Rule | Requirement |
 |------|-------------|
 | **Errors go to stderr** | `Error: ...`, `ERROR: ...`, `FAILED: ...`, `SKIP: ...` and `Warning: ...` are written to stderr, never stdout. A shell script writes them with `>&2` |
-| **Clean machine output** | With `--output json` (or any non-text format) stdout holds ONLY the document; errors stay on stderr, so `command \| jq` never reads a diagnostic |
+| **Clean machine output** | With `--format json` (or any non-text format) stdout holds ONLY the document; errors stay on stderr, so `command \| jq` never reads a diagnostic |
 | **A non-zero exit has a reason** | Every non-zero exit is preceded by one line on stderr saying what failed (`Error: {what failed}` for the CLI, `{program}: {what failed}` for the server binary, `ERROR: {what failed}` for a script). User-facing binaries localize it (i18n); a script prints English |
 | **Help and usage** | `--help` and `--version` asked for explicitly: stdout, exit `0`. A usage error (bad flag, missing argument, or unknown child command after a recognized parent command) prints the one-line problem and a usage hint to stderr and exits `2`. In a CLI that supports bare search terms, a recognized command takes precedence; an unmatched first word is search input, and `-- <term>` explicitly searches for a term that matches a command name |
 | **Color only on a terminal** | ANSI color and emoji are never written to a pipe or file. A non-empty `NO_COLOR` turns off all color and emojis and nothing overrides it. On a terminal, `--color=off` always disables ANSI, and `--color=on` is the only override for `TERM=dumb`; emojis are always off for `TERM=dumb`, and explicit `output.color`/`output.emoji` decide only while `NO_COLOR` is unset |
@@ -52047,7 +52047,7 @@ When command arguments are provided:
 ```bash
 # Standard CLI output (your project)
 {project_name}-cli create --file notes.txt --expire 24h
-{project_name}-cli get abc123 --output json
+{project_name}-cli get abc123 --format json
 {project_name}-cli list --limit 10
 {project_name}-cli search --query "keyword"
 ```
@@ -52402,7 +52402,7 @@ func resolveYamlExtension(path string) string {
 | `server.retry_delay` | `1s` | - | - | Base of the exponential backoff: the wait doubles each attempt (`1s`, `2s`, `4s`, …) up to 30 seconds, with jitter; a `Retry-After` header wins |
 | `auth.token` | `""` | `--token` | `{PROJECT_NAME}_TOKEN`, `TOKEN` | API token; the flag saves it only under the token validity rule ("Authentication"), and an environment token is never saved |
 | `auth.token_file` | `""` | `--token-file` | - | File holding the token; a relative path resolves under `{config_dir}` |
-| `output.format` | `table` | `--output` | `{PROJECT_NAME}_OUTPUT_FORMAT` | `table`, `json` or `plain` |
+| `output.format` | `table` | `--format` | `{PROJECT_NAME}_OUTPUT_FORMAT` | `table`, `json` or `plain` |
 | `output.color` | `auto` | `--color` | `{PROJECT_NAME}_OUTPUT_COLOR` | `auto`, or any truthy or falsey value |
 | `output.emoji` | unset | - | `{PROJECT_NAME}_OUTPUT_EMOJI` | Truthy or falsey forces emojis on or off; unset is automatic |
 | `output.pager` | `auto` | - | - | `auto`, `always` or `never` |
@@ -52459,7 +52459,7 @@ auth:
 
 # Output preferences
 output:
-  # table, json or plain (the same set as the --output flag)
+  # table, json or plain (the same set as the --format flag)
   format: table
   # auto, on, off (any truthy/falsey value; auto matches terminal detection)
   color: auto
@@ -52532,7 +52532,7 @@ defaults:
 
 | Priority | Source | Example |
 |----------|--------|---------|
-| 1 | CLI flag | `--output json` (`--format` is not a flag) |
+| 1 | CLI flag | `--format json` (`--output` is not a client flag: it is the file option of the server's `--maintenance` exports) |
 | 2 | Environment variable | `{PROJECT_NAME}_OUTPUT_FORMAT=json` |
 | 3 | Config file | `output.format: json` |
 | 4 | Compiled default | `table` |
@@ -52673,7 +52673,7 @@ update:
 | `--server` | Always: the server URL for this run ("Server Address Resolution"); an embedded official site only supplies the default |
 | `--token` | Authenticated operations |
 | `--config` | Multiple config profiles |
-| `--output` | Output format: `json`, `table` or `plain` (the one canonical format flag) |
+| `--format` | Output format: `json`, `table` or `plain` (the one canonical format flag) |
 
 **`--debug` is NOT optional — it is required on all binaries (see FINAL CHECKPOINT).**
 
@@ -52690,7 +52690,7 @@ update:
 --public=yes    OR  --public yes
 --expire=24h    OR  --expire 24h
 --limit=10      OR  --limit 10
---output=json   OR  --output json
+--format=json   OR  --format json
 --color=on  OR  --color on
 ```
 
@@ -52704,7 +52704,7 @@ update:
 # With limit
 {project_name}-cli --limit 10 golang
 # JSON output
-{project_name}-cli --output json golang
+{project_name}-cli --format json golang
 ```
 
 **Pastebin/Content CLI:**
@@ -52751,14 +52751,14 @@ update:
 | `--token TOKEN` | - | `auth.token` | One run; saved only under the token validity rule ("Authentication") |
 | `--token-file FILE` | - | `auth.token_file` | One run; never saved |
 | `--config NAME` | - | - | A config PROFILE (a name or a path, "--config Flag (Config File Selection)"); the server and agent `--config DIR` is a directory, a different meaning on purpose |
-| `--output FORMAT` | - | `output.format` | `table`, `json` or `plain`; the one canonical format flag |
+| `--format FORMAT` | - | `output.format` | `table`, `json` or `plain`; the one canonical format flag |
 | `--color {auto\|on\|off}` | - | `output.color` | Default `auto`, respects `NO_COLOR` |
 | `--lang CODE` | - | `defaults.lang` | Default `auto` |
 | `--debug` | - | `debug` | Debug output |
 | `--update [check\|yes]` | - | `update.auto` | `check` reports only; `yes` installs without prompting for this run |
 | project flags | - | `defaults.{flag}` | Added per project, one `defaults` key each |
 
-**The client has NO `--port`, `--address`, `--data`, `--log`, `--mode`, `--tui`, `--cli`, `--gui`, `--format`, `--verbose` or `--status` flag.** Only `-h` and `-v` have short forms.
+**The client has NO `--port`, `--address`, `--data`, `--log`, `--mode`, `--tui`, `--cli`, `--gui`, `--output`, `--verbose` or `--status` flag.** Only `-h` and `-v` have short forms.
 
 ### Flag Defaults from Config
 
@@ -52775,7 +52775,7 @@ defaults:
   expire: 24h
   # --syntax default
   syntax: auto
-  # the --output default is output.format (see "Config precedence"), not a key of this block
+  # the --format default is output.format (see "Config precedence"), not a key of this block
   # --limit default
   limit: 20
 ```
@@ -52842,7 +52842,7 @@ eval "$({project_name} --shell init bash)"
 
 **Completion behavior (every generated script MUST):**
 - **Any position, any order.** Completion works at any cursor position and for command and flags in any order: `{project_name} {command} {flag} <tab>` and `{project_name} {flag} <tab> {command}` complete alike. The script reads the whole line typed so far, never only the previous word.
-- **Flag values.** After a flag that takes a value, `<tab>` offers that flag's values: `--shell` offers `completions` and `init`, `--output` offers `table`, `json` and `plain`, `--color` offers `auto` and the on/off forms, `--service` offers its actions, `--maintenance` offers its sub-commands. A flag whose value is a path offers files or directories (the server's `--config`, `--data`, `--log`, `--cache`, `--backup` and `--pid`).
+- **Flag values.** After a flag that takes a value, `<tab>` offers that flag's values: `--shell` offers `completions` and `init`, `--format` offers `table`, `json` and `plain`, `--color` offers `auto` and the on/off forms, `--service` offers its actions, `--maintenance` offers its sub-commands. A flag whose value is a path offers files or directories (the server's `--config`, `--data`, `--log`, `--cache`, `--backup` and `--pid`).
 - **Scoped to the command.** Once a command is on the line, `<tab>` offers that command's own flags and values; the global flags stay available at every position.
 - **No repeats.** A flag already on the line is not offered again, unless the flag is repeatable.
 - **Dynamic values come from the binary.** Values that depend on state (the client's `--config` profile names, the list of shells for `--shell`) are asked of the binary at completion time and are never hardcoded in the script.
@@ -52993,7 +52993,7 @@ Flags:
 --token TOKEN                          - API token for authentication
 --token-file FILE                      - Read token from file
 --config NAME                          - Config profile name (default: cli.yml)
---output FORMAT                        - Output format: table, json or plain (default: from config)
+--format FORMAT                        - Output format: table, json or plain (default: from config)
 --debug                                - Debug output
 --update [check|yes]                   - Check for or install a client update
 --color {auto|on|off}                  - Color output (default: auto)
@@ -53363,7 +53363,7 @@ func (c *APIClient) doAPIRequest(method, apiURL string, body io.Reader) (*APIRes
 ### JSON
 
 ```bash
-$ {project_name}-cli get abc123 --output json
+$ {project_name}-cli get abc123 --format json
 {
   "id": "abc123",
   "content": "Hello world example code snippet",
@@ -53375,7 +53375,7 @@ $ {project_name}-cli get abc123 --output json
 ### Table
 
 ```bash
-$ {project_name}-cli list --output table
+$ {project_name}-cli list --format table
 ┌──────────┬─────────────────────────────────────────────┬──────────┬─────────────┐
 │ ID       │ Content                                     │ Language │ Expires     │
 ├──────────┼─────────────────────────────────────────────┼──────────┼─────────────┤
@@ -53388,7 +53388,7 @@ $ {project_name}-cli list --output table
 ### Plain
 
 ```bash
-$ {project_name}-cli get abc123 --output plain
+$ {project_name}-cli get abc123 --format plain
 Hello world example code snippet
 ```
 
