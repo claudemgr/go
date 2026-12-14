@@ -10097,8 +10097,8 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 
 CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start);
 
--- Cleanup old rate limit entries (run periodically)
--- DELETE FROM rate_limits WHERE window_start < strftime('%s', 'now') - 3600;
+-- Cleanup old rate limit entries (run periodically) once they pass the shared 48 hour retention horizon
+-- DELETE FROM rate_limits WHERE window_start < strftime('%s', 'now') - 172800;
 
 -- ----------------------------------------------------------------------------
 -- Audit Log (config changes, request log, security events)
@@ -11557,7 +11557,7 @@ The resolved client IP feeds access logs, rate limiting, blocklists, and GeoIP �
 | GeoIP / ASN lookup | The normalized address (an IPv4-mapped address is already unmapped) |
 | Access and audit logs | The canonical string, full address, never masked or truncated |
 
-**Expiry rule:** every limiter uses one shared retention horizon equal to twice the longest configured rate-limit window (the configured maximum is 24 hours, so the maximum retention is 48 hours), which covers the weighted current and previous windows. Because the HMAC key intentionally hides endpoint class, persisted rows are deleted only when `window_start + shared_max_window <= now`; never infer a class-specific expiry from the hash. A config reduction retains old rows only until the previous shared maximum expires.
+**Expiry rule:** every limiter uses one shared retention horizon equal to twice the longest configured rate-limit window (the configured maximum is 24 hours, so the maximum retention is 48 hours), which covers the weighted current and previous windows. Rows of every endpoint class share that one horizon, so persisted rows are deleted only when `window_start + shared_max_window <= now`; there is no class-specific expiry. A config reduction retains old rows only until the previous shared maximum expires.
 
 **Memory bound:** the IPv6 address space is effectively unbounded, so per-IP rate-limit state MUST be a bounded, expiring structure (a fixed-size LRU or a time-windowed map) whose entries are dropped when their window ends. A host that holds a large IPv6 prefix can rotate source addresses; the defense is the per-identifier and global limits plus explicit operator CIDR bans, never silent prefix grouping.
 
@@ -19611,7 +19611,7 @@ privacy:
 | `privacy.data.sold` | Behavior AND page: picks the banner message variant (`message` or `message_if_sold`), the CCPA opt-out and the Data Usage text |
 | `privacy.data.stored_on_server`, `privacy.data.sharing`, `retention.*`, `third_party.services` | Page content only: they fill the Data Storage, Data Retention and Third Parties sections of `/server/privacy`; the category descriptions of the Cookie Policy section are translated strings of the locale catalog, not configuration |
 
-**Privacy settings schema contract.** The YAML tree above is the one complete `privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others. Client IP addresses (IPv4 and IPv6) are never hashed, truncated or anonymized anywhere in the server's own records: access logs, security and audit events, rate-limit state and abuse blocking record the real address, because a log that cannot name the address cannot be used to investigate or block it; privacy is served by log retention and access control, not by altering the address. What the server SENDS to a third party is separate: the address itself is never sent, only a value derived from it (the analytics example's country). Persistence: the tree lives in the merged configuration (`server.yml` or a `server.d/` drop-in), a save written to the file that supplies each key (PART 5 → "Configuration Files"), or saved from `/server/{admin_path}/privacy` (`PATCH /api/{api_version}/server/{admin_path}/privacy`). Validation, applied identically at load and on every save: booleans are real booleans; `consent.message`, `consent.message_if_sold` and `retention.period` at most 2000 characters; every `privacy.data.sharing[].data` / `.when` / `.condition` at most 500 characters; button labels and `preferences_text` at most 40; `consent.policy_text` at most 80; `consent.policy_version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy_url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `privacy.data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; `cookies.essential.enabled` is always `true` and a different value is rejected. A bad value in the file is the configuration-input case ("Invalid → default"): that key falls through to the next lower layer (finally its default) with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). A bad value on a save is rejected with `400 VALIDATION_FAILED` naming the key, and nothing is written. A save takes effect without a restart and is audited as `config.updated` (changed keys, never text values).
+**Privacy settings schema contract.** The YAML tree above is the one complete `privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others. Client IP addresses (IPv4 and IPv6) are never hashed, truncated or anonymized anywhere in the server's own records: access logs, security and audit events, rate-limit state and abuse blocking record the real address, because a log that cannot name the address cannot be used to investigate or block it; privacy is served by log retention and access control, not by altering the address. What the server SENDS to a third party is separate: the address itself is never sent, only a value derived from it (the analytics example's country). Persistence: the tree lives in the merged configuration (`server.yml` or a `server.d/` drop-in), a save written to the file that supplies each key (PART 5 → "Configuration Files"), or saved from `/server/{admin_path}/privacy` (`PATCH /api/{api_version}/server/{admin_path}/privacy`). Validation, applied identically at load and on every save: booleans are real booleans; `consent.message`, `consent.message_if_sold` and `retention.period` at most 2000 characters; every `privacy.data.sharing[].data` / `.when` / `.condition` at most 500 characters; button labels and `preferences_text` at most 40; `consent.policy_text` at most 80; `consent.policy_version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy_url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `privacy.data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; the essential cookie category is not configurable (it is always on and listed in "Fixed Values"), so `privacy.cookies` has no `essential` key. A bad value in the file is the configuration-input case ("Invalid → default"): that key falls through to the next lower layer (finally its default) with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). A bad value on a save is rejected with `400 VALIDATION_FAILED` naming the key, and nothing is written. A save takes effect without a restart and is audited as `config.updated` (changed keys, never text values).
 
 ### Built-in privacy text (not configurable)
 
@@ -19725,23 +19725,32 @@ type SharingCondition struct {
     Data      string `yaml:"data"`
 }
 
-// ConsentConfig for cookie consent banner
+// ConsentConfig is the privacy.consent tree of the configuration file (flat keys, as in the schema)
 type ConsentConfig struct {
     ShowUntilAcknowledged bool   `yaml:"show_until_acknowledged"`
     // Used when data.sold = false
     Message               string `yaml:"message"`
     // Used when data.sold = true
     MessageIfSold         string `yaml:"message_if_sold"`
-    Policy                struct {
-        Text string `yaml:"text"`
-        URL  string `yaml:"url"`
-        // Recorded in every compliance.consent_updated event; default "1"
-        Version string `yaml:"version"`
-    } `yaml:"policy"`
-    Buttons struct {
-        Decline string `yaml:"decline"`
-        Accept  string `yaml:"accept"`
-    } `yaml:"buttons"`
+    PolicyText            string `yaml:"policy_text"`
+    PolicyURL             string `yaml:"policy_url"`
+    // Recorded in every compliance.consent_updated event; default "1"
+    PolicyVersion         string `yaml:"policy_version"`
+    ButtonsDecline        string `yaml:"buttons_decline"`
+    ButtonsAccept         string `yaml:"buttons_accept"`
+    ShowPreferences       bool   `yaml:"show_preferences"`
+    PreferencesText       string `yaml:"preferences_text"`
+}
+
+// ConsentBannerConfig is what the banner template renders
+type ConsentBannerConfig struct {
+    Message         string
+    PolicyText      string
+    PolicyURL       string
+    DeclineText     string
+    AcceptText      string
+    ShowPreferences bool
+    PreferencesText string
 }
 
 // CookieCategories says which optional categories are offered. The category descriptions are translated
@@ -19908,15 +19917,15 @@ The same consent categories are also editable inline on `/server/preferences` as
 
 ### Privacy Configuration (config file)
 
-Privacy consent, cookie descriptions, data retention, and third-party service settings are configured via `privacy` config keys.
+Privacy consent, data retention, and third-party service settings are configured via `privacy` config keys.
 
 ### Implementation
 
 ```go
 // GetConsentConfig returns privacy consent configuration
-func GetConsentConfig() ConsentConfig {
+func GetConsentConfig() ConsentBannerConfig {
     cfg := config.Get().Server.Privacy.Consent
-    return ConsentConfig{
+    return ConsentBannerConfig{
         Message:         cfg.Message,
         PolicyText:      cfg.PolicyText,
         PolicyURL:       cfg.PolicyURL,
