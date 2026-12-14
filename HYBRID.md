@@ -4469,7 +4469,7 @@ metrics:
 
 - A key of a PROJECT-SPECIFIC feature (a raw-service port, a limit on the project's own content) is not in these tables: the project lists it in IDEA.md `## Business logic` under a section named for the feature, with its default and meaning, and it follows the rules of this list; it is not an unknown key, and a key this specification defines is never redefined there.
 - Keys follow "Key Layout and Examples": up to four levels, short singular sections, a group for related settings, `_` only inside one setting's name.
-- Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials*`) belong in `secrets.yml`, which uses the same key paths.
+- Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials`) belong in `secrets.yml`, which uses the same key paths.
 - Client keys (`cli.yml`) are defined in "Client Configuration Key Reference" (PART 29), never in these tables.
 - Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (a listener, a directory, the database connection, and the process-level keys `server.daemonize`, `server.pid`, `log.audit.group` and `log.audit.file`), which apply at the next start.
 
@@ -4623,12 +4623,7 @@ metrics:
 | `ssl.letsencrypt.staging` | `false` | Use staging server for testing |
 | `ssl.letsencrypt.domains` | `[]` | Certificate domains |
 | `ssl.letsencrypt.dns_provider` | `""` | DNS provider ID; used by the `dns-01` challenge only |
-| `ssl.letsencrypt.dns_credentials_{NAME}` | (provider) | One provider credential per `NAME` (for example `DNSUPDATE_TSIG_KEY`), kept in `secrets.yml` |
-| `ssl.letsencrypt.dns_credentials` | `{}` | Provider credentials as `KEY: value` pairs (secrets) |
-| `ssl.letsencrypt.dns_credentials_DNSUPDATE_NAMESERVER` | `"ns1.example.com:53"` | DNS provider credential `DNSUPDATE_NAMESERVER` (secret) |
-| `ssl.letsencrypt.dns_credentials_DNSUPDATE_TSIG_KEY` | `"acme"` | DNS provider credential `DNSUPDATE_TSIG_KEY` (secret) |
-| `ssl.letsencrypt.dns_credentials_DNSUPDATE_TSIG_ALGORITHM` | `"hmac-sha256."` | DNS provider credential `DNSUPDATE_TSIG_ALGORITHM` (secret) |
-| `ssl.letsencrypt.dns_credentials_DNSUPDATE_TSIG_SECRET` | `"{base64_secret}"` | DNS provider credential `DNSUPDATE_TSIG_SECRET` (secret) |
+| `ssl.letsencrypt.dns_credentials` | `{}` | ONE flat map of the provider's lego environment variable names to string values (secrets, kept in `secrets.yml`), for example `DNSUPDATE_TSIG_KEY: "acme"` |
 
 #### `limit.*`: Limits
 
@@ -4819,7 +4814,7 @@ metrics:
 | `notify.email.events_update_failed` | `true` | E-mail on update failed |
 | `notify.email.events_update_staged` | `true` | E-mail on update staged |
 | `notify.email.ssl_expiring_days` | `7` | Largest urgent rung that is e-mailed: 7, 3 or 1 |
-| `notify.email.events_ip_blocked` | `false` | E-mail on an IP block (through the `security_alert` template) |
+| `notify.email.events_ip_blocked` | `false` | E-mail on an IP block other than the abuse-detection block, which always emails (through the `security_alert` template) |
 
 #### `contact.*`: Contacts
 
@@ -5186,6 +5181,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Legacy key | Becomes |
 |------------|---------|
+| `ssl.letsencrypt.dns_credentials_{NAME}` (one flat key per credential) | the entry `NAME` of the `ssl.letsencrypt.dns_credentials` map; when both define the same `NAME` the map entry wins and the flat key is dropped with one warning that names it |
 | `server.{section}.…` (every key of the previous layout) | the new key: `{section}.…` for every section except the process identity keys, which stay `server.{key}` (`server.tor.enabled` → `tor.enabled`); renamed sections `logs` → `log`, `database` → `db`, `rate_limit` and `limits` → `limit`, `notifications` → `notify`, `users` → `user`, `orgs` → `org`, `pages` → `page`, `tokens` → `token`, `trusted_proxies` → `proxy`; `{kind}.format` → `{kind}.type` and `{kind}.filename` → `{kind}.file` under `log`; `logs.loki.*` → `metrics.loki.*` (`push_url` → `url`, `tenant_id` → `tenant`, `auth_bearer_token` → `token.push`); `metrics.auth.tokens.{service}` → `metrics.{service}.token` (`metrics.loki.token.pull` for `loki`); `server.pidfile` → `server.pid`; `server.cors` → `web.cors`; `server.csrf.*` → `web.csrf.*`; a key of more than three levels joins its tail with underscores |
 | `metrics.loki.token` (the earlier single token) | `metrics.loki.token.push`; a `metrics.loki.token.pull` is generated when none is set |
 | `server.logging.*` | `log.*` (`access_format` becomes `log.access.type`, `level` becomes `log.level`; the per-kind `filename` becomes `file` and `format` becomes `type`, as in the `{kind}` row above, while `rotate` and `keep` keep their names) |
@@ -11124,7 +11120,7 @@ All templates, Swagger/OpenAPI, GraphQL, email links, etc. MUST use these resolv
 2. the scheme a trusted proxy last reported (`X-Forwarded-Proto`, `X-Forwarded-Ssl` or `X-Url-Scheme` on a request from a trusted peer, PART 12 "Trusted Proxies"), stored in `learned_origins.scheme` with the learned proxy hosts (the row with the newest `observed_at` whose `scheme` is not NULL wins; NULL means no report, so an upgraded row is never taken for an HTTPS observation; a project that stored a reported scheme elsewhere before this table existed moves it with its own one-time migration, listed in IDEA.md, into the newest row) and so kept across restarts, so a proxy that terminates TLS is detected once its host has reached `min_samples` (until then step 4 applies);
 3. otherwise `http`: the proxy is expected to redirect to HTTPS, and a link that arrives as `http` is upgraded by it. The admin panel shows one notice ("Links are built as http: your proxy terminates TLS but has not reported it yet") until a trusted proxy has reported `https`.
 
-**The request `Host` header (between priorities 1 and 2).** Priority 1 applies only when the TCP peer is a trusted proxy (PART 12 → "Trusted Proxies"); forwarded headers from any other peer are ignored. When no usable forwarded host exists, the request's own `Host` header is used when it is a valid hostname (RFC 1123, optional port) AND an OWN host: a host name of the own-origin set defined once in "Own-origin trust" below (host names only, without scheme and port; nothing is restated here). A `Host` that is not an own host is NEVER copied into a URL, redirect, sitemap, feed, `robots.txt` or email link: priorities 2-7 supply the host instead, the first `DOMAIN` entry when `DOMAIN` is set (host-header injection defense). Priorities 2-7 apply when no request exists (the startup banner) or when this rule found nothing.
+**The request `Host` header (between priorities 1 and 2).** Priority 1 applies only when the TCP peer is a trusted proxy (PART 12 → "Trusted Proxies"); forwarded headers from any other peer are ignored. When no usable forwarded host exists, the request's own `Host` header is used when it is a valid hostname (RFC 1123, optional port) AND an OWN host: a host name of the own-origin set defined once in "Own-origin trust" below (host names only, without scheme and port; nothing is restated here). A `Host` that is not an own host is NEVER copied into a URL, redirect, sitemap, feed, `robots.txt` or email link: priorities 2-7 supply the host instead, the first `DOMAIN` entry when `DOMAIN` is set (host-header injection defense). The loopback names of the node's self-identity (`localhost` and the loopback addresses) belong to the own-origin set for `Origin` checks only: a request `Host` of that kind is never used as `{fqdn}` or in a URL, redirect, sitemap, feed or email link, because `localhost` is never a value of `{fqdn}` (priority 7). Priorities 2-7 apply when no request exists (the startup banner) or when this rule found nothing.
 
 **Own-origin trust (the `Origin` checks of MCP and WebSocket).** A check that asks whether an `Origin` is this server's OWN never compares it with the request `Host` alone: with `DOMAIN` empty the `Host` header is whatever the client sent, so a DNS-rebinding page whose name resolves to this server sends `Host: evil.example` with `Origin: http://evil.example`, and the two always match. The own-origin set is the origins (scheme, host and port) of: every `DOMAIN` host and every host matching the wildcard inferred from them ("Auto-infer wildcard"); the Tor and I2P addresses when exposed; every host learned through a trusted proxy (PART 12 → "Trusted Proxies"); and, only while `DOMAIN` is empty, the node's self-identity: `localhost` and the loopback addresses, its system hostname, and the addresses configured on its own network interfaces. Each is taken with the listening port(s) and the schemes the listener serves. An `Origin` outside the set is not own, whatever the `Host` says, and the CORS `*` fallback never adds to it.
 
@@ -17445,9 +17441,11 @@ CREATE TABLE IF NOT EXISTS security_thanks (
     severity     VARCHAR(16) NOT NULL,
     disclosed_on DATE NOT NULL
 );
+```
 
 **Researcher-language schema upgrade:** If an existing `security_reports` table lacks `researcher_language`, add it as `VARCHAR(255) NOT NULL DEFAULT 'en'` in the idempotent schema transaction. Existing rows use `en` because their request language was not persisted; new rows store the canonical supported locale resolved at submission. This is additive and requires no table rebuild.
-```
+
+**Legacy `credit_name` constraint.** The canonical `credit_name` is nullable from the first release of a project built on this template, so the schema step never alters it. An installation that predates the template and holds a `NOT NULL` `credit_name` is converted ONLY by the one-time adoption step ("Canonical Column Renames" → "A primary key is never converted by the schema step"): in its transaction it rebuilds `security_reports` with a nullable `credit_name`, copies every row and swaps the table, so no legacy column remains. Until that step has run, the code reads an empty `credit_name` as NULL and writes an empty string where this specification says NULL.
 
 | Field | Rule |
 |-------|------|
@@ -17830,7 +17828,7 @@ metrics:
 | `config.file_changed` | A watched configuration file changed and passed validation/reload | Changed keys (NOT values), source `config_file`; actor is system because the process cannot identify the local editor |
 | `config.headers_auto_tightened` | First-run setup tightened a header default from the IDEA.md `## Header profile` declarations ("IDEA.md → Header Tightening Auto-Map") | Header key, new value, the declaration that caused it; actor `system` |
 | `server.restart_requested` | A Server Admin requested a restart from the admin panel or `POST .../restart` | Changed by (admin, IP); recorded before the process exits |
-| `config.reload_rejected` | A watched configuration edit was rejected as a whole during hot reload: it cannot be parsed, or a key has the wrong container type (a bad scalar value is not a rejection: it falls through to the next lower layer with one warning) | `rejected_keys` (NOT values; empty when a parse error prevents identifying keys), source `config_file`; actor is system, no ID/IP; record parse-error line/column when available, never raw file content; last-known-good settings remain active and the file is not overwritten |
+| `config.reload_rejected` | A watched configuration edit was rejected as a whole during hot reload: it cannot be parsed, a key has the wrong container type, or the file is not private (group or others can access it and the mode cannot be fixed, "Configuration Files" → Permissions) (a bad scalar value is not a rejection: it falls through to the next lower layer with one warning) | `rejected_keys` (NOT values; empty when a parse error prevents identifying keys or the rejection is a permission one, which records the file path instead), source `config_file`; actor is system, no ID/IP; record parse-error line/column when available, never raw file content; last-known-good settings remain active and the file is not overwritten |
 | `config.smtp_updated` | SMTP settings changed | Actor and IP, only when the change came from an interactive source (web, API, MCP or CLI): a file edit is `config.file_changed` and carries no IP (NOT credentials) |
 | `config.ssl_updated` | SSL certificate changed | Subject, expiry |
 | `config.ssl_expired` | SSL certificate expired | Domain |
@@ -18405,7 +18403,7 @@ The application does **not** implement database-level encryption. This is intent
 | **Request Flood** | 10x rate limit in short burst from same IP | Medium | Block IP, alert via email |
 | **API Abuse** | API rate exceeded 10x normal | Medium | Throttle, alert |
 | **Database Anomaly** | The active database driver's scheduled integrity/foreign-key check fails, or a required database invariant fails during a transaction | Critical | Reject the affected write and enter maintenance for the affected database; do not classify SQL-looking parameter values as query anomalies |
-| **Invalid Config Change** | A watched config edit cannot be parsed, or a key has the wrong container type, during hot reload (a bad scalar value is not this event: it falls through to the next lower layer with one warning); a file edit carries no authenticated editor identity, so valid edits are not classified as tampering | High | Keep the active last-known-good in-memory configuration, reject the reload, leave the operator's file untouched and log `config.reload_rejected` (log-only: a rejected edit is an operator mistake, not an attack, so it sends no email and no `security_alert`, as the operator notification rules say) |
+| **Invalid Config Change** | A watched config edit cannot be parsed, has a key of the wrong container type, or is a file that is not private and cannot be fixed, during hot reload (a bad scalar value is not this event: it falls through to the next lower layer with one warning); a file edit carries no authenticated editor identity, so valid edits are not classified as tampering | High | Keep the active last-known-good in-memory configuration, reject the reload, leave the operator's file untouched and log `config.reload_rejected` (log-only: a rejected edit is an operator mistake, not an attack, so it sends no email and no `security_alert`, as the operator notification rules say) |
 
 **Database anomaly signals (the complete list; nothing else is an anomaly).** A database anomaly is raised only by one of these structured signals: (1) a scheduled check fails: `PRAGMA integrity_check` returns anything but `ok`, or `PRAGMA foreign_key_check` returns a row; (2) an engine error whose NUMERIC code is in this list, matched by the driver's typed error and never by message text: SQLite: primary result codes `SQLITE_CORRUPT` (11), `SQLITE_NOTADB` (26) and `SQLITE_IOERR` (10); libSQL has no engine-code signal, because its remote driver does not return the numeric result code in a typed error and message text is never inspected, so a libSQL database is covered by signals (1) and (3) only; (3) the post-migration schema check fails: a table or column of the schema is missing (the schema carries no stored version number, "No version tracking" in PART 10, so the check compares the live schema with the one the running binary creates). Everything else is an ordinary failure and is answered by its normal status: a `UNIQUE`, `CHECK`, `NOT NULL` or foreign-key violation caused by a request value (`409` or `422`), a busy or locked database, a timeout or a serialization failure (`503` with `Retry-After`). The classifier never inspects parameter values or error message text, so a value that looks like SQL (`' OR 1=1 --`) is plain input and never an anomaly; injection is prevented by parameterized queries, not detected. On an anomaly the affected write is rejected and the affected database enters maintenance mode.
 
@@ -22935,7 +22933,7 @@ Before proceeding, confirm you understand:
 **DNS-01 Provider Configuration (config file):**
 
 1. Set `ssl.letsencrypt.dns_provider` to the desired provider name
-2. Set provider credentials in `ssl.letsencrypt.dns_credentials_*` (encrypted at rest)
+2. Set provider credentials in `ssl.letsencrypt.dns_credentials` (encrypted at rest)
 3. Server validates credentials on startup and before certificate requests
 
 **DNS-01 credential contract:**
@@ -22995,10 +22993,12 @@ ssl:
   letsencrypt:
     challenge: dns-01
     dns_provider: rfc2136
-    dns_credentials_DNSUPDATE_NAMESERVER: "ns1.example.com:53"
-    dns_credentials_DNSUPDATE_TSIG_KEY: "acme"
-    dns_credentials_DNSUPDATE_TSIG_ALGORITHM: "hmac-sha256."
-    dns_credentials_DNSUPDATE_TSIG_SECRET: "{base64_secret}"
+    # secrets: kept in secrets.yml under the same key path
+    dns_credentials:
+      DNSUPDATE_NAMESERVER: "ns1.example.com:53"
+      DNSUPDATE_TSIG_KEY: "acme"
+      DNSUPDATE_TSIG_ALGORITHM: "hmac-sha256."
+      DNSUPDATE_TSIG_SECRET: "{base64_secret}"
 ```
 
 The matching BIND configuration limits the key to the challenge name:
@@ -32352,7 +32352,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
     </ul>
   </section>
 
-  <!-- CCPA "Do Not Sell" - ONLY shown when privacy.data.sold = true -->
+  <!-- CCPA: the "Do Not Sell" opt-out section when privacy.data.sold = true, the no-sale notice when it is false -->
   {{ if .Privacy.Data.Sold }}
   <section id="ccpa-opt-out" class="ccpa-section">
     <h2>California Privacy Rights (CCPA)</h2>
@@ -32388,6 +32388,11 @@ Language is detected automatically and changed in Preferences. It is never a hea
     </div>
 
     <p class="ccpa-note">Note: This opt-out applies to the sale of personal information. Essential cookies and site functionality will continue to work normally.</p>
+  </section>
+  {{ else }}
+  <section id="ccpa-notice" class="ccpa-section">
+    <h2>California Privacy Rights (CCPA)</h2>
+    <p>We do not sell your personal information.</p>
   </section>
   {{ end }}
 
@@ -33593,7 +33598,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Event | Log Level | Email | Description |
 |-------|-----------|:-----:|-------------|
 | Config validation error | WARN | ✗ | An invalid config value, ignored with ONE warning so the next lower layer applies; it never fails startup ("Invalid → default") |
-| Config reload rejected | ERROR | ✗ | `config.reload_rejected`: a watched edit that cannot be parsed or has a key of the wrong container type; the last-known-good configuration stays active; log-only |
+| Config reload rejected | ERROR | ✗ | `config.reload_rejected`: a watched edit that cannot be parsed, has a key of the wrong container type, or is a file that is not private and cannot be fixed; the last-known-good configuration stays active; log-only |
 | Config reloaded | INFO | ✗ | Config file change applied |
 | Server started | INFO | Optional | Startup finished (version, mode); `events.startup`, default off |
 | Server stopped | INFO | Optional | Graceful shutdown completed; `events.shutdown`, default off |
@@ -33611,7 +33616,8 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Scheduler task failed | ERROR | ✓ | Needs attention when away (suppressed when `Backup failed` or `SSL renewal failed` fires for the same execution) |
 | Scheduler task success | — | ✗ | No notification needed (task log only) |
 | Rate limit exceeded | WARN | ✗ | Abuse detection notice (log only, never email) |
-| IP blocked | WARN | Optional | Abuse detection; email only when `events.ip_blocked` is `true` (default off), sent with the `security_alert` template |
+| Abuse request flood | WARN | ✓ | `abuse.request_flood`: the automatic block always emails, through the `security_alert` template (a fixed value of "Abuse Detection", no setting) |
+| IP blocked | WARN | Optional | Any other IP block (a configured or manual one); email only when `events.ip_blocked` is `true` (default off), sent with the `security_alert` template |
 | Security alert | ERROR | ✓ | Critical - needs record |
 | SMTP not configured | WARN | — | Logged at startup (email impossible by definition) |
 | Database connection issue | ERROR | ✓ | Critical warning |
@@ -33761,7 +33767,7 @@ notify:
     events_ssl_renewed: false
     events_ssl_renewal_failed: true
     events_security_alert: true
-    # IP blocks are emailed through the security_alert template only when this is true
+    # An IP block other than the abuse-detection block is emailed through the security_alert template only when this is true
     events_ip_blocked: false
     events_scheduler_error: true
     events_update_available: false
@@ -34061,13 +34067,13 @@ Execute task
        │   │
        │   ▼
        │   Update: last_run, last_status=success, run_count++
-       │   Log to audit log
+       │   Record the run in scheduler_history (task log only: no audit event)
        │
        └─► Failure
            │
            ▼
            Update: last_status=failed, last_error, fail_count++
-           Log to audit log
+           Record the run in scheduler_history and audit scheduler.task_failed (unless a subsystem event covers it)
            Send notification (if configured)
            Schedule retry (if retryable)
 ```
