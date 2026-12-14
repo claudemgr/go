@@ -1,0 +1,3 @@
+# TODO
+
+- HYBRID.md still describes application-level user accounts although HYBRID has none (PART 2 gate rules: identity is a system user or a `sys_` token): the section "Optional Multi-User Security API Routes" and its nine `/api/{api_version}/users/security/*` rows with `x-mounted-when: Multi-User enabled`, the `/users/...` web examples (`/users/settings` form, `/users/john` profile and content-negotiation examples, `/users/push/subscriptions`), and the `/users/settings/notifications` page. Read each against the HYBRID type, then remove what a HYBRID project cannot have or restate it in terms of the system user, in go/HYBRID.md and rust/HYBRID.md.
