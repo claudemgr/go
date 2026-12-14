@@ -4517,7 +4517,7 @@ metrics:
 | `cache.password` | `""` | Cache password (secret) |
 | `cache.db` | `0` | Cache database number |
 | `cache.tls` | `false` | TLS settings (for secure connections) |
-| `cache.tls_skip_verify` | `true` | true = accept any certificate (self-signed) |
+| `cache.tls_skip_verify` | `true` | true = accept any certificate (self-signed); a set `cache.tls_ca` with no mode stated verifies the certificate instead ("TLS", `verify-full`) |
 | `cache.tls_ca` | `""` | Private CA and client certificate |
 | `cache.tls_cert` | `""` | Client certificate for TLS |
 | `cache.tls_key` | `""` | Client key for TLS |
@@ -11094,6 +11094,7 @@ All templates, Swagger/OpenAPI, GraphQL, email links, etc. MUST use these resolv
 |----------|--------|-------------|
 | 0 | **`tor.onion_address` match** | Only when `Host == tor.onion_address`; forces `http://` proto, no port; bypasses proxy headers |
 | 1 | **Reverse Proxy Headers** | `X-Forwarded-Host`, `X-Real-Host`, `X-Original-Host` |
+| 1b | **Request `Host` header** | A valid host name that is allowed by `DOMAIN` (empty `DOMAIN` allows any valid host name; otherwise it must be a listed entry or match the inferred wildcard); the rule below the table |
 | 2 | **DOMAIN env var** | Comma-separated list (first is primary) |
 | 3 | **os.Hostname()** | Go's hostname function |
 | 4 | **$HOSTNAME env var** | Shell fallback |
@@ -49575,7 +49576,7 @@ func RegisterAdminRoutes(r *mux.Router) {
 
 ## The Server Admin Account
 
-**There is exactly ONE server admin account — the main server admin. It is an ADMINISTRATIVE ACCOUNT for managing the application, not an application user account. By default, application identity is the operating system (PART 8), and system users authenticate with their per-system-user `sys_` tokens. A project that implements optional Multi-User adds application accounts and their user routes alongside this admin and the operating-system users; those routes are mounted only when Multi-User is enabled.**
+**There is exactly ONE server admin account — the main server admin. It is an ADMINISTRATIVE ACCOUNT for managing the application, not an application user account. By default, application identity is the operating system (PART 8), and system users authenticate with their per-system-user `sys_` tokens.**
 
 ### Server Admin vs System Users
 
@@ -49795,7 +49796,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 **Admin passkey ceremony:** `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` verifies the re-entered admin token, creates a single-use server-side WebAuthn challenge bound to the admin and expected origin/RP ID, and returns options plus an opaque challenge ID (five-minute expiry). `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/register` consumes that challenge, validates attestation, origin, RP ID, user verification and credential uniqueness, stores the credential as `pending_ack`, and returns a fresh recovery-key set and opaque `acknowledgement_id` ONCE. The passkey cannot authenticate until the admin acknowledges saving the keys at `POST /server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` (CSRF-protected web form) or `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` (Bearer-authenticated API); the pending credential expires after 15 minutes. Invalid, expired, replayed, or mismatched challenges fail closed.
 
 
-**Pending credential acknowledgement contract:** Each account may have one pending MFA enrollment at a time; starting another invalidates the earlier pending ceremony. TOTP verification and passkey registration return recovery keys once plus a random, single-use `acknowledgement_id`. The server stores only its hash, bound to the account, the exact pending credential and a digest of that recovery-key set; it expires with the pending credential after 15 minutes. The acknowledgement route of each flow (`POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack`, `POST /api/{api_version}/users/security/recovery-keys/ack` and `POST /api/{api_version}/server/{admin_path}/setup/totp/recovery-keys/ack` (setup)) accepts `{ "acknowledgement_id": "…", "acknowledged": true }`; it consumes the ID once and activates only the bound credential. Recovery keys are never sent back in the acknowledgment request. Invalid, expired, replayed, mismatched, or false acknowledgments fail closed and leave the credential inactive. Browser forms and Bearer API calls use the same server-side pending state and service operation; the browser includes the ID in a CSRF-protected hidden field, not a separate session or state machine.
+**Pending credential acknowledgement contract:** Each account may have one pending MFA enrollment at a time; starting another invalidates the earlier pending ceremony. TOTP verification and passkey registration return recovery keys once plus a random, single-use `acknowledgement_id`. The server stores only its hash, bound to the account, the exact pending credential and a digest of that recovery-key set; it expires with the pending credential after 15 minutes. The acknowledgement route of each flow (`POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` and `POST /api/{api_version}/server/{admin_path}/setup/totp/recovery-keys/ack` (setup)) accepts `{ "acknowledgement_id": "…", "acknowledged": true }`; it consumes the ID once and activates only the bound credential. Recovery keys are never sent back in the acknowledgment request. Invalid, expired, replayed, mismatched, or false acknowledgments fail closed and leave the credential inactive. Browser forms and Bearer API calls use the same server-side pending state and service operation; the browser includes the ID in a CSRF-protected hidden field, not a separate session or state machine.
 
 ### Admin MFA API Routes
 
@@ -49809,25 +49810,6 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/disable` | POST | Disable TOTP: body `token` (the admin token, re-entered) and exactly one of `totp_code` or `recovery_key` (a used recovery key is consumed); `422` for both or neither |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{passkey_id}` | PATCH | Rename a passkey: body `{ "name": "…" }`, trimmed, 1–64 characters, no control characters (`422` otherwise); `200` with `{ "id", "name", "created_at", "last_used_at" }`, `404` for an unknown id; audit event `admin.passkey_renamed` (passkey id, old and new name, actor) |
 | `/api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/{passkey_id}` | DELETE | Revoke a passkey |
-
-### Optional Multi-User Security API Routes
-
-These user routes exist only when the project implements Multi-User; each carries `x-mounted-when: Multi-User enabled`. When absent, user accounts and these routes do not exist.
-
-| Endpoint | Method | Description | `x-mounted-when` |
-|----------|--------|-------------|------------------|
-| `/api/{api_version}/users/security/2fa` | GET | Read the user's TOTP status | Multi-User enabled |
-| `/api/{api_version}/users/security/2fa/start` | POST | Start TOTP enrollment; current password required; returns secret and QR payload, pending for 15 minutes | Multi-User enabled |
-| `/api/{api_version}/users/security/2fa/verify` | POST | Verify pending TOTP code; returns recovery keys and an opaque `acknowledgement_id` once and leaves TOTP pending acknowledgement | Multi-User enabled |
-| `/api/{api_version}/users/security/passkeys/registration/start` | POST | Start WebAuthn registration; current password required; returns options and server-side challenge ID | Multi-User enabled |
-| `/api/{api_version}/users/security/passkeys/registration/complete` | POST | Complete WebAuthn registration; returns recovery keys once and leaves the passkey pending acknowledgement | Multi-User enabled |
-| `/api/{api_version}/users/security/recovery-keys/ack` | POST | Acknowledge with `{ "acknowledgement_id": "…", "acknowledged": true }` and activate only the bound credential | Multi-User enabled |
-| `/api/{api_version}/users/security/2fa/disable` | POST | Disable TOTP: body `token` (the admin token, re-entered) and exactly one of `totp_code` or `recovery_key` (a used recovery key is consumed); `422` for both or neither | Multi-User enabled |
-| `/api/{api_version}/users/security/passkeys/{passkey_id}` | DELETE | Revoke a passkey | Multi-User enabled |
-
-**User TOTP ceremony:** `POST /api/{api_version}/users/security/2fa/start` accepts the current password and creates a 15-minute `pending_setup` secret; it returns `{secret, qr_code}`. `POST /api/{api_version}/users/security/2fa/verify` accepts the six-digit code, consumes the pending setup, and returns recovery keys ONCE plus an opaque `acknowledgement_id` in state `pending_ack`; it does not enable login enforcement. `POST /api/{api_version}/users/security/recovery-keys/ack` with `{ "acknowledgement_id": "…", "acknowledged": true }` activates TOTP and begins login enforcement. The web page performs the same sequence through CSRF-protected forms.
-
-**User passkey ceremony:** `POST /api/{api_version}/users/security/passkeys/registration/start` accepts the current password, creates a single-use server-side WebAuthn challenge bound to the user and expected origin/RP ID, and returns creation options plus an opaque `challenge_id`; the challenge expires after five minutes. `POST /api/{api_version}/users/security/passkeys/registration/complete` accepts `{ "challenge_id": "…", "credential": {…}, "name": "…" }`, consumes and validates the challenge, attestation, origin, RP ID, user verification and credential uniqueness, stores the passkey as `pending_ack`, rotates recovery keys and returns them ONCE with an opaque `acknowledgement_id`. The passkey cannot authenticate until the user acknowledges the keys at `/api/{api_version}/users/security/recovery-keys/ack`; the pending credential expires after 15 minutes. Invalid, expired, replayed, or mismatched ceremonies fail closed. The web page follows the same ceremony with CSRF-protected forms.
 
 #### TOTP Two-Factor Authentication
 
@@ -49851,7 +49833,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 **Rules:**
 - Account email is set during setup (required)
 - Notification email is optional (defaults to account email if not set)
-- Both emails must be verified before use, while email verification is in effect (`user.registration.require_email_verification` is `true` AND SMTP works); otherwise they are auto-verified (PART 18)
+- Both emails must be verified before use, while SMTP works; otherwise they are auto-verified (PART 18)
 - Account email changes require the current password + 2FA (if enabled)
 - Notification email changes require the current password (no 2FA step)
 - **All email features require working SMTP** - if SMTP unavailable, no emails sent
@@ -49880,7 +49862,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 
 #### Scoped Notification Preferences
 
-**Users choose per event and channel, never per category.** The page `/users/settings/notifications` is generated from the PART 16 Preference Schema ("Notification Settings"): required Security events are locked On, omitted from persisted preference maps, and synthesized as `true` when read; every other event has its own WebUI and Email toggles (an event without an email template is WebUI-only). There are no category switches and no mentions, followers, marketing or newsletter keys; the Email column needs SMTP.
+**Users choose per event and channel, never per category.** The admin's notifications page (`/server/{admin_path}/{admin_username}/notifications`) is generated from the PART 16 Preference Schema ("Notification Settings"): required Security events are locked On, omitted from persisted preference maps, and synthesized as `true` when read; every other event has its own WebUI and Email toggles (an event without an email template is WebUI-only). There are no category switches and no mentions, followers, marketing or newsletter keys; the Email column needs SMTP.
 
 **SMTP Requirement:**
 - All email notifications require working SMTP configuration
@@ -49949,7 +49931,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 
 ### Login Page (the shared `/server/auth/login`)
 
-**There is no separate admin login route.** An unauthenticated request to `/server/{admin_path}` redirects to the shared `/server/auth/login` form, which handles admin and (when Multi-User is active) user accounts alike and redirects by account type after a successful login. The layout below is that shared form.
+**There is no separate admin login route.** An unauthenticated request to `/server/{admin_path}` redirects to the shared `/server/auth/login` form, which handles the admin login and redirects after a successful login. The layout below is that shared form.
 
 ```
 ┌─────────────────────────────────────────┐
