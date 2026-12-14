@@ -4509,7 +4509,7 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `cache.dir` | `{cache_dir}` | Cache directory (`--cache`, then `CACHE_DIR`, then this key) |
-| `cache.type` | `memory` | `none`, `memory`, `valkey` or `redis` (use valkey or redis for cluster mode) |
+| `cache.type` | `memory` | `none`, `memory`, `valkey` or `redis` (valkey or redis for an external cache) |
 | `cache.url` | `""` | Connection URL; when set it wins over host, port, password and db |
 | `cache.host` | `localhost` | Individual connection settings (alternative to url) |
 | `cache.port` | `6379` | Cache port |
@@ -4579,6 +4579,13 @@ metrics:
 | `log.audit.group` | `""` | System mode: an existing group that may read the audit log; empty = none |
 | `log.audit.include_user_agent` | `true` | Add the User-Agent to audit entries |
 
+#### `output.*`: Terminal output
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `output.color` | `auto` | Color of the server's own terminal output: `auto`, or any truthy or falsey value (`--color`, `{PROJECT_NAME}_OUTPUT_COLOR`); a non-empty `NO_COLOR` overrides it (PART 8) |
+| `output.emoji` | unset | Truthy or falsey forces emojis on or off; unset is automatic (`{PROJECT_NAME}_OUTPUT_EMOJI`); a non-empty `NO_COLOR` overrides it (PART 8) |
+
 #### `metrics.*`: Metrics and Loki
 
 | Key | Default | Description |
@@ -4643,7 +4650,7 @@ metrics:
 | `limit.file_upload.window` | `3600` | Window in seconds of the `file_upload` class |
 | `limit.global_burst` | `240` | per minute per IP (per token when authenticated) (absolute ceiling across all endpoint types) |
 | `limit.max_body_size` | `10MB` | Largest accepted request body |
-| `limit.max_active_requests` | `128` | Optional override |
+| `limit.max_active_requests` | `CPU-scaled` | Optional override; omitted, it is `max(32, min(4096, logical CPUs × 64))` |
 | `limit.read_timeout` | `30s` | HTTP read timeout |
 | `limit.write_timeout` | `30s` | HTTP write timeout |
 | `limit.idle_timeout` | `120s` | HTTP keep-alive idle timeout |
@@ -5128,7 +5135,7 @@ web:
   cors: "*"
 ```
 
-**Cluster node (shared database and cache):**
+**External database and cache:**
 
 ```yaml
 server:
@@ -5149,7 +5156,7 @@ These values are constants in code, never settings. A key of this name in a conf
 |------|--------------|
 | Tor | 32 circuits pending, startup timeout 60 s, circuit build timeout 60 s, bootstrap timeout 180 s, safe logging on, 100 streams per circuit with the circuit closed at the limit, bandwidth 1 MB/s with a 2 MB/s burst, monthly cap 100 GB, 3 introduction points, virtual port 80 |
 | I2P | virtual port 80, tunnel length 3 inbound and outbound, 5 tunnels inbound and outbound, signature type 7 (EdDSA-SHA512-Ed25519), bootstrap timeout 300 s |
-| Audit log | every event category is recorded (authentication, configuration, security, tokens, users, backup, server, cluster); the per-token usage events are off |
+| Audit log | every event category is recorded (authentication, configuration, security, tokens, users, backup, server); the per-token usage events are off |
 | Loki | batch 1000 lines, flush every 1 s, queue 10,000, the `service` label is `{project_name}`; authentication follows what is set (`metrics.loki.token.push` is a bearer token, `metrics.loki.username` with `metrics.loki.password` is Basic) |
 | CSP | no operator additions: the policy comes from the declared third-party services, the tracking provider and the resolved hosts |
 | Contact antispam | per IP 5, per email 3, all senders 60 per 1 h, minimum fill time 3 s, form token valid 12 h, at most 10 links, markup rejected, 3 strikes for a 24 h ban, review 2 to 900 s, duplicate window 24 h |
@@ -13907,7 +13914,7 @@ update:
 
 | Flag | When to Include |
 |------|-----------------|
-| `--server` | Multi-server support (skip if single official site) |
+| `--server` | Always: the server URL for this run ("Server Address Resolution"); an embedded official site only supplies the default |
 | `--token` | Authenticated operations |
 | `--config` | Multiple config profiles |
 | `--output` | Output format: `json`, `table` or `plain` (the one canonical format flag) |
@@ -20059,7 +20066,7 @@ cache:
 | Feature | Uses Cache | Purpose |
 |---------|------------|---------|
 | Sessions | Yes | Session data storage |
-| Rate limiting | Only with `valkey` or `redis` | Request counters per IP/token live in the external cache, shared by every node; with `none` or `memory` (the default) they are the process-local hot counters ("Hot counters": in memory, flushed to `server.db` every 30 s and on shutdown, so a restart resumes them), and those same hot counters are the fallback while an external cache is unreachable (PART 12 "Rate Limiting") |
+| Rate limiting | Only with `valkey` or `redis` | Request counters per IP/token live in the external cache; with `none` or `memory` (the default) they are the process-local hot counters ("Hot counters": in memory, flushed to `server.db` every 30 s and on shutdown, so a restart resumes them), and those same hot counters are the fallback while an external cache is unreachable (PART 12 "Rate Limiting") |
 | API responses | Optional | Response caching |
 
 ## Settings Configuration (config file)
