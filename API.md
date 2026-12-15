@@ -8311,7 +8311,7 @@ metrics:
 | `cache.min_idle` | `2` | Minimum idle connections |
 | `cache.timeout` | `5s` | Operation timeout |
 | `cache.prefix` | `"{project_name}:"` | Key prefix to avoid collisions (use unique prefix per app) |
-| `cache.ttl` | `1h` | Default TTL |
+| `cache.ttl` | `1h` | TTL of an entry a project writes without naming its own; every content type of "Cache TTL Defaults" keeps its own fixed TTL, which this key never changes |
 
 #### `db.*`: Database
 
@@ -8990,7 +8990,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `server.admin.password`, `.token`, `.username`, `.two_factor.*` | removed (the operator token is `server.token`; there are no admin passwords) |
 | `server.https_port` | when `server.port` is a single number and `https_port` is greater than 0, folded into `server.port` as the quoted string `"{port},{https_port}"` ("Dual Port Support"); otherwise removed. An already-dual `server.port` is kept as written, and `ssl.enabled` is never changed by the migration |
 | `server.ssl.dns01.provider`, `server.ssl.letsencrypt.provider` | `ssl.letsencrypt.dns_provider` (canonical provider ID); if both aliases are present and differ while the canonical key is absent, preserve both and skip their migration with degraded configuration health; equal aliases migrate once. An existing canonical value wins and both aliases are removed. |
-| `server.ssl.dns01.credentials_encrypted`, `server.ssl.letsencrypt.credentials_encrypted` | decrypt `enc:v1:` using the existing `security.encryption_key`, parse a JSON object whose keys are lego environment-variable names and values are strings, then merge those fields into the single flat `ssl.letsencrypt.dns_credentials` map. Store the provider separately in `dns_provider`; never nest credentials under a provider key. Reject collisions with existing credential names. Never write plaintext to disk or logs. If provider, decryption, JSON validation, or merge validation fails, preserve the legacy value in the original source file and its `.bak`, leave that path unmigrated, log an error, and mark configuration health degraded; never write plaintext or silently delete the value. |
+| `server.ssl.dns01.credentials_encrypted`, `server.ssl.letsencrypt.credentials_encrypted` | decrypt `enc:v1:` using the existing `security.encryption_key`, parse a JSON object whose keys are lego environment-variable names and values are strings, then merge those fields into the single flat `ssl.letsencrypt.dns_credentials` map. Store the provider separately in `dns_provider`; never nest credentials under a provider key. Reject collisions with existing credential names. Never write plaintext to disk or logs. If provider, decryption, JSON validation, or merge validation fails, preserve the legacy value in the original source file and its `.bak`, leave that path unmigrated, log an error, and mark configuration health degraded with the reason `config_migration_failed`; never write plaintext or silently delete the value. |
 | `server.security.installation_secret`, `.installation_secret_previous`, `.installation_secret_previous_expires`, `.encryption_key_previous`, `.encryption_key_previous_expires` | imported into the database `app_secrets` row of the same name when that row is missing (the legacy `..._previous_expires` keys become the canonical `{name}_previous_until` rows), then removed from the file (PART 11 → "Rotation contract") |
 | Settings that no longer exist | removed: `log.include_debug` (debug lines reach a remote sink only through that sink's `forward_debug`), `web.llms.enabled`, `privacy.content.*`, `mcp`, `limit.enabled` and the old flat `limit.requests` and `limit.window` (directly under `rate_limit`; the per-class `limit.{class}.requests` and `.window` are current keys and stay), the old `rate_limit.auth.*` and `limits.auth.*` keys (there is no `limit.auth.*`: the login, password-reset and registration limits are `limit.auth_failures` and the endpoint classes; the value stays in that file's `.bak`), `scheduler.enabled`, `server.maintenance_mode`, `i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `geoip.enabled`, `geoip.dir`, `.databases`, `.country_mode`, `db.sqlite`, `db.cache.enabled`, `db.cache.offline_mode` (the mirror is always on with a remote primary), `metrics.endpoint`, `notify.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
 
@@ -15158,6 +15158,8 @@ See **PART 12: SERVER CONFIGURATION** for full Valkey/Redis setup.
 | Page cache | 5 minutes | Dynamic content |
 | API response cache | 30 seconds | Frequently changing data |
 
+**`cache.ttl` versus the table.** Every row above is the fixed TTL of that content type, including the 30 seconds of the API response cache. `cache.ttl` is only the TTL of an entry that a project (a search-result cache, for example) writes WITHOUT naming one; it never changes a row of this table.
+
 **API response cache scope.** The server-side API response cache is optional and holds only responses that are identical for every visitor: a `GET` or `HEAD` on a public route that sends no `Authorization` or session/owner cookie, answers `200`, sets no cookie and carries no per-request state (a CAPTCHA, a token reveal, a setup or admin route, any `/server/preferences/**` route). The key is the method, the normalized path, the sorted query string, the negotiated format (JSON or text) and the negotiated language. Entries expire after the TTL and are dropped when the data they were built from changes (a write to the same resource, a completed update of the dataset behind them). A response with `Cache-Control: no-store`/`private` is never stored. The checklist item "cache API responses where appropriate" means exactly this scope.
 
 ### Cache Invalidation
@@ -19754,7 +19756,7 @@ type HealthResponse struct {
     PendingRestart bool     `json:"pending_restart,omitempty"`
     // settings that changed
     RestartReason  []string `json:"restart_reason,omitempty"`
-    // why status is "degraded" when no component check explains it: server_token_invalid, secrets_unreadable, config_conflict
+    // why status is "degraded" when no component check explains it: server_token_invalid, secrets_unreadable, config_conflict, config_migration_failed
     DegradedReasons []string `json:"degraded_reasons,omitempty"`
     // present only while status is "maintenance"
     Maintenance    *MaintenanceInfo `json:"maintenance,omitempty"`
@@ -19926,7 +19928,7 @@ type StatsInfo struct {
 | `status` | `getOverallStatus()` | - |
 | `pending_restart` | `configManager.PendingRestart()` | - |
 | `restart_reason` | `configManager.RestartSettings()` | - |
-| `degraded_reasons` | the credential checks of "Secrets File" and the alias-conflict check of "Legacy Keys" | - |
+| `degraded_reasons` | the credential checks of "Secrets File", the alias-conflict check and the credential-migration check of "Legacy Keys" | - |
 | `version` | `version.Version` (build var) | 7 |
 | `go_version` | `runtime.Version()` | 7 |
 | `build.commit` | `version.Commit` (build var) | 7 |
@@ -20468,7 +20470,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | `status` | healthy, degraded, unhealthy, restart_required, maintenance, shutting_down (see Health Status Values & HTTP Codes) |
 | `pending_restart` | Present (`true`) only when a config change requires a restart |
 | `restart_reason` | Settings that changed (only with `pending_restart`) |
-| `degraded_reasons` | Present only while `status` is `degraded` for a reason no component check carries: `server_token_invalid` (a malformed operator token), `secrets_unreadable` (an unparseable `secrets.yml`), `config_conflict` (two legacy aliases of one key hold different values and no canonical value exists, so the migration of that key was skipped: "Legacy Keys"; the keys themselves are named in the log, never in the response); JSON carries it as an array, plain text prints it as `degraded_reasons: a, b` after `status`, and the HTML page lists each reason under the status with its human label, under the heading `health.degraded_reasons_title`; the label is the string `health.degraded_reasons.{reason}` of the locale catalog (the map `health.degraded_reasons` holds only reasons, and every reason and the heading exist in every shipped locale) |
+| `degraded_reasons` | Present only while `status` is `degraded` for a reason no component check carries: `server_token_invalid` (a malformed operator token), `secrets_unreadable` (an unparseable `secrets.yml`), `config_conflict` (two legacy aliases of one key hold different values and no canonical value exists, so the migration of that key was skipped: "Legacy Keys"; the keys themselves are named in the log, never in the response), `config_migration_failed` (a legacy value could not be migrated and was kept in place, unmigrated: today the encrypted DNS credentials of "Legacy Keys" when the provider, decryption, JSON or merge validation fails; the key is named in the log, never in the response); JSON carries it as an array, plain text prints it as `degraded_reasons: a, b` after `status`, and the HTML page lists each reason under the status with its human label, under the heading `health.degraded_reasons_title`; the label is the string `health.degraded_reasons.{reason}` of the locale catalog (the map `health.degraded_reasons` holds only reasons, and every reason and the heading exist in every shipped locale) |
 | `maintenance` | Present only while `status` is `maintenance`, right after the restart fields: `reason`, `message`, `since` (RFC 3339 UTC) and `self_healing` (`enabled`, `exhausted`, `attempts`, and `last_attempt` / `next_attempt`, always present and `null` before the first attempt and once the attempts are exhausted); the shape of the maintenance example in PART 5 |
 | `version` | The version `--version` reports: SemVer for a release, `YYYYMMDDHHMMSS-beta` for a beta, the short commit id for a devel build (`devel` only for a local build outside git that has no release, beta or commit identity, "Health Output Invariants") |
 | `go_version` | Go runtime version |
@@ -47054,7 +47056,7 @@ func LanguageMiddleware(next http.Handler) http.Handler {
 
 **Location:** `src/common/i18n/locales/{lang}.json` (embedded in all binaries via `go:embed`)
 
-**Every key in `en.json` MUST exist in all other language files.** Build-time validation enforces this.
+**Every key in `en.json` MUST exist in all other language files.** Build-time validation enforces this. **Every message key that a rule, a code example or a template of this specification names (`errors.bad_request` in the middleware examples, `health.check.{key}`, `health.degraded_reasons.{reason}`) is part of the shipped `en.json` and of every other locale file**; the Spanish file below shows the common `errors.*` keys, it is not the complete list, and a key an example uses that `en.json` lacks fails the build-time validation.
 
 ### Translation File Location & Embedding
 
@@ -47181,7 +47183,8 @@ var localeFS embed.FS
     "degraded_reasons": {
       "server_token_invalid": "El token del operador no es válido",
       "secrets_unreadable": "No se puede leer el archivo de secretos",
-      "config_conflict": "Alias de configuración en conflicto"
+      "config_conflict": "Alias de configuración en conflicto",
+      "config_migration_failed": "No se pudo migrar un valor de configuración anterior"
     },
     "unhealthy": "No saludable",
     "healthy": "Saludable",

@@ -7087,7 +7087,7 @@ require modernc.org/sqlite {version}
 
 **Self-hosted sqld.** sqld answers queries over plain HTTP by default, so a self-hosted target uses one of two forms. (1) `https://`: sqld behind a TLS-terminating reverse proxy (or with its own TLS); the certificate is verified against the system trust store, which is where a private CA goes ("Private CA" below; `ssl_ca` does not apply to libSQL). (2) `http://`: a deliberately restricted local mode, accepted only when the host is loopback (`127.0.0.0/8`, `::1`) or a private address, where a host name counts only when EVERY address it resolves to is in those ranges (RFC 1918 and IPv6 unique-local `fc00::/7`); any other `http://` host is rejected at configuration validation with a clear error, so a credential never crosses a public network unencrypted. `libsql://` always means TLS.
 
-**libSQL token in a URL.** A libSQL URL that arrives with a token in its query (`authToken`, `auth_token` or `jwt`, for example from `DATABASE_URL` or an older `server.yml`) is normalized when the configuration is loaded: the value moves to `db.token` in `secrets.yml` (when that key is empty; a different existing token wins and the URL's copy is dropped with one warning that names the key, never the value), and the parameter is removed from the saved URL. The token never appears in a log, an error or the admin panel. **Private CA:** the pure-Go driver has no per-connection trust setting, so the database key `ssl_ca` ("Connection Strings" → TLS; `tls_ca` is the cache's key and is unaffected) does not apply to libSQL: a self-hosted sqld behind a private CA needs that CA in the host's system trust store, and an `ssl_ca` set for a libSQL database is ignored with one warning that names the key.
+**libSQL token in a URL.** A libSQL URL that arrives with a token in its query (`authToken`, `auth_token` or `jwt`, for example from `DATABASE_URL` or an older `server.yml`) is normalized when the configuration is loaded: the value moves to `db.token` in `secrets.yml` (when that key is empty; a different existing token wins and the URL's copy is dropped with one warning that names the key, never the value), and the parameter is removed from the saved URL. The token never appears in a log, an error or the admin panel. **Private CA:** the pure-Go driver has no per-connection trust setting, so the database key `ssl_ca` ("Connection Strings" → TLS; `tls_ca` is the cache's key and is unaffected) does not apply to libSQL, and neither do `ssl_cert` and `ssl_key`: a self-hosted sqld behind a private CA needs that CA in the host's system trust store, and any of the three keys set for a libSQL database is simply not used (no error, no warning, "Connection Strings" → TLS).
 
 **Configuration:**
 ```yaml
@@ -8112,7 +8112,7 @@ Self-Healing Successful?                        │
 
 ### Admin Panel in Maintenance Mode
 
-**The admin panel remains accessible and provides guidance for fixing issues.** While `users.db` is available, the dashboard requires the normal admin session. While `users.db` itself is the failed component the session cannot be verified, so the dashboard becomes a narrowly scoped read-only exception: it is served without a session and shows only the diagnostics of the health `maintenance` object (`reason`, `message`, `since`, self-healing state and attempts) and the fix guidance text, with no configuration values, secrets, logs or mutating actions; recovery then uses the CLI (`{project_name} --maintenance ...`) or self-healing.
+**The admin panel remains accessible and provides guidance for fixing issues.** While `users.db` is available, the dashboard requires the normal admin session. While `users.db` itself is the failed component the session cannot be verified, so the dashboard becomes a narrowly scoped read-only exception: it is served without a session and shows only the diagnostics of the health `maintenance` object (`reason`, `message`, `since`, self-healing state and attempts) and the fix guidance text, plus ONE explicit extra element: the missing-contact notice below (a fixed sentence, derived from whether `contact.admin.email` could be read, never the address or any other configuration value), with no configuration values, secrets, logs or mutating actions; recovery then uses the CLI (`{project_name} --maintenance ...`) or self-healing.
 
 #### Maintenance Shell (the sessionless dashboard)
 
@@ -8235,7 +8235,7 @@ X-Maintenance-Reason: database_connection
 
 **`mode` always reports the configured MODE (`production`/`development`/`debug`) — maintenance is a state carried by `status`, never a mode. HTTP code: `503 Service Unavailable`.**
 
-**Self-healing limit.** `max_attempts: 0` retries every `retry_interval` (30 seconds by default) forever; a positive value caps the failed attempts, after which the health fields keep `attempts`, report `exhausted` and recovery needs an operator restart. A positive value caps the failed attempts: once it is reached retrying stops and the server stays in maintenance mode (writes keep answering `503`; reads keep working only while the database or a usable cache can answer them, and with neither, for example a remote database that is down and no usable cache, only the health endpoints and the narrowly scoped read-only maintenance dashboard (which needs neither the database nor a cache) answer and every other route is `503`). `maintenance.self_healing` in `/server/healthz` then reports `enabled: false`, `exhausted: true` and `next_attempt: null`; the audit log records `server.self_healing_exhausted` (reason, attempts); and one email (when email is configured) says operator action is needed. Its recipient is `contact.admin.email`, a configuration key read from `server.yml` or a drop-in, so it needs neither `users.db` nor any other database; the sender and the public contact addresses are never recipients. When that key is empty and the database is the failed component, no admin address can be read: nothing is sent, the ERROR log and the `server.self_healing_exhausted` audit event say so, and the maintenance dashboard shows the notice. The server leaves maintenance mode only when an operator removes the cause and restarts the service (`--service restart`); a restart also resets the attempt count.
+**Self-healing limit.** `max_attempts: 0` retries every `retry_interval` (30 seconds by default) forever; a positive value caps the failed attempts, after which the health fields keep `attempts`, report `exhausted` and recovery needs an operator restart. A positive value caps the failed attempts: once it is reached retrying stops and the server stays in maintenance mode (writes keep answering `503`; reads keep working only while the database or a usable cache can answer them, and with neither, for example a remote database that is down and no usable cache, only the health endpoints and the narrowly scoped read-only maintenance dashboard (which needs neither the database nor a cache) answer and every other route is `503`). `maintenance.self_healing` in `/server/healthz` then reports `enabled: false`, `exhausted: true` and `next_attempt: null`; the audit log records `server.self_healing_exhausted` (reason, attempts); and one email (when email is configured) says operator action is needed. Its recipient is `contact.admin.email`, a configuration key read from `server.yml` or a drop-in, so it needs neither `users.db` nor any other database; the sender and the public contact addresses are never recipients. When that key is empty and the database is the failed component, no admin address can be read: nothing is sent, the ERROR log and the `server.self_healing_exhausted` audit event say so, and the maintenance dashboard shows the notice (the one display element that is not a field of the health `maintenance` object: the conformance test asserts exactly that notice and the diagnostics, nothing more). The server leaves maintenance mode only when an operator removes the cause and restarts the service (`--service restart`); a restart also resets the attempt count.
 
 ### Recovery (Automatic)
 
@@ -8885,7 +8885,7 @@ metrics:
 | `cache.min_idle` | `2` | Minimum idle connections |
 | `cache.timeout` | `5s` | Operation timeout |
 | `cache.prefix` | `"{project_name}:"` | Key prefix to avoid collisions (use unique prefix per app) |
-| `cache.ttl` | `1h` | Default TTL |
+| `cache.ttl` | `1h` | TTL of an entry a project writes without naming its own; every content type of "Cache TTL Defaults" keeps its own fixed TTL, which this key never changes |
 | `cache.cluster` | `false` | Cluster settings (when using Valkey/Redis Cluster) |
 | `cache.cluster_nodes` | `[]` | e.g., ["node1:6379", "node2:6379", "node3:6379"] |
 
@@ -9705,7 +9705,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `server.admin.password`, `.token`, `.username`, `.two_factor.*` | removed (the operator token is `server.token`; there is no shared admin password in configuration, while each administrator account has its own password in the database) |
 | `server.https_port` | when `server.port` is a single number and `https_port` is greater than 0, folded into `server.port` as the quoted string `"{port},{https_port}"` ("Dual Port Support"); otherwise removed. An already-dual `server.port` is kept as written, and `ssl.enabled` is never changed by the migration |
 | `server.ssl.dns01.provider`, `server.ssl.letsencrypt.provider` | `ssl.letsencrypt.dns_provider` (canonical provider ID); if both aliases are present and differ while the canonical key is absent, preserve both and skip their migration with degraded configuration health; equal aliases migrate once. An existing canonical value wins and both aliases are removed. |
-| `server.ssl.dns01.credentials_encrypted`, `server.ssl.letsencrypt.credentials_encrypted` | decrypt `enc:v1:` using the existing `security.encryption_key`, parse a JSON object whose keys are lego environment-variable names and values are strings, then merge them into the single flat `ssl.letsencrypt.dns_credentials` map. Store the provider separately in `dns_provider`; never nest credentials under a provider key. Reject collisions with existing credential names. Never write plaintext to disk or logs. If provider, decryption, JSON validation, or merge validation fails, preserve the legacy value in the original source file and its `.bak`, leave that path unmigrated, log an error, and mark configuration health degraded; never write plaintext or silently delete the value. |
+| `server.ssl.dns01.credentials_encrypted`, `server.ssl.letsencrypt.credentials_encrypted` | decrypt `enc:v1:` using the existing `security.encryption_key`, parse a JSON object whose keys are lego environment-variable names and values are strings, then merge them into the single flat `ssl.letsencrypt.dns_credentials` map. Store the provider separately in `dns_provider`; never nest credentials under a provider key. Reject collisions with existing credential names. Never write plaintext to disk or logs. If provider, decryption, JSON validation, or merge validation fails, preserve the legacy value in the original source file and its `.bak`, leave that path unmigrated, log an error, and mark configuration health degraded with the reason `config_migration_failed`; never write plaintext or silently delete the value. |
 | `server.security.installation_secret`, `.installation_secret_previous`, `.installation_secret_previous_expires`, `.encryption_key_previous`, `.encryption_key_previous_expires` | imported into the database `app_secrets` row of the same name when that row is missing (the legacy `..._previous_expires` keys become the canonical `{name}_previous_until` rows), then removed from the file (PART 11 → "Rotation contract") |
 | Settings that no longer exist | removed: `web.llms.enabled`, `privacy.content.*`, `mcp`, `limit.enabled` and the old flat `limit.requests` and `limit.window` (directly under `rate_limit`; the per-class `limit.{class}.requests` and `.window` are current keys and stay), the old `rate_limit.auth.*` and `limits.auth.*` keys (there is no `limit.auth.*`: the login, password-reset and registration limits are `limit.auth_failures` and the endpoint classes; the value stays in that file's `.bak`), `scheduler.enabled`, `server.maintenance_mode`, `i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `geoip.enabled`, `.dir`, `.databases`, `.country_mode`, `db.sqlite`, `db.cache.enabled`, `db.cache.offline_mode` (the mirror is always on with a remote primary), `metrics.endpoint`, `notify.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
 
@@ -16556,6 +16556,8 @@ See **PART 12: SERVER CONFIGURATION** for full Valkey/Redis setup.
 | Page cache | 5 minutes | Dynamic content |
 | API response cache | 30 seconds | Frequently changing data |
 
+**`cache.ttl` versus the table.** Every row above is the fixed TTL of that content type, including the 30 seconds of the API response cache. `cache.ttl` is only the TTL of an entry that a project (a search-result cache, for example) writes WITHOUT naming one; it never changes a row of this table.
+
 **API response cache scope.** The server-side API response cache is optional and holds only responses that are identical for every visitor: a `GET` or `HEAD` on a public route that sends no `Authorization` or session/owner cookie, answers `200`, sets no cookie and carries no per-request state (a CAPTCHA, a token reveal, a setup or admin route, any `/server/preferences/**` route). The key is the method, the normalized path, the sorted query string, the negotiated format (JSON or text) and the negotiated language. Entries expire after the TTL and are dropped when the data they were built from changes (a write to the same resource, a completed update of the dataset behind them). A response with `Cache-Control: no-store`/`private` is never stored. The checklist item "cache API responses where appropriate" means exactly this scope.
 
 ### Cache Invalidation
@@ -19194,7 +19196,7 @@ All three coexist under the admin tree. The admin-panel UI groups them under a s
 | Security reports DB rows | Always | Tracking metadata. The encrypted report bodies are restored too (encrypted at rest with the same PGP key). |
 | `{config_dir}/security/keyservers.state` | Always | Per-keyserver publish state, so a restore doesn't double-submit. |
 
-**Cluster Mode.** All nodes serve the same keypair (one fingerprint in `security.txt`). The primary stores the encrypted private key and the public key as the `app_secrets` rows `pgp_priv_enc` and `pgp_pub` (the private key stays encrypted with the key derived from `installation_secret`), every node writes its `{config_dir}/security/pgp.priv.asc.enc` and `pgp.pub.asc` files from those rows at start and whenever the row version changes, and a joining node receives them in the bootstrap payload with every other `app_secrets` row. Files are never copied between nodes, and a rotation updates the rows in one transaction with the version bump.
+**Cluster Mode.** All nodes serve the same keypair (one fingerprint in `security.txt`). The primary stores the encrypted private key and the public key as the `app_secrets` rows `pgp_priv_enc` and `pgp_pub` (the private key stays encrypted with the key derived from `installation_secret`), every node writes its `{config_dir}/security/pgp.priv.asc.enc` and `pgp.pub.asc` files from those rows at start and whenever the row version changes, and a joining node reads them from the shared database after it connects, like every other `app_secrets` row (the join payload carries no `app_secrets` row: "Join Cluster Flow"). Files are never copied between nodes, and a rotation updates the rows in one transaction with the version bump.
 
 **Restore behavior:** restoring a backup re-installs the keypair and `keyservers.state`, then submits the public key only to the configured keyservers that the restored state does not already list for this fingerprint (a keyserver added since the backup, or a different fingerprint). A keyserver already listed is not contacted again, and a submission that does happen is idempotent because keyservers de-duplicate by fingerprint. The `installation_secret` is restored from the same backup, so the encrypted private key decrypts correctly.
 
@@ -22602,7 +22604,7 @@ type HealthResponse struct {
     PendingRestart bool     `json:"pending_restart,omitempty"`
     // settings that changed
     RestartReason  []string `json:"restart_reason,omitempty"`
-    // why status is "degraded" when no component check explains it: server_token_invalid, secrets_unreadable, config_conflict
+    // why status is "degraded" when no component check explains it: server_token_invalid, secrets_unreadable, config_conflict, config_migration_failed
     DegradedReasons []string `json:"degraded_reasons,omitempty"`
     // present only while status is "maintenance"
     Maintenance    *MaintenanceInfo `json:"maintenance,omitempty"`
@@ -22799,7 +22801,7 @@ type StatsInfo struct {
 | `status` | `getOverallStatus()` | - |
 | `pending_restart` | `configManager.PendingRestart()` | - |
 | `restart_reason` | `configManager.RestartSettings()` | - |
-| `degraded_reasons` | the credential checks of "Secrets File" and the alias-conflict check of "Legacy Keys" | - |
+| `degraded_reasons` | the credential checks of "Secrets File", the alias-conflict check and the credential-migration check of "Legacy Keys" | - |
 | `version` | `version.Version` (build var) | 7 |
 | `go_version` | `runtime.Version()` | 7 |
 | `build.commit` | `version.Commit` (build var) | 7 |
@@ -23476,7 +23478,7 @@ When not in cluster mode:
 | `status` | healthy, degraded, unhealthy, restart_required, maintenance, shutting_down (see Health Status Values & HTTP Codes) |
 | `pending_restart` | Present (`true`) only when a config change requires a restart |
 | `restart_reason` | Settings that changed (only with `pending_restart`) |
-| `degraded_reasons` | Present only while `status` is `degraded` for a reason no component check carries: `server_token_invalid` (a malformed operator token), `secrets_unreadable` (an unparseable `secrets.yml`), `config_conflict` (two legacy aliases of one key hold different values and no canonical value exists, so the migration of that key was skipped: "Legacy Keys"; the keys themselves are named in the log, never in the response); JSON carries it as an array, plain text prints it as `degraded_reasons: a, b` after `status`, and the HTML page lists each reason under the status with its human label, under the heading `health.degraded_reasons_title`; the label is the string `health.degraded_reasons.{reason}` of the locale catalog (the map `health.degraded_reasons` holds only reasons, and every reason and the heading exist in every shipped locale) |
+| `degraded_reasons` | Present only while `status` is `degraded` for a reason no component check carries: `server_token_invalid` (a malformed operator token), `secrets_unreadable` (an unparseable `secrets.yml`), `config_conflict` (two legacy aliases of one key hold different values and no canonical value exists, so the migration of that key was skipped: "Legacy Keys"; the keys themselves are named in the log, never in the response), `config_migration_failed` (a legacy value could not be migrated and was kept in place, unmigrated: today the encrypted DNS credentials of "Legacy Keys" when the provider, decryption, JSON or merge validation fails; the key is named in the log, never in the response); JSON carries it as an array, plain text prints it as `degraded_reasons: a, b` after `status`, and the HTML page lists each reason under the status with its human label, under the heading `health.degraded_reasons_title`; the label is the string `health.degraded_reasons.{reason}` of the locale catalog (the map `health.degraded_reasons` holds only reasons, and every reason and the heading exist in every shipped locale) |
 | `maintenance` | Present only while `status` is `maintenance`, right after the restart fields: `reason`, `message`, `since` (RFC 3339 UTC) and `self_healing` (`enabled`, `exhausted`, `attempts`, and `last_attempt` / `next_attempt`, always present and `null` before the first attempt and once the attempts are exhausted); the shape of the maintenance example in PART 5 |
 | `version` | The version `--version` reports: SemVer for a release, `YYYYMMDDHHMMSS-beta` for a beta, the short commit id for a devel build (`devel` only for a local build outside git that has no release, beta or commit identity, "Health Output Invariants") |
 | `mode` | production, development, debug |
@@ -28558,7 +28560,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Status | `.status`, `.status-ok`, `.status-info`, `.status-warning`, `.status-error`, `.status-neutral`, `.status-banner`, `.status-text`, `.spinner`, `.auto-refresh` | Status and health sections |
 | Code and copy | `.code-block`, `.code-content`, `.code-block-multi`, `.code-header`, `.code-lang`, `.copy-btn` (state `.is-copied`), `.copy-icon`, `.copy-text`, `.copy-value`, `.long-string`, `.onion-address`, `.i2p-address`, `.monospace-data`, `.ip-address`, `.uuid`, `.api-token`, `.hash` | Code Elements, Long Strings and URL Lists sections |
 | Stats and lists | `.feature-list`, `.feature-enabled`, `.feature-disabled`, `.node-list`, `.node-item` | Health page (`/server/healthz`) and cluster sections |
-| Admin shell | `.topbar`, `.sidebar`, `.admin-footer`, `.dropdown-item`, `.notification-bell`, `.profile-menu`, `.avatar`, `.admin-footer-content`, `.admin-footer-separator`, `.bell-button`, `.notification-dropdown`, `.profile-button`, `.profile-dropdown`, `.dropdown-divider`, `.status-indicator` | Admin panel section |
+| Admin shell | `.topbar`, `.sidebar`, `.admin-footer`, `.dropdown-item`, `.notification-bell`, `.profile-menu`, `.avatar`, `.admin-footer-content`, `.admin-footer-separator`, `.bell-button`, `.notification-dropdown`, `.dropdown-header`, `.mark-all-read`, `.notification-list`, `.notification-item` (with the state class `.unread`), `.notification-dot`, `.notification-icon`, `.notification-content`, `.notification-title`, `.notification-message`, `.notification-time`, `.dropdown-footer`, `.profile-button`, `.profile-dropdown`, `.dropdown-divider`, `.status-indicator` | Admin panel section |
 | Theme toggle | `.theme-toggle-form`, `.theme-button` | Header and Preferences sections |
 | Skip link | `.skip-link` | Accessibility section |
 
@@ -34778,7 +34780,7 @@ These rules tighten "Header Layout" above. A header that breaks one of them is a
 | 3 | **Mobile:** one hamburger (checkbox plus label, no JavaScript) opens the drawer; the preferences link and the theme toggle stay in the bar and never move into the drawer; the drawer holds the nav links plus the `.nav-close` label |
 | 4 | **No JavaScript required:** the theme toggle is a form `POST` whose target is the server-computed next mode; no `<noscript>` copy of a control; option and button labels come from the value enum (`dark`, `light`, `auto` → their translated names), never by position |
 | 5 | **Brand:** the branding logo (with `alt` equal to the application name) or the application name as text, linking to `/`; one brand element |
-| 6 | **Skip links:** "Skip to main content" and "Skip to navigation" are the first focusable elements of every page |
+| 6 | **Skip links:** "Skip to main content" and "Skip to navigation" are the first focusable elements of every page; the one page without a navigation landmark, the sessionless Maintenance shell ("Maintenance Shell"), carries only "Skip to main content", because a skip link needs a target |
 | 7 | **One header:** the same markup on every page, error pages included; only `aria-current` and the theme icon state differ, with ONE exception: on `/server/preferences` the theme-toggle form is omitted from `.site-header-actions` (that page's own form carries the theme control, Preferences rule 15), so the actions there hold only the preferences link (signed out) or the bell and the profile menu (signed in) |
 | 8 | **No install wording or control** in the header, the navigation, the footer, a banner or any dialog, or on any page except the dedicated `#install` section of `/server/help` ("Install Action"): browsers already offer installation, so the site does not advertise it |
 | 9 | **One vocabulary, exact names.** The header, drawer and scrim use these names and no others, in the markup and in the CSS: `nav-checkbox` (`id="nav-toggle"`), `site-header`, `site-brand`, `nav-links` (with `id="navigation"` on the `<nav>`), `nav-toggle` (the hamburger label), `site-header-actions`, `site-header-link`, `theme-toggle-form`, `theme-button`, `nav-panel` (`id="nav-panel"`), `nav-close` and `nav-overlay`. A synonym (`header`, `header-actions`, `header-icon`, `header-icon-btn`, `nav`, `subheader`) is a defect: it leaves the shared rules unmatched and the control unstyled |
@@ -56472,7 +56474,7 @@ func LanguageMiddleware(next http.Handler) http.Handler {
 
 **Location:** `src/common/i18n/locales/{lang}.json` (embedded in all binaries via `go:embed`)
 
-**Every key in `en.json` MUST exist in all other language files.** Build-time validation enforces this.
+**Every key in `en.json` MUST exist in all other language files.** Build-time validation enforces this. **Every message key that a rule, a code example or a template of this specification names (`errors.bad_request` in the middleware examples, `health.check.{key}`, `health.degraded_reasons.{reason}`) is part of the shipped `en.json` and of every other locale file**; the Spanish file below shows the common `errors.*` keys, it is not the complete list, and a key an example uses that `en.json` lacks fails the build-time validation.
 
 ### Translation File Location & Embedding
 
@@ -56630,7 +56632,8 @@ var localeFS embed.FS
     "degraded_reasons": {
       "server_token_invalid": "El token del operador no es válido",
       "secrets_unreadable": "No se puede leer el archivo de secretos",
-      "config_conflict": "Alias de configuración en conflicto"
+      "config_conflict": "Alias de configuración en conflicto",
+      "config_migration_failed": "No se pudo migrar un valor de configuración anterior"
     },
     "unhealthy": "No saludable",
     "healthy": "Saludable",
@@ -58184,6 +58187,8 @@ i18n:
   top: 0;
 }
 ```
+
+**A skip link needs a target.** "Skip to navigation" exists only on a page that renders `<nav id="navigation">`. The sessionless Maintenance shell of PART 5 has no navigation (every other admin route answers `503 MAINTENANCE`), so it renders only "Skip to main content"; no other page is exempt, and the conformance test asserts both links on every page except that shell, and the single link on it.
 
 ### ARIA Patterns
 
