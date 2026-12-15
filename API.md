@@ -7214,15 +7214,23 @@ var (
 // normalizePath cleans a path for safe use
 // - Strips leading/trailing slashes
 // - Collapses multiple slashes (// → /)
-// - Removes path traversal (.., .)
+// - Drops "." segments; a ".." segment refuses the whole path (traversal is rejected, never resolved)
 // - Returns empty string for invalid input
+// SafePath validates BEFORE this runs and its segment rule rejects every dot segment, so none reaches this helper through SafePath
 func normalizePath(input string) string {
     // Handle empty
     if input == "" {
         return ""
     }
 
-    // Use path.Clean to handle .., ., and //
+    // A ".." segment rejects the whole path before any cleaning
+    for _, seg := range strings.Split(input, "/") {
+        if seg == ".." {
+            return ""
+        }
+    }
+
+    // path.Clean collapses "//" and drops "." segments
     cleaned := path.Clean(input)
 
     // Strip leading/trailing slashes
@@ -7244,11 +7252,12 @@ func validatePathSegment(segment string) error {
     if len(segment) > 64 {
         return ErrPathTooLong
     }
-    if !validPathSegment.MatchString(segment) {
-        return ErrInvalidPath
-    }
+    // Dot segments are traversal, not merely invalid characters: checked before the character rule
     if segment == "." || segment == ".." {
         return ErrPathTraversal
+    }
+    if !validPathSegment.MatchString(segment) {
+        return ErrInvalidPath
     }
     return nil
 }
@@ -7489,26 +7498,26 @@ func SafeFilePath(baseDir, userPath string) (string, error) {
 func setupMiddleware(handler http.Handler) http.Handler {
     // Wrapping order: last applied = first to execute (outermost layer)
     // Execution order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10
-    // 10. Log requests (after RequestID so logs carry the request_id)
-    handler = LoggingMiddleware(handler)
-    // 9. Check auth
+    // 10. Check auth
     handler = AuthMiddleware(handler)
-    // 8. Country blocking
+    // 9. Country blocking
     handler = GeoIPMiddleware(handler)
-    // 7. Rate limiting
+    // 8. Rate limiting
     handler = RateLimitMiddleware(handler)
-    // 6. IP/domain blocklist check
+    // 7. IP/domain blocklist check
     handler = BlocklistMiddleware(handler)
-    // 5. Set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
+    // 6. Set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
     handler = AllowlistMiddleware(handler)
-    // 4. Add security headers
+    // 5. Add security headers
     handler = SecurityHeadersMiddleware(handler)
-    // 3. Validate paths, block traversal
+    // 4. Validate paths, block traversal
     handler = PathSecurityMiddleware(handler)
-    // 2. Attach request ID (must run before Logging so logs include it)
-    handler = RequestIDMiddleware(handler)
-    // 1. FIRST - normalize URLs (trailing slash, etc.)
+    // 3. Normalize URLs (trailing slash, etc.): its redirects already carry the request ID and are logged
     handler = URLNormalizeMiddleware(handler)
+    // 2. Log requests (outside every other layer, so a request answered by a later layer, a normalization redirect included, still gets its log entry)
+    handler = LoggingMiddleware(handler)
+    // 1. FIRST - attach the request ID (every response, redirects included, carries X-Request-ID and every log line carries the request_id)
+    handler = RequestIDMiddleware(handler)
     return handler
 }
 ```
@@ -23669,7 +23678,7 @@ r.Get("/{slug}/{sub}", slugHandler)
 
 ### URL Normalization Middleware
 
-**ALL routes MUST normalize URLs before processing. Apply this middleware FIRST in the chain.**
+**ALL routes MUST normalize URLs before processing. Apply this middleware right after the request ID and the logger, which run first so that a normalization redirect already carries `X-Request-ID` and gets its log entry.**
 
 ```go
 // URLNormalizeMiddleware normalizes URLs for consistent routing
@@ -23735,16 +23744,16 @@ func URLNormalizeMiddleware(next http.Handler) http.Handler {
 
 ```go
 // Execution order (request flows top to bottom):
-// 1.  URLNormalizeMiddleware    - normalize URLs (trailing slash, etc.)
-// 2.  RequestIDMiddleware       - attach request ID (must run before Logging so logs include it)
-// 3.  PathSecurityMiddleware    - validate paths, block traversal
-// 4.  SecurityHeadersMiddleware - add security headers
-// 5.  AllowlistMiddleware       - set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
-// 6.  BlocklistMiddleware       - IP/domain blocklist check
-// 7.  RateLimitMiddleware       - rate limiting
-// 8.  GeoIPMiddleware           - country blocking
-// 9.  AuthMiddleware            - authentication
-// 10. LoggingMiddleware         - log requests (carries request_id)
+// 1.  RequestIDMiddleware       - attach request ID (first: every response carries it, redirects included)
+// 2.  LoggingMiddleware         - log requests (outermost after RequestID: a request answered by a later layer is still logged with its request_id)
+// 3.  URLNormalizeMiddleware    - normalize URLs (trailing slash, etc.)
+// 4.  PathSecurityMiddleware    - validate paths, block traversal
+// 5.  SecurityHeadersMiddleware - add security headers
+// 6.  AllowlistMiddleware       - set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
+// 7.  BlocklistMiddleware       - IP/domain blocklist check
+// 8.  RateLimitMiddleware       - rate limiting
+// 9.  GeoIPMiddleware           - country blocking
+// 10. AuthMiddleware            - authentication
 ```
 
 ### No JavaScript-Disabled Broken State
@@ -27450,7 +27459,7 @@ Preferences aren't tied to identity — any two guests who set the same `theme`/
 
 | No. | Rule | Exact behavior |
 |-----|------|----------------|
-| 1 | **Exportable set** | `theme`, `lang`, and every `{project_name}_pref_{key}` cookie. Nothing else, ever: not `cookie_consent`, `ccpa_opt_out`, `{project_name}_build`, session/CSRF cookies, or any credential cookie. A request parameter outside the set is **ignored** (reported in `ignored`), never applied. Control fields (the CSRF token, `code`, `redirect`, `action`, `consent_form`, `consent_preferences`, `consent_analytics`, `ccpa_opt_out`) are not preferences and never appear in `ignored`; the consent and CCPA fields are writable only through rule 17 and are never exported or imported |
+| 1 | **Exportable set** | `theme`, `lang`, and every `{project_name}_pref_{key}` cookie. Nothing else, ever: not `cookie_consent`, `ccpa_opt_out`, `{project_name}_build`, session/CSRF cookies, or any credential cookie. A request parameter outside the set is **ignored** (reported in `ignored`), never applied. Control fields (the CSRF token, `code`, `redirect`, `action`, `consent_form`, `consent_preferences`, `consent_analytics`, `ccpa_opt_out`) are not preferences and never appear in `ignored`; the consent and CCPA fields are writable only through rule 17 and are never exported or imported. `cookie_consent` is NOT a control field: a parameter of that name is outside the set like any other excluded name, so it IS reported in `ignored` (the example below shows it) and never applied |
 | 2 | **Canonical query** | `theme` and `lang` always present (effective value: the cookie, else the default), then each app preference only when its cookie is set and valid. Keys sorted ascending (bytewise); encoded as `application/x-www-form-urlencoded`. Example: `lang=fr&{project_name}_pref_sort=name&theme=dark`. The same preferences always produce the same string |
 | 3 | **Full URL** | `{origin}/server/preferences/sync/import?{canonical query}`; `{origin}` is resolved per request by the URL-resolution rules (PART 8 → "Resolution Order"), never a cached value. If no origin resolves, the full URL is empty; never substitute an origin-relative path for an absolute URL |
 | 4 | **Short code** | `base64url` (RFC 4648 §5 URL-safe alphabet) of the UTF-8 canonical query, **no padding**. Decoders MUST accept padded and unpadded input |

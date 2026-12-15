@@ -3462,15 +3462,23 @@ var (
 // normalizePath cleans a path for safe use
 // - Strips leading/trailing slashes
 // - Collapses multiple slashes (// → /)
-// - Removes path traversal (.., .)
+// - Drops "." segments; a ".." segment refuses the whole path (traversal is rejected, never resolved)
 // - Returns empty string for invalid input
+// SafePath validates BEFORE this runs and its segment rule rejects every dot segment, so none reaches this helper through SafePath
 func normalizePath(input string) string {
     // Handle empty
     if input == "" {
         return ""
     }
 
-    // Use path.Clean to handle .., ., and //
+    // A ".." segment rejects the whole path before any cleaning
+    for _, seg := range strings.Split(input, "/") {
+        if seg == ".." {
+            return ""
+        }
+    }
+
+    // path.Clean collapses "//" and drops "." segments
     cleaned := path.Clean(input)
 
     // Strip leading/trailing slashes
@@ -3492,11 +3500,12 @@ func validatePathSegment(segment string) error {
     if len(segment) > 64 {
         return ErrPathTooLong
     }
-    if !validPathSegment.MatchString(segment) {
-        return ErrInvalidPath
-    }
+    // Dot segments are traversal, not merely invalid characters: checked before the character rule
     if segment == "." || segment == ".." {
         return ErrPathTraversal
+    }
+    if !validPathSegment.MatchString(segment) {
+        return ErrInvalidPath
     }
     return nil
 }
@@ -3737,26 +3746,26 @@ func SafeFilePath(baseDir, userPath string) (string, error) {
 func setupMiddleware(handler http.Handler) http.Handler {
     // Wrapping order: last applied = first to execute (outermost layer)
     // Execution order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10
-    // 10. Log requests (after RequestID so logs carry the request_id)
-    handler = LoggingMiddleware(handler)
-    // 9. Check auth
+    // 10. Check auth
     handler = AuthMiddleware(handler)
-    // 8. Country blocking
+    // 9. Country blocking
     handler = GeoIPMiddleware(handler)
-    // 7. Rate limiting
+    // 8. Rate limiting
     handler = RateLimitMiddleware(handler)
-    // 6. IP/domain blocklist check
+    // 7. IP/domain blocklist check
     handler = BlocklistMiddleware(handler)
-    // 5. Set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
+    // 6. Set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
     handler = AllowlistMiddleware(handler)
-    // 4. Add security headers
+    // 5. Add security headers
     handler = SecurityHeadersMiddleware(handler)
-    // 3. Validate paths, block traversal
+    // 4. Validate paths, block traversal
     handler = PathSecurityMiddleware(handler)
-    // 2. Attach request ID (must run before Logging so logs include it)
-    handler = RequestIDMiddleware(handler)
-    // 1. FIRST - normalize URLs (trailing slash, etc.)
+    // 3. Normalize URLs (trailing slash, etc.): its redirects already carry the request ID and are logged
     handler = URLNormalizeMiddleware(handler)
+    // 2. Log requests (outside every other layer, so a request answered by a later layer, a normalization redirect included, still gets its log entry)
+    handler = LoggingMiddleware(handler)
+    // 1. FIRST - attach the request ID (every response, redirects included, carries X-Request-ID and every log line carries the request_id)
+    handler = RequestIDMiddleware(handler)
     return handler
 }
 ```
@@ -11125,7 +11134,7 @@ All templates, Swagger/OpenAPI, GraphQL, email links, etc. MUST use these resolv
 
 **Scheme without a request.** `DOMAIN=mydom.tld` carries no scheme, and a link built outside a page request (a background notification, the startup banner) has no `X-Forwarded-Proto` of its own to read. The scheme is then the first of:
 1. `https` when the server itself serves HTTPS: `ssl.enabled`, the single port `443`, or the HTTPS listener of a dual port. The app knows its own listeners, so no guessing is involved;
-2. the scheme a trusted proxy last reported (`X-Forwarded-Proto`, `X-Forwarded-Ssl` or `X-Url-Scheme` on a request from a trusted peer, PART 12 "Trusted Proxies"), stored in `learned_origins.scheme` with the learned proxy hosts (the row with the newest `observed_at` whose `scheme` is not NULL wins; NULL means no report, so an upgraded row is never taken for an HTTPS observation; a project that stored a reported scheme elsewhere before this table existed moves it with its own one-time migration, listed in IDEA.md, into the newest row) and so kept across restarts, so a proxy that terminates TLS is detected once its host has reached `min_samples` (until then step 4 applies);
+2. the scheme a trusted proxy last reported (`X-Forwarded-Proto`, `X-Forwarded-Ssl` or `X-Url-Scheme` on a request from a trusted peer, PART 12 "Trusted Proxies"), stored in `learned_origins.scheme` with the learned proxy hosts (the row with the newest `observed_at` whose `scheme` is not NULL wins; NULL means no report, so an upgraded row is never taken for an HTTPS observation; a project that stored a reported scheme elsewhere before this table existed moves it once, at the first start after the upgrade, into the newest row; a project with no such older store migrates nothing, and the next trusted-proxy request records the scheme) and so kept across restarts, so a proxy that terminates TLS is detected once its host has reached `min_samples` (until then step 4 applies);
 3. otherwise `http`: the proxy is expected to redirect to HTTPS, and a link that arrives as `http` is upgraded by it. The admin panel shows one notice ("Links are built as http: your proxy terminates TLS but has not reported it yet") until a trusted proxy has reported `https`.
 
 **The request `Host` header (between priorities 1 and 2).** Priority 1 applies only when the TCP peer is a trusted proxy (PART 12 → "Trusted Proxies"); forwarded headers from any other peer are ignored. When no usable forwarded host exists, the request's own `Host` header is used when it is a valid hostname (RFC 1123, optional port) AND an OWN host: a host name of the own-origin set defined once in "Own-origin trust" below (host names only, without scheme and port; nothing is restated here). A `Host` that is not an own host is NEVER copied into a URL, redirect, sitemap, feed, `robots.txt` or email link: priorities 2-7 supply the host instead, the first `DOMAIN` entry when `DOMAIN` is set (host-header injection defense). The loopback names of the node's self-identity (`localhost` and the loopback addresses) belong to the own-origin set for `Origin` checks only: a request `Host` of that kind is never used as `{fqdn}` or in a URL, redirect, sitemap, feed or email link, because `localhost` is never a value of `{fqdn}` (priority 7). Priorities 2-7 apply when no request exists (the startup banner) or when this rule found nothing.
@@ -24190,7 +24199,7 @@ The reserved list is checked BEFORE collision lookups, never loosened by configu
 
 ### URL Normalization Middleware
 
-**ALL routes MUST normalize URLs before processing. Apply this middleware FIRST in the chain.**
+**ALL routes MUST normalize URLs before processing. Apply this middleware right after the request ID and the logger, which run first so that a normalization redirect already carries `X-Request-ID` and gets its log entry.**
 
 ```go
 // URLNormalizeMiddleware normalizes URLs for consistent routing
@@ -24256,16 +24265,16 @@ func URLNormalizeMiddleware(next http.Handler) http.Handler {
 
 ```go
 // Execution order (request flows top to bottom):
-// 1. URLNormalizeMiddleware    - normalize URLs (trailing slash, etc.)
-// 2. RequestIDMiddleware       - attach request ID (must run before Logging so logs include it)
-// 3. PathSecurityMiddleware    - validate paths, block traversal
-// 4. SecurityHeadersMiddleware - add security headers
-// 5. AllowlistMiddleware       - set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
-// 6. BlocklistMiddleware       - IP/domain blocklist check
-// 7. RateLimitMiddleware       - rate limiting
-// 8. GeoIPMiddleware           - country blocking
-// 9. AuthMiddleware            - authentication
-// 10. LoggingMiddleware        - log requests (after RequestID so logs carry the request_id)
+// 1. RequestIDMiddleware       - attach request ID (first: every response carries it, redirects included)
+// 2. LoggingMiddleware         - log requests (outermost after RequestID: a request answered by a later layer is still logged with its request_id)
+// 3. URLNormalizeMiddleware    - normalize URLs (trailing slash, etc.)
+// 4. PathSecurityMiddleware    - validate paths, block traversal
+// 5. SecurityHeadersMiddleware - add security headers
+// 6. AllowlistMiddleware       - set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
+// 7. BlocklistMiddleware       - IP/domain blocklist check
+// 8. RateLimitMiddleware       - rate limiting
+// 9. GeoIPMiddleware           - country blocking
+// 10. AuthMiddleware           - authentication
 ```
 
 ### No JavaScript-Disabled Broken State
@@ -27995,7 +28004,7 @@ Preferences aren't tied to identity — any two guests who set the same `theme`/
 
 | No. | Rule | Exact behavior |
 |-----|------|----------------|
-| 1 | **Exportable set** | `theme`, `lang`, and every `{project_name}_pref_{key}` cookie. Nothing else, ever: not `cookie_consent`, `ccpa_opt_out`, `{project_name}_build`, session/CSRF cookies, or any credential cookie. A request parameter outside the set is **ignored** (reported in `ignored`), never applied. Control fields (the CSRF token, `code`, `redirect`, `action`, `consent_form`, `consent_preferences`, `consent_analytics`, `ccpa_opt_out`) are not preferences and never appear in `ignored`; the consent and CCPA fields are writable only through rule 17 and are never exported or imported |
+| 1 | **Exportable set** | `theme`, `lang`, and every `{project_name}_pref_{key}` cookie. Nothing else, ever: not `cookie_consent`, `ccpa_opt_out`, `{project_name}_build`, session/CSRF cookies, or any credential cookie. A request parameter outside the set is **ignored** (reported in `ignored`), never applied. Control fields (the CSRF token, `code`, `redirect`, `action`, `consent_form`, `consent_preferences`, `consent_analytics`, `ccpa_opt_out`) are not preferences and never appear in `ignored`; the consent and CCPA fields are writable only through rule 17 and are never exported or imported. `cookie_consent` is NOT a control field: a parameter of that name is outside the set like any other excluded name, so it IS reported in `ignored` (the example below shows it) and never applied |
 | 2 | **Canonical query** | `theme` and `lang` always present (effective value: the cookie, else the default), then each app preference only when its cookie is set and valid. Keys sorted ascending (bytewise); encoded as `application/x-www-form-urlencoded`. Example: `lang=fr&{project_name}_pref_sort=name&theme=dark`. The same preferences always produce the same string |
 | 3 | **Full URL** | `{origin}/server/preferences/sync/import?{canonical query}`; `{origin}` is resolved per request by the URL-resolution rules (PART 8 → "Resolution Order"), never a cached value |
 | 4 | **Short code** | `base64url` (RFC 4648 §5 URL-safe alphabet) of the UTF-8 canonical query, **no padding**. Decoders MUST accept padded and unpadded input |
@@ -49615,10 +49624,9 @@ func RegisterAdminRoutes(r *mux.Router) {
 
 | Feature | Description |
 |---------|-------------|
-| Collapsible | Click section header to expand/collapse |
-| Active indicator | Highlight current page |
-| Collapse all | Double-click header to collapse sidebar |
-| Remember state | Persist expanded/collapsed state |
+| Collapsible | Native `<details>` and `<summary>` ("Collapse is native"): click a section header to expand or collapse it, no script |
+| Active indicator | Highlight current page; the section that holds it renders open |
+| State | Not persisted: every page load renders the current page's section open and the others in their default state (a persisted disclosure state would be a server setting with its own contract, and the admin sidebar defines none), and there is no collapse-all gesture |
 | Icons | Each section has icon for quick recognition |
 | Mobile | Hamburger menu, slide-out drawer |
 
@@ -50314,17 +50322,17 @@ Every `Setting` below is a key of the "Configuration Key Reference" (the full do
 
 | Setting | Control | Default | Restart | Description |
 |---------|---------|---------|---------|-------------|
-| `port` | Text | random `64000-64999` saved at the first run (`80` in a container) | ⚠️ Yes | Listen port: one port or `"http,https"`; the saved value is shown, and `64580` in the examples is only an example |
-| `mode` | Dropdown | `production` | ⚠️ Yes | `production` / `development` / `debug` |
-| `fqdn` | Text | (auto) | No | Fully qualified domain name |
-| `address` | Text | `[::]` | ⚠️ Yes | Listen address (`[::]` dual-stack, `0.0.0.0` IPv4 only) |
+| `server.port` | Text | random `64000-64999` saved at the first run (`80` in a container) | ⚠️ Yes | Listen port: one port or `"http,https"`; the saved value is shown, and `64580` in the examples is only an example |
+| `server.mode` | Dropdown | `production` | ⚠️ Yes | `production` / `development` / `debug` |
+| `server.fqdn` | Text | (auto) | No | Fully qualified domain name |
+| `server.address` | Text | `[::]` | ⚠️ Yes | Listen address (`[::]` dual-stack, `0.0.0.0` IPv4 only) |
 
 #### Process Section
 
 | Setting | Control | Default | Restart | Description |
 |---------|---------|---------|---------|-------------|
-| `daemonize` | Toggle | Off | ⚠️ Yes | Detach from terminal on start |
-| `pidfile` | Toggle | On | ⚠️ Yes | Create PID file |
+| `server.daemonize` | Toggle | Off | ⚠️ Yes | Detach from terminal on start |
+| `server.pid` | Toggle | On | ⚠️ Yes | Create PID file |
 
 #### Branding Section (`/server/{admin_path}/branding`)
 
