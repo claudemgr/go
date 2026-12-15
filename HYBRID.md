@@ -32466,11 +32466,6 @@ Language is detected automatically and changed in Preferences. It is never a hea
     "third_party": {
       "services": []
     },
-    "ccpa": {
-      "applicable": false,
-      "opt_out_url": "/server/privacy#ccpa-opt-out",
-      "user_opted_out": false
-    },
     "content": {
       "consent_message": "...",
       "data_usage": "..."
@@ -32485,8 +32480,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 - `cookies.analytics.description`: From `GetAnalyticsDescription(lang)`: the translated analytics description plus the sold or not-sold suffix
 - `content.consent_message`: From `GetConsentMessage()` (returns sold/not-sold message)
 - `content.data_usage`: From `GetDataUsageContent()` (returns sold/not-sold content)
-- `ccpa.applicable`: `true` only when `privacy.data.sold = true` (the opt-out UI is only shown then; when it is `false` the page shows the "we do not sell" notice and no control)
-- `ccpa` object: only included in the response when `privacy.data.sold = true`; `ccpa.user_opted_out` reflects the server-side check of the `ccpa_opt_out` cookie
+- `ccpa` object: included in the response ONLY when `privacy.data.sold = true`, and then `ccpa.applicable` is always `true` and `ccpa.user_opted_out` reflects the server-side check of the `ccpa_opt_out` cookie; when nothing is sold the object is omitted (the sample above, with `summary.data_sold` false, has none) and the page shows the "we do not sell" notice and no control. Example when sold: `"ccpa": { "applicable": true, "opt_out_url": "/server/privacy#ccpa-opt-out", "user_opted_out": false }`
 - `extension`: The sanitized `branding.content.privacy` extension for the request's language, from `operatorHTML(r, "privacy")`; `""` when there is none
 
 **Note:** The `tracking` and `third_party.services` fields are populated based on `tracking` config. If no tracking is configured, they remain empty.
@@ -43553,6 +43547,10 @@ docker:build:
         --label "org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --label "org.opencontainers.image.source=${CI_PROJECT_URL}" \
         --label "org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --label "maintainer={maintainer_name} <{maintainer_email}>" \
+        --label "org.opencontainers.image.schema-version=${VERSION}" \
+        --label "org.opencontainers.image.vcs-type=Git" \
+        --label "com.github.containers.toolbox=false" \
         --annotation "manifest:org.opencontainers.image.vendor=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.authors=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.title=${PROJECT_NAME}" \
@@ -43565,6 +43563,10 @@ docker:build:
         --annotation "manifest:org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --annotation "manifest:org.opencontainers.image.source=${CI_PROJECT_URL}" \
         --annotation "manifest:org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --annotation "manifest:maintainer={maintainer_name} <{maintainer_email}>" \
+        --annotation "manifest:org.opencontainers.image.schema-version=${VERSION}" \
+        --annotation "manifest:org.opencontainers.image.vcs-type=Git" \
+        --annotation "manifest:com.github.containers.toolbox=false" \
         $TAGS \
         --push \
         .
@@ -43613,6 +43615,10 @@ docker:build:devel:
         --label "org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --label "org.opencontainers.image.source=${CI_PROJECT_URL}" \
         --label "org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --label "maintainer={maintainer_name} <{maintainer_email}>" \
+        --label "org.opencontainers.image.schema-version=${CI_COMMIT_SHA:0:7}" \
+        --label "org.opencontainers.image.vcs-type=Git" \
+        --label "com.github.containers.toolbox=false" \
         --annotation "manifest:org.opencontainers.image.vendor=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.authors=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.title=${PROJECT_NAME}" \
@@ -43625,6 +43631,10 @@ docker:build:devel:
         --annotation "manifest:org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --annotation "manifest:org.opencontainers.image.source=${CI_PROJECT_URL}" \
         --annotation "manifest:org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --annotation "manifest:maintainer={maintainer_name} <{maintainer_email}>" \
+        --annotation "manifest:org.opencontainers.image.schema-version=${CI_COMMIT_SHA:0:7}" \
+        --annotation "manifest:org.opencontainers.image.vcs-type=Git" \
+        --annotation "manifest:com.github.containers.toolbox=false" \
         -t $CI_REGISTRY_IMAGE:devel \
         --push \
         .
@@ -44424,6 +44434,10 @@ pipeline {
                             --label "org.opencontainers.image.url=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --label "org.opencontainers.image.source=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --label "org.opencontainers.image.documentation=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
+                            --label "maintainer={maintainer_name} <{maintainer_email}>" \
+                            --label "org.opencontainers.image.schema-version=${VERSION}" \
+                            --label "org.opencontainers.image.vcs-type=Git" \
+                            --label "com.github.containers.toolbox=false" \
                             --annotation "manifest:org.opencontainers.image.vendor=${PROJECT_ORG}" \
                             --annotation "manifest:org.opencontainers.image.authors=${PROJECT_ORG}" \
                             --annotation "manifest:org.opencontainers.image.title=${PROJECT_NAME}" \
@@ -44436,6 +44450,10 @@ pipeline {
                             --annotation "manifest:org.opencontainers.image.url=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --annotation "manifest:org.opencontainers.image.source=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --annotation "manifest:org.opencontainers.image.documentation=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
+                            --annotation "manifest:maintainer={maintainer_name} <{maintainer_email}>" \
+                            --annotation "manifest:org.opencontainers.image.schema-version=${VERSION}" \
+                            --annotation "manifest:org.opencontainers.image.vcs-type=Git" \
+                            --annotation "manifest:com.github.containers.toolbox=false" \
                             ${tags} \
                             --push \
                             .
@@ -44482,6 +44500,10 @@ pipeline {
                             --label "org.opencontainers.image.url=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --label "org.opencontainers.image.source=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --label "org.opencontainers.image.documentation=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
+                            --label "maintainer={maintainer_name} <{maintainer_email}>" \
+                            --label "org.opencontainers.image.schema-version=${COMMIT_ID}" \
+                            --label "org.opencontainers.image.vcs-type=Git" \
+                            --label "com.github.containers.toolbox=false" \
                             --annotation "manifest:org.opencontainers.image.vendor=${PROJECT_ORG}" \
                             --annotation "manifest:org.opencontainers.image.authors=${PROJECT_ORG}" \
                             --annotation "manifest:org.opencontainers.image.title=${PROJECT_NAME}" \
@@ -44494,6 +44516,10 @@ pipeline {
                             --annotation "manifest:org.opencontainers.image.url=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --annotation "manifest:org.opencontainers.image.source=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --annotation "manifest:org.opencontainers.image.documentation=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
+                            --annotation "manifest:maintainer={maintainer_name} <{maintainer_email}>" \
+                            --annotation "manifest:org.opencontainers.image.schema-version=${COMMIT_ID}" \
+                            --annotation "manifest:org.opencontainers.image.vcs-type=Git" \
+                            --annotation "manifest:com.github.containers.toolbox=false" \
                             -t ${REGISTRY}:devel \
                             --push \
                             .
@@ -46693,6 +46719,8 @@ LANG=es_ES.UTF-8 {project_name}-cli --help
 
 **Every project ships `docs/translating.md` (ReadTheDocs page, linked from `CONTRIBUTING`/README) with the content of this section, so a translator can contribute without reading the code. `en.json` is the single source: translators never edit it, they translate it.**
 
+**The guide describes the workflow, never an attribution.** `docs/translating.md` states how translations are produced (an AI drafts, humans refine) as process documentation, exactly as this section does; it never carries an AI credit, a per-language or per-file "translated by" line for an AI, or any other AI attribution (PART 0 → "NEVER"). The credits it keeps are the human translators and reviewers, by name or handle as they choose.
+
 | Topic | Rule |
 |-------|------|
 | **Who and how** | AI first, humans refine. A developer is usually fluent in one language (often English or their native one) and perhaps a second, so the AI assistant writes the translations in every supported language it is fluent in, and a human translator corrects them whenever they notice a problem. Anyone may also translate or fix a language by hand: open a pull request (or send the file to the maintainer) containing ONE locale file `{lang}.json`, plus the registry/config lines from "Adding New Languages" for a new language. Updating an existing language is the same: edit that language's file only (a translator who wants credit adds their name to that file's `meta.translators`; the maintainer updates the `docs/translating.md` credits and the README at merge) |
@@ -47531,21 +47559,17 @@ type TorConfig struct {
 
     // Outbound network settings
     UseNetwork bool `yaml:"use_network" json:"use_network"`
-
-
-
-
 }
 
 // DefaultTorConfig returns the default Tor configuration
 func DefaultTorConfig() TorConfig {
     return TorConfig{
-        // auto-detect
-        Binary:                    "",
-        Expose:                    false,
-        ContactEmail:              "",
-        UseNetwork:                false,
-        // default 100GB per month
+        Enabled:      true,
+        // empty = auto-detect
+        Binary:       "",
+        Expose:       false,
+        ContactEmail: "",
+        UseNetwork:   false,
     }
 }
 
@@ -48041,7 +48065,7 @@ HiddenServiceExportCircuitID haproxy
 | `HiddenServiceMaxStreams {max_streams_per_circuit}` | a fixed value (100) | Streams one rendezvous circuit may carry |
 | `HiddenServiceMaxStreamsCloseCircuit {0 or 1}` | a fixed value (true → 1) | Close the circuit when the stream limit is exceeded, instead of dropping the extra stream |
 
-**Interpolation:** every value in the generated torrc is a fixed value ("Fixed Values") or the `tor.*` setting named in the table above, and is written as a plain literal (integers in decimal); no `{name}` placeholder is ever left in the file. The four settings that map to Tor options are: `circuit_timeout` → `CircuitBuildTimeout` (with `LearnCircuitBuildTimeout 0`), `max_streams_per_circuit` → `HiddenServiceMaxStreams`, `close_circuit_on_stream_limit` → `HiddenServiceMaxStreamsCloseCircuit`, and `num_intro_points` → `HiddenServiceNumIntroductionPoints`.
+**Interpolation:** every value in the generated torrc is a fixed value ("Fixed Values") or follows from `tor.use_network` (the SOCKS lines), and is written as a plain literal (integers in decimal); no `{name}` placeholder is ever left in the file. The circuit cap, circuit build timeout, introduction points, stream limit and stream-limit behavior in the table above are constants and are never read from a configuration key.
 
 **Runtime Port Detection:**
 - Ports are NEVER hardcoded or saved - always detected at runtime
@@ -51129,7 +51153,7 @@ Setup writes every choice to the file that supplies that key, which on a fresh i
 | `/api/{api_version}/server/{admin_path}/metrics` | GET | Get the `metrics.*` settings the Metrics page edits |
 | `/api/{api_version}/server/{admin_path}/metrics` | PATCH | Update those settings (validated; `400 VALIDATION_FAILED` otherwise); the page form is `POST /server/{admin_path}/metrics` |
 | `/api/{api_version}/server/{admin_path}/ssl/renew` | POST | Force renewal of an app-managed certificate (`{config_dir}/ssl/letsencrypt/{fqdn}/`); a system-managed (`/etc/letsencrypt`) or user-managed local certificate is not renewed by the app and answers `409 CONFLICT` naming the source. The renewal is synchronous (bounded by 60 seconds): `200` with `{ "renewed": true, "expires_at": "RFC 3339" }`, or `502 RENEWAL_FAILED` with the ACME error class (never provider secrets); the failure also fires the `ssl_renewal_failed` event |
-| `/api/{api_version}/server/{admin_path}/ssl/dns-credentials` | GET | The DNS-01 credential status: `{ "provider": "cloudflare", "variables": [ { "name": "CF_DNS_API_TOKEN", "set": true } ], "validated_at": "…" | null }`: the NAMES of the variables that are configured (`set: true`) and, for a provider of the form-prefill table, its known names that are not set yet (`set: false`); lego publishes no runtime field list, so the list is never claimed to be complete; never a value |
+| `/api/{api_version}/server/{admin_path}/ssl/dns-credentials` | GET | The DNS-01 credential status: `{ "provider": "cloudflare", "variables": [ { "name": "CF_DNS_API_TOKEN", "set": true } ], "validated_at": "…" }` (`validated_at` is `null` until a credential check has passed): the NAMES of the variables that are configured (`set: true`) and, for a provider of the form-prefill table, its known names that are not set yet (`set: false`); lego publishes no runtime field list, so the list is never claimed to be complete; never a value |
 | `/api/{api_version}/server/{admin_path}/ssl/dns-credentials` | PATCH | Write-only credentials: body `{ "credentials": { "CF_DNS_API_TOKEN": "…" }, "clear": false, "admin_token": "…" }`. Needs the admin token, re-entered (the sensitive-operation flow); an omitted name is unchanged, `null` removes one, `clear: true` removes all; values are plain strings of at most 4096 characters, and any name matching `^[A-Z][A-Z0-9_]{0,63}$` is accepted (lego decides which names matter, there is no provider catalog); a malformed name or a missing `dns_provider` answers `422`. After saving, the provider is constructed as in the Validation rule (no DNS record is touched) and a variable that lego reports missing or invalid comes back in a `warnings` list as its NAME only. The values are stored encrypted in `secrets.yml` exactly as the DNS-01 credential contract says, are never echoed or logged, and the audit event `config.updated` names the changed variable names only. A change clears `validated_at`. Answers `200 { "saved": true, "variables": [ { "name": "…", "set": true } ], "warnings": [] }` with no values |
 | `/api/{api_version}/server/{admin_path}/security/ratelimit` | GET | Get rate limit settings |
 | `/api/{api_version}/server/{admin_path}/security/ratelimit` | PATCH | Update rate limit settings |
