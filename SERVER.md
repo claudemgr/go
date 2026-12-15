@@ -5789,7 +5789,7 @@ curl -L https://api.example.com/server/healthz
 | **No AI/ML** | Smart logic only, no machine learning |
 | **Concise Responses** | Short, descriptive, and helpful |
 | **Everything Configurable** | ALL settings MUST be configurable via admin WebUI |
-| **Live Reload** | Configuration changes apply without restart (file-watch hot-reload), except the restart-required settings of "Smart Config Reload" (listen port and address, `ssl.*` (the TLS listener keys, not `ssl.letsencrypt.*`), `db.*`, the five directory keys (`config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`), `server.daemonize`, `server.pid`, `log.audit.group`, `log.audit.file`), which the admin panel reports and which apply at the next start |
+| **Live Reload** | Configuration changes apply without restart (file-watch hot-reload), except the restart-required settings of "Smart Config Reload" (listen port and address, `ssl.*` (the TLS listener keys, not `ssl.letsencrypt.*`), `db.*`, the directory keys (`config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`, `cli.binary_download.dir`), `server.daemonize`, `server.pid`, `log.audit.group`, `log.audit.file`), which the admin panel reports and which apply at the next start |
 | **Closed catalogue** | Every configuration key and every event named anywhere in this document has ONE definition: its schema (type and allowed values), default, validation and reload rule, consumer, and delivery policy (log level, and the email opt-in key with its default). An example, a matrix, a template list or a locale file never introduces a key or an event and never contradicts that definition; a project that finds one that does, logs it against the template and does not implement it until the template is reconciled |
 | **Built-in Scheduler** | NEVER use cron, Task Scheduler, or external schedulers (PART 19) |
 
@@ -5837,7 +5837,7 @@ Not every project needs admin UI extensions - it depends on the project's nature
 | **Hot reload** | Application watches for config changes and reloads |
 | **Graceful** | In-flight requests complete before new config applies |
 | **Feedback** | User sees confirmation that changes are active |
-| **Exceptions** | The restart-required settings of "Smart Config Reload" (`server.port`, `server.address`, `ssl.*` (the TLS listener keys, not `ssl.letsencrypt.*`), `server.daemonize`, `server.pid`, the five directory keys (`config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`), `db.*`, `log.audit.group`, `log.audit.file`) apply at the next start, with a clear warning; the graceful-reload settings apply without downtime |
+| **Exceptions** | The restart-required settings of "Smart Config Reload" (`server.port`, `server.address`, `ssl.*` (the TLS listener keys, not `ssl.letsencrypt.*`), `server.daemonize`, `server.pid`, the directory keys (`config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`, `cli.binary_download.dir`), `db.*`, `log.audit.group`, `log.audit.file`) apply at the next start, with a clear warning; the graceful-reload settings apply without downtime |
 
 **What MUST live reload:**
 - Branding (title, tagline, description)
@@ -8834,7 +8834,7 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `data.dir` | `{data_dir}` | Data directory (`--data`, then `DATA_DIR`, then this key) |
-| `data.cve.source` | `"https://services.nvd.nist.gov/rest...` | NVD (NIST National Vulnerability Database) |
+| `data.cve.source` | `"https://services.nvd.nist.gov/rest/json/cves/2.0"` | NVD (NIST National Vulnerability Database) |
 | `data.cve.api_key` | `""` | Optional NVD API key (secret) |
 | `data.trivy.enabled` | `false` | Aqua Trivy vulnerability database (optional, for container scanning) |
 | `data.trivy.source` | `"ghcr.io/aquasecurity/trivy-db:2"` | Trivy database source (OCI layer, schema version 2) |
@@ -8880,7 +8880,7 @@ metrics:
 | `db.cache.path` | `{data_dir}/db/cache.db` | Local SQLite mirror file kept beside a remote primary database |
 | `db.cache.sync_interval` | `30s` | How often the mirror pulls changes from the remote |
 | `db.cache.max_age` | `1h` | Mirror age after which a read goes to the remote while it is reachable |
-| `db.replicas` | `- name: mariadb-1 driver: mysql url...` | Downstream replicas (optional) |
+| `db.replicas` | `[]` | Downstream replicas (optional); each entry has `name`, `driver`, `url` and `read_only` ("Downstream replicas") |
 | `db.sync.enabled` | `true` | Auto-sync between all databases |
 | `db.sync.interval` | `5s` | Sync check interval |
 | `db.pool.max_open` | `25` | Max open connections |
@@ -8902,7 +8902,7 @@ metrics:
 | `log.error.file` | `error.log` | Error log file name inside `log.dir` |
 | `log.custom` | `""` | Format string used when a kind's `type` is `custom` |
 | `log.rotate` | `weekly,50MB` | Rotation policy for every log: `{daily\|weekly\|monthly}[,{size}]` |
-| `log.keep` | `none` | Rotated files kept; `none` keeps what the rotation policy leaves |
+| `log.keep` | `none` | Rotated files kept: `none` deletes each file right after rotation, `N` keeps N files, `Nd`, `Nw` and `Nm` keep files for N days, weeks or months ("Retention Options") |
 | `log.access.rotate` | `monthly` | Rotation policy of the access log, overriding `log.rotate` |
 | `log.server.type` | `text` | Server log format |
 | `log.error.type` | `text` | Error log format |
@@ -8923,8 +8923,8 @@ metrics:
 | `log.syslog.tls_ca_file` | `""` | CA bundle for the syslog server |
 | `log.syslog.tls_client_cert_file` | `""` | Client certificate for mutual TLS to syslog |
 | `log.syslog.tls_client_key_file` | `""` | Client key for mutual TLS to syslog |
-| `log.audit.file` | `audit.log` | Audit log file name inside `log.dir` |
-| `log.audit.keep` | `none` | none, N, Nd, Nw, Nm |
+| `log.audit.file` | `audit.log` | Audit log file name inside `log.dir`: 1–64 characters of `[A-Za-z0-9._-]`; a name that ends in `.anchor` or equals another log file of the server (`server.log`, `access.log`, `error.log`, `security.log`, `debug.log`) is invalid, because the anchor `{stem}.anchor` or the other stream would share the file |
+| `log.audit.keep` | `none` | none, N, Nd, Nw, Nm, or `forever` (never deleted) ("Audit Log Retention") |
 | `log.audit.group` | `""` | System mode: an existing group that may read the audit log; empty = none |
 | `log.audit.mask_usernames` | `false` | Mask user names in logs (e-mail addresses are always masked) |
 | `log.audit.include_user_agent` | `true` | Add the User-Agent to audit entries |
@@ -8956,8 +8956,8 @@ metrics:
 | `metrics.grafana.token` | `""` | Bearer token for Grafana scrapes (secret) |
 | `metrics.include_system` | `true` | Include system metrics (CPU, memory, disk) |
 | `metrics.include_runtime` | `true` | Include runtime metrics |
-| `metrics.duration_buckets` | `[0.001, 0.005, 0.01, 0.025, 0.05, 0...` | Histogram buckets for request duration (seconds) |
-| `metrics.size_buckets` | `[100, 1000, 10000, 100000, 1000000,...` | Histogram buckets for request size (bytes) |
+| `metrics.duration_buckets` | `[0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]` | Histogram buckets for request duration (seconds) |
+| `metrics.size_buckets` | `[100, 1000, 10000, 100000, 1000000, 10000000]` | Histogram buckets for request size (bytes) |
 
 #### `ssl.*`: TLS
 
@@ -9006,7 +9006,7 @@ metrics:
 |-----|---------|-------------|
 | `compression.enabled` | `true` | Compress responses (gzip, brotli) when the client accepts it |
 | `compression.level` | `5` | Compression level 1-9 |
-| `compression.types` | `- text/html - text/css - text/javas...` | MIME types to compress |
+| `compression.types` | `[text/html, text/css, text/javascript, application/json, application/xml]` | MIME types to compress |
 
 #### `web.*`: Web
 
@@ -9043,7 +9043,7 @@ metrics:
 | `web.csp.reports_sample_rate` | `1.0` | Share of CSP violation reports that are stored, `0.0` to `1.0` |
 | `web.robots.allow` | `- / - /api` | `robots.txt` Allow lines |
 | `web.robots.deny` | `- /server/{admin_path}` | `robots.txt` Disallow lines |
-| `web.security.report_url` | `"https://github.com/{project_org}/{...` | Primary contact — GitHub private vulnerability reporting |
+| `web.security.report_url` | `"https://github.com/{project_org}/{project_name}/security/advisories/new"` | Primary contact — GitHub private vulnerability reporting |
 | `web.security.keyservers` | `- keys.openpgp.org` | PGP keyservers the security key is published to |
 | `web.security.expires` | `"{1year}"` | Auto-calculated 1 year from generation |
 | `web.llms.include_endpoints` | `true` | Auto-generate endpoint list from routes |
@@ -9098,7 +9098,7 @@ metrics:
 | `security.tokens.default_expiry` | `0` | Expiry given to a new token; `0` = never expires (allowed, and the default) |
 | `security.tokens.max_expiry` | `365d` | Longest expiry a token may be given when it has one; a token with no expiry (`0`) is not capped |
 | `security.tokens.rotation_reminder` | `90d` | Remind admin to rotate after 90 days |
-| `security.allowlist` | `# IPv4 - cidr: 10.0.0.0/8 descripti...` | IPs and CIDR ranges that bypass blocklists and country blocking |
+| `security.allowlist` | `[]` | IPs and CIDR ranges that bypass blocklists and country blocking (the entries of the configuration example are illustrative, never defaults) |
 | `security.blocklists.auto_update` | `true` | Auto-update all enabled blocklists on schedule |
 | `security.blocklists.action` | `reject` | Action when a blocked IP connects reject = return 403 Forbidden drop = close connection silently (no response) |
 | `security.blocklists.log_blocked` | `true` | Log blocked requests |
@@ -9192,11 +9192,11 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `auth.oidc.enabled` | `false` | OIDC family switch; each provider also has `enabled` |
-| `auth.oidc.providers` | `- name: authentik display_name: "Lo...` | OIDC providers (list) |
+| `auth.oidc.providers` | `[]` | OIDC providers (list) (the providers of the configuration example are illustrative) |
 | `auth.ldap.enabled` | `false` | LDAP family switch; each provider also has `enabled` |
-| `auth.ldap.providers` | `- name: corp display_name: "Corpora...` | LDAP providers (list) |
+| `auth.ldap.providers` | `[]` | LDAP providers (list) (the providers of the configuration example are illustrative) |
 | `auth.saml.enabled` | `false` | SAML family switch; each provider also has `enabled` |
-| `auth.saml.providers` | `- name: okta display_name: "Login w...` | SAML providers (list) |
+| `auth.saml.providers` | `[]` | SAML providers (list) (the providers of the configuration example are illustrative) |
 
 #### `notify.*`: Notifications
 
@@ -9259,7 +9259,7 @@ metrics:
 | `contact.abuse.webhooks_generic` | `""` | Generic webhook URL for abuse contact messages |
 | `contact.dpo.name` | `""` | Data protection officer name |
 | `contact.dpo.email` | `""` | Data protection officer e-mail |
-| `contact.general.email` | `""` | General contact e-mail; empty = none |
+| `contact.general.email` | `""` | General contact e-mail; empty means there is no PUBLIC general address (`{api_contact}` is omitted and the privacy page's DPO fallback shows no address) while delivery to the `general` recipient still goes to `contact.admin.email` ("Resolution Order Per Role") |
 | `contact.general.webhooks_telegram` | `""` | Telegram webhook URL for general contact messages |
 | `contact.general.webhooks_discord` | `""` | Discord webhook URL for general contact messages |
 | `contact.general.webhooks_slack` | `""` | Slack webhook URL for general contact messages |
@@ -9307,12 +9307,10 @@ metrics:
 | `scheduler.backup_hourly.enabled` | `false` | Run the backup hourly task |
 | `scheduler.custom_domain_verification.enabled` | `true` | Run the custom domain verification task |
 | `scheduler.custom_domain_verification.schedule` | `"*/15 * * * *"` | Cron expression or `@every {duration}` |
-| `scheduler.custom_domain_verification.description` | `"Retry pending domain verifications"` | Task description shown on the admin Scheduler page |
 | `scheduler.custom_domain_ssl_renewal.enabled` | `true` | Run the custom domain ssl renewal task |
 | `scheduler.custom_domain_ssl_renewal.schedule` | `"0 4 * * *"` | Cron expression or `@every {duration}` |
 | `scheduler.custom_domain_cleanup.enabled` | `true` | Run the custom domain cleanup task |
 | `scheduler.custom_domain_cleanup.schedule` | `"0 5 * * *"` | Cron expression or `@every {duration}` |
-| `scheduler.custom_domain_cleanup.description` | `"Remove unverified domains after TTL"` | Task description shown on the admin Scheduler page |
 | `scheduler.database_check.enabled` | `true` | Run the database check task |
 | `scheduler.database_check.schedule` | `"@every 1m"` | Cron expression or `@every {duration}` |
 | `scheduler.disk_check.enabled` | `true` | Run the disk check task |
@@ -9414,13 +9412,13 @@ metrics:
 |-----|---------|-------------|
 | `privacy.data.sold` | `false` | Declare that user data is sold (true selects the sale notice) |
 | `privacy.data.stored_on_server` | `true` | Where is user data stored? All data on this server (not third-party cloud) |
-| `privacy.data.sharing` | `- condition: "analytics" when: "Tra...` | When data MAY be shared with third parties |
-| `privacy.retention.period` | `"Account data is retained while you...` | How long user data is kept (shown on privacy page) |
+| `privacy.data.sharing` | `[{condition: analytics, when: "Tracking configured (tracking.type set) AND user consents", data: "Anonymized: page views, browser type, country"}, {condition: email, when: "SMTP configured for sending emails", data: "Email address, message content"}, {condition: user_initiated, when: "User explicitly shares content (social buttons, exports)", data: "Whatever user chooses to share"}]` | When data MAY be shared with third parties |
+| `privacy.retention.period` | `"Account data is retained while your account is active. Upon account deletion, all personal data is permanently deleted within 30 days. Anonymized analytics data may be retained for up to 12 months."` | How long user data is kept (shown on privacy page) |
 | `privacy.retention.export_available` | `true` | Can users export their data? |
 | `privacy.retention.deletion_available` | `true` | Can users delete their account? |
 | `privacy.consent.show_until_acknowledged` | `true` | Show the banner until the visitor acts |
-| `privacy.consent.message` | `"In accordance with the EU GDPR law...` | Non-essential cookies and tracking are OPT-IN |
-| `privacy.consent.message_if_sold` | `"In accordance with the EU GDPR law...` | Banner message when `privacy.data.sold` is `true` (dynamic) |
+| `privacy.consent.message` | `"In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data is stored on our servers and is never sold."` | Non-essential cookies and tracking are OPT-IN |
+| `privacy.consent.message_if_sold` | `"In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data may be shared with or sold to third parties as described in our Privacy Policy."` | Banner message when `privacy.data.sold` is `true` (dynamic) |
 | `privacy.consent.policy_text` | `"Privacy Policy"` | Privacy policy link |
 | `privacy.consent.policy_url` | `"/server/privacy"` | Privacy policy URL |
 | `privacy.consent.policy_version` | `"1"` | Policy version recorded with every consent event |
@@ -9462,7 +9460,7 @@ metrics:
 |-----|---------|-------------|
 | `third_party.maps.enabled` | `false` | The project's source sets the default |
 | `third_party.maps.provider` | `openstreetmap` | openstreetmap or custom |
-| `third_party.maps.tile_url` | `"https://tile.openstreetmap.org/{z}...` | Map tile URL template |
+| `third_party.maps.tile_url` | `"https://tile.openstreetmap.org/{z}/{x}/{y}.png"` | Map tile URL template |
 | `third_party.maps.attribution` | `"© OpenStreetMap contributors"` | Map attribution text |
 | `third_party.maps.proxy` | `false` | `true`: the server fetches the tiles and no browser contacts the provider (required for Tor and I2P visitors) |
 | `third_party.maps.geocoder_url` | `"https://nominatim.openstreetmap.org"` | Geocoder URL |
@@ -9517,7 +9515,7 @@ metrics:
 | `page.contact.captcha` | `simple` | Captcha type: `simple`, `recaptcha` or `hcaptcha` |
 | `page.contact.captcha_site_key` | `""` | Provider keys, required only for recaptcha and hcaptcha (ignored for simple) |
 | `page.contact.captcha_secret_key` | `""` | Captcha secret (secret) |
-| `page.contact.success_message` | `"Thank you for your message. We'll ...` | Success message after form submission |
+| `page.contact.success_message` | `"Thank you for your message. We'll respond soon."` | Success message after form submission |
 | `page.help.content` | `""` | Help page content (markdown supported) Project-specific - must be defined per application |
 | `page.help.mcp` | `""` | MCP help section (#project), appended after the base MCP help sections |
 
@@ -9539,7 +9537,7 @@ metrics:
 | `features.custom_domains.allow_subdomain` | `true` | Allow subdomains |
 | `features.custom_domains.allow_wildcard` | `false` | Allow wildcard domains |
 | `features.custom_domains.verification_ttl` | `24h` | Verification token lifetime |
-| `features.custom_domains.reserved` | `- "localhost" - "*.local" - "*.test...` | Domains that cannot be used (list) |
+| `features.custom_domains.reserved` | `["localhost", "*.local", "*.test", "*.example", "*.invalid"]` | Domains that cannot be used (list) |
 | `features.custom_domains.blocked_patterns` | `- ".*\\.(gov\|mil\|edu)$"` | Domain regexes that cannot be used (list) |
 
 #### `debug.*`: Debug
@@ -9684,7 +9682,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 **Database part (legacy secrets).** The legacy secret keys that the table imports into `app_secrets` are handled after the database is open and its schema is applied, before any listener starts: for each such key the server inserts the row when it is missing, in one transaction, and only after that commit removes the key from the file it was found in (the same `.bak` copy and atomic rewrite). A crash between the two leaves the key in the file and the row in the database; the next start finds the row present and only removes the file key, and a file value never overrides an existing row.
 
-**Scheduler tasks.** A task `scheduler.{id}` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`; the lock lease is twice the configured timeout with a 10-minute minimum) (backup retention is NOT a task key: it lives only in `backup.retention`, PART 22). Any other per-task key is ignored with ONE warning, and a built-in task that keeps its default values need not appear in any file.
+**Scheduler tasks.** A task `scheduler.{id}` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`; the lock lease is twice the configured timeout with a 10-minute minimum) (backup retention is NOT a task key: it lives only in `backup.retention`, PART 22). A task's description (shown on the admin Scheduler page) is built-in metadata of the task, never a key. Any other per-task key is ignored with ONE warning, and a built-in task that keeps its default values need not appear in any file.
 
 **Layout.** A file the server creates lists sections and keys in the order this specification lists them; a file it edits keeps its own order, so a change never reshuffles a file and diffs stay small.
 
@@ -10700,19 +10698,19 @@ Before proceeding, confirm you understand:
 
 ### pprof Endpoints
 
-| Endpoint | Purpose |
-|----------|---------|
-| `/debug/pprof` | Index page with all profiles (no trailing slash, like every route; `pprof.Index` renders the index for the slash-free path and the URL normalizer rewrites `/debug/pprof/` to it) |
-| `/debug/pprof/heap` | Heap memory profile |
-| `/debug/pprof/goroutine` | Goroutine stack traces |
-| `/debug/pprof/allocs` | Memory allocation profile |
-| `/debug/pprof/block` | Blocking profile |
-| `/debug/pprof/mutex` | Mutex contention profile |
-| `/debug/pprof/threadcreate` | Thread creation profile |
-| `/debug/pprof/cmdline` | Command line arguments |
-| `/debug/pprof/profile` | CPU profile (30s default) |
-| `/debug/pprof/symbol` | Symbol lookup |
-| `/debug/pprof/trace` | Execution trace |
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/debug/pprof` | GET | Index page with all profiles (no trailing slash, like every route; `pprof.Index` renders the index for the slash-free path and the URL normalizer rewrites `/debug/pprof/` to it) |
+| `/debug/pprof/heap` | GET | Heap memory profile |
+| `/debug/pprof/goroutine` | GET | Goroutine stack traces |
+| `/debug/pprof/allocs` | GET | Memory allocation profile |
+| `/debug/pprof/block` | GET | Blocking profile |
+| `/debug/pprof/mutex` | GET | Mutex contention profile |
+| `/debug/pprof/threadcreate` | GET | Thread creation profile |
+| `/debug/pprof/cmdline` | GET | Command line arguments |
+| `/debug/pprof/profile` | GET | CPU profile (30s default) |
+| `/debug/pprof/symbol` | GET, POST | Symbol lookup (`GET` for the status line, `POST` to look up the addresses of the body, as the standard handler defines) |
+| `/debug/pprof/trace` | GET | Execution trace |
 
 **Credentials and pprof.** The profiles served here are statistical (allocation sites, sizes, stack frames, counts): none contains heap contents, so none can expose a credential value, and the "always redacted in dumps" rule is met without a sanitizing layer. Two things need care and are fixed by this template: `/debug/pprof/cmdline` and the `cmdline` entry of `/debug/vars` print the process arguments, so they are replaced by handlers that print only the binary name; and no endpoint produces a heap dump or a core file (`runtime/debug.WriteHeapDump`, `gcore`), the one artifact that would hold credential bytes. Every `/debug/*` request still needs the operator token.
 
@@ -10761,17 +10759,18 @@ func (s *Server) registerDebugRoutes(r chi.Router) {
         r.Use(s.requireOperatorToken)
 
         // pprof endpoints
-        r.HandleFunc("/pprof", pprof.Index)
-        r.HandleFunc("/pprof/cmdline", pprof.Cmdline)
-        r.HandleFunc("/pprof/profile", pprof.Profile)
-        r.HandleFunc("/pprof/symbol", pprof.Symbol)
-        r.HandleFunc("/pprof/trace", pprof.Trace)
-        r.Handle("/pprof/heap", pprof.Handler("heap"))
-        r.Handle("/pprof/goroutine", pprof.Handler("goroutine"))
-        r.Handle("/pprof/allocs", pprof.Handler("allocs"))
-        r.Handle("/pprof/block", pprof.Handler("block"))
-        r.Handle("/pprof/mutex", pprof.Handler("mutex"))
-        r.Handle("/pprof/threadcreate", pprof.Handler("threadcreate"))
+        r.Get("/pprof", pprof.Index)
+        r.Get("/pprof/cmdline", pprof.Cmdline)
+        r.Get("/pprof/profile", pprof.Profile)
+        r.Get("/pprof/symbol", pprof.Symbol)
+        r.Post("/pprof/symbol", pprof.Symbol)
+        r.Get("/pprof/trace", pprof.Trace)
+        r.Get("/pprof/heap", pprof.Handler("heap").ServeHTTP)
+        r.Get("/pprof/goroutine", pprof.Handler("goroutine").ServeHTTP)
+        r.Get("/pprof/allocs", pprof.Handler("allocs").ServeHTTP)
+        r.Get("/pprof/block", pprof.Handler("block").ServeHTTP)
+        r.Get("/pprof/mutex", pprof.Handler("mutex").ServeHTTP)
+        r.Get("/pprof/threadcreate", pprof.Handler("threadcreate").ServeHTTP)
 
         // expvar
         r.Handle("/vars", expvar.Handler())
@@ -12419,7 +12418,7 @@ Run '{project_name} <flag> --help' (for example `--service --help`) for detailed
 | `--backup` | Directory | `/mnt/Backups/{internal_org}/{internal_name}/` (if writable, else `{data_dir}/backup/`) | `/mnt/Backups/{internal_org}/{internal_name}/` if writable, else `~/.local/share/Backups/{internal_org}/{internal_name}/` |
 | `--pid` | File | `/var/run/{internal_org}/{internal_name}/{internal_name}.pid` | `~/.local/share/{internal_org}/{internal_name}/{internal_name}.pid` |
 
-**Note:** `--backup` prefers the system backup dir if writable. Fallback is mode-aware: system mode (started as root) falls back to `{data_dir}/backup/` — never a `$HOME`-derived path; user mode falls back to the user dir. See `GetBackupDir()` in PART 8.
+**Note:** `--backup` prefers the system backup dir if writable. Fallback is mode-aware: system mode (started as root) falls back to `{data_dir}/backup/` — never a `$HOME`-derived path; user mode falls back to the user dir. See `GetBackupDir()` in PART 8. **The fallback applies ONLY to the initial choice of the path** (the one decision made at process start, before any backup exists there): once a path is selected, a later failed write probe as the service user (startup step 8j, or a backup run) never selects another directory, because the existing backups would be orphaned; it logs the one error of step 8j, the backup task reports `backup.failed` with the same detail, and the operator fixes the directory or sets `backup.dir`.
 
 **Directory mode is locked at process start.** System vs user paths are decided ONCE from the EUID at startup, before any privilege drop, and cached for the process lifetime. Never resolve `~` or `$HOME` after the privilege drop — the service account's HOME points at `{data_dir}` (e.g. `/var/lib/{internal_org}/{internal_name}`), so a late `$HOME` lookup nests user-style paths like `.local/share/Backups/` inside the system data dir.
 
@@ -12431,7 +12430,7 @@ Run '{project_name} <flag> --help' (for example `--service --help`) for detailed
 | **Permissions (root)** | Directories: `0755`, Files: `0644`, PID: `0644`, except the private paths below |
 | **Permissions (user)** | Directories: `0700`, Files: `0600`, PID: `0600` |
 | **Backup archives** | Created `0600`, owned by the service identity `{internal_name}:{internal_name}`. A root-run `--maintenance backup` (and any other root write into `{backup_dir}`) chowns every file and directory it creates to the service identity, so the service can later read, verify and prune them. A retention sweep that cannot delete a file logs a WARN with the path and mode, continues, and never fails the backup |
-| **Private paths (root AND user mode)** | Directories `0700` and files `0600`, whoever runs the server, on: `{config_dir}/server.yml`, `{config_dir}/secrets.yml`, `{config_dir}/server.d/` and its drop-ins, `{data_dir}/assets/`, `{config_dir}/ssl/`, `{config_dir}/tor/`, `{config_dir}/i2p/`, `{data_dir}/security/` and `{data_dir}/tor/` INCLUDING `tor/site/`, each with EVERYTHING below it. `secrets.yml` holds `server.token`, the encryption key and every other credential, and an operator may hand-write a secret into `server.yml` or a drop-in until the next start moves it, so those files are private too. Files and directories are CREATED with these modes (never created `0644`/`0755` and fixed later) |
+| **Private paths (root AND user mode)** | Directories `0700` and files `0600`, whoever runs the server, on: `{config_dir}/server.yml`, `{config_dir}/secrets.yml`, `{config_dir}/setup_token.txt` (the setup-token hash, while setup is pending), `{config_dir}/server.d/` and its drop-ins, `{data_dir}/assets/`, `{config_dir}/ssl/`, `{config_dir}/tor/`, `{config_dir}/i2p/`, `{data_dir}/security/` and `{data_dir}/tor/` INCLUDING `tor/site/`, each with EVERYTHING below it. `secrets.yml` holds `server.token`, the encryption key and every other credential, and an operator may hand-write a secret into `server.yml` or a drop-in until the next start moves it, so those files are private too. Files and directories are CREATED with these modes (never created `0644`/`0755` and fixed later) |
 | **Private path enforcement** | `enforcePrivate` runs on every private path at every start, BEFORE the first read of `server.yml` and BEFORE any child process (tor, i2pd) is spawned. A wrong mode is FIXED, never reported as a config load failure; only a path that is neither private nor fixable stops the start, with an error naming the path and its mode (never any content). The unit test builds the tree at `0755`/`0644` and asserts every private path ends `0700`/`0600`, `tor/site` and `server.yml` included |
 | **Windows private ACL (system mode)** | Under `%ProgramData%` the inherited ACL lets `BUILTIN\Users` read, so every private path gets a PROTECTED ACL (inheritance removed) granting Full Control only to `NT SERVICE\{internal_name}` (the service identity), `NT AUTHORITY\SYSTEM` and `BUILTIN\Administrators`, applied to the directory with inheritance to its children (`icacls "{path}" /inheritance:r /grant:r "NT SERVICE\{internal_name}:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"`, or the equivalent `SetNamedSecurityInfo` call). User mode keeps the ACL inherited from `%APPDATA%` and `%LOCALAPPDATA%`, which already is user-only. `enforcePrivate` applies it at every start like the Unix modes |
 | **PID directory (root)** | `/var/run/{internal_org}/{internal_name}/`, one directory per service, `0755`, owned by `{internal_name}:{internal_name}`, created in the root phase (PART 8 startup step 8b) or by the init script before the start. Never a directory shared between services of one org: a service account can then remove only its own PID file on shutdown and can never touch another service's |
@@ -13726,7 +13725,7 @@ The app automatically watches config files and hot-reloads what it can. Settings
 | `ssl.*` except `ssl.letsencrypt.*` | TLS listener must be recreated |
 | `server.daemonize` | Process mode cannot change |
 | `server.pid` | The PID file steps run once at start, before the full configuration loads |
-| `config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir` | The directories are resolved, created and repaired once at start (PART 8 startup steps); the running server never moves to another one |
+| `config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`, `cli.binary_download.dir` | The directories are resolved, created and repaired once at start (PART 8 startup steps); the running server never moves to another one |
 | `db.*` | Connection pool must be recreated |
 | `log.audit.group`, `log.audit.file` | Applied by root at start (PART 8 startup step 8d) before privileges drop; the running server cannot change group ownership or directory modes |
 
@@ -13736,11 +13735,16 @@ The app automatically watches config files and hot-reloads what it can. Settings
 // ConfigManager manages config from the file and, in Cluster Mode only, the remote database (admin WebUI)
 // Changes from either source trigger hot-reload or restart notification
 type ConfigManager struct {
+    // The PART 5 file set: server.yml, every server.d/ drop-in, secrets.yml and the files of {data_dir}/assets/
     configPath      string
+    dropInDir       string
+    secretsPath     string
+    assetsDir       string
     // Cluster Mode: the remote DB is the config source of truth (PART 5); false for single-instance (server.yml only)
     clusterMode     bool
     db              *sql.DB
-    lastFileModTime time.Time
+    // Fingerprint (path, size and modification time of every file of the set) at the last load
+    lastFileSet     string
     // Config version in database
     lastDBVersion   int64
     // True if restart-required settings changed
@@ -13762,17 +13766,18 @@ func (m *ConfigManager) Start() {
     }()
 }
 
-// checkFileChanges watches config file for external edits
+// checkFileChanges watches server.yml, server.d/, secrets.yml and {data_dir}/assets/ for external edits
 func (m *ConfigManager) checkFileChanges() {
-    info, err := os.Stat(m.configPath)
-    if err != nil || info.ModTime() == m.lastFileModTime {
+    stamp, err := fileSetStamp(m.configPath, m.dropInDir, m.secretsPath, m.assetsDir)
+    if err != nil || stamp == m.lastFileSet {
         return
     }
-    m.lastFileModTime = info.ModTime()
+    m.lastFileSet = stamp
 
-    newConfig, err := loadConfigFromFile(m.configPath)
+    // Re-merge every layer of the file set in the PART 5 precedence; a bad file rejects the whole reload (config.reload_rejected) and the running configuration stays
+    newConfig, err := loadMergedConfig(m.configPath, m.dropInDir, m.secretsPath, m.assetsDir)
     if err != nil {
-        log.Printf("Config file parse error: %v", err)
+        log.Printf("Config reload rejected: %v", err)
         return
     }
 
@@ -14983,7 +14988,7 @@ CREATE INDEX IF NOT EXISTS idx_trusted_devices_expires ON trusted_devices(expire
 -- DELETE FROM trusted_devices WHERE expires_at < strftime('%s', 'now');
 ```
 
-**`audit_log` is a queryable mirror, `audit.log` is the authoritative record ("Audit Logging"):** every event is appended to the append-only `audit.log` FIRST (ULID `id`, hash chain, fsync), then inserted into `audit_log` on a best-effort basis; the entry's ULID is kept inside `details` as `audit_id` and the table `id` is only a local row number. A failed insert is logged (`audit.mirror_failed`) and never blocks or drops the event. Rotation of the file deletes no rows, rows are removed only by the retention cleanup, and the file is never edited from the table. When the two disagree the file wins; the table may be dropped at any time and refills from new events.
+**`audit_log` is a queryable mirror, `audit.log` is the authoritative record ("Audit Logging"):** every event is appended to the append-only `audit.log` FIRST (ULID `id`, hash chain, fsync), then inserted into `audit_log` on a best-effort basis; the entry's ULID is kept inside `details` as `audit_id` and the table `id` is only a local row number. A failed insert is logged (`audit.mirror_failed`) and never blocks or drops the event. Rotation of the file deletes no rows, rows are removed only by the retention cleanup, and the file is never edited from the table. When the two disagree the file wins; the table may be dropped at any time and refills from new events. **Mirror retention:** the daily `security_cleanup` task deletes mirror rows older than one horizon, which is not a separate key: `log.audit.keep` when it is an age (`Nd`, `Nw`, `Nm`), 90 days when it is `none` or a file count `N` (the mirror is a query convenience: the file is the record), and never when it is `forever`; the horizon is never shorter than the strictest minimum of the enabled compliance standards (the "Audit log retention (min)" row of the compliance matrix).
 
 
 **Example Config Data (Cluster Mode only: the `srv_config` table of the remote database; values are JSON text; only the SHARED keys live here: the node-local keys stay on each node, and secrets live encrypted in `srv_secrets`, never here, PART 5 "Config Sync"):**
@@ -19086,7 +19091,7 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 | Safe harbor | Good-faith research that follows this policy, avoids privacy violations and service disruption, accesses only what is needed to show the issue and stops when it has done so is authorized, and no legal action will be taken for it |
 | Reporting | A link to `/server/security` |
 
-**Disclosure policy storage.** The operator's policy is ONE shared setting, `web.security.policy`: Markdown text of at most 65,536 bytes, empty by default. Empty (or whitespace only) means the built-in default text above; a non-empty value replaces the whole body, never merges with it. It is an ordinary shared setting (database-backed, written to `server.yml` like any other, replicated across a cluster) and its precedence is the standard configuration order, so a value set in `server.yml` is what the editor shows. The admin editor at `/server/{admin_path}/security/policy` shows the effective Markdown (the built-in text as an editable starting point when the setting is empty) and offers Save and Reset to default. Save validates the size and UTF-8, stores the value and records a `config.updated` audit event naming the key and the byte length, never the text; Reset clears the setting so the built-in default returns. The public page renders the stored value through the same sanitized Markdown renderer as other operator Markdown (raw HTML dropped, external links rendered as text per PART 16), so a stored value never executes anything. `GET /api/{api_version}/server/security/policy` and the admin policy API return the Markdown SOURCE in `policy`, never rendered HTML: the only change is that the `{app_name}` and `{fqdn}` placeholders are filled in (for the default and for an operator value alike). The API does not sanitize the source, so raw HTML in it is returned as text; a client that renders it MUST sanitize it the way the page does.
+**Disclosure policy storage.** The operator's policy is ONE shared setting, `web.security.policy`: Markdown text of at most 65,536 bytes, empty by default. Empty (or whitespace only) means the built-in default text above; a non-empty value replaces the whole body, never merges with it. It is an ordinary shared setting and its precedence is the standard configuration order: on a single instance a save writes `server.yml` like any other setting; in Cluster Mode a save is written to the database first and reaches every node through the generated `server.d/cluster.yml`, never to a node's `server.yml` ("Config Sync"). The editor shows the effective value of that order. The admin editor at `/server/{admin_path}/security/policy` shows the effective Markdown (the built-in text as an editable starting point when the setting is empty) and offers Save and Reset to default. Save validates the size and UTF-8, stores the value and records a `config.updated` audit event naming the key and the byte length, never the text; Reset clears the setting so the built-in default returns. The public page renders the stored value through the same sanitized Markdown renderer as other operator Markdown (raw HTML dropped, external links rendered as text per PART 16), so a stored value never executes anything. `GET /api/{api_version}/server/security/policy` and the admin policy API return the Markdown SOURCE in `policy`, never rendered HTML: the only change is that the `{app_name}` and `{fqdn}` placeholders are filled in (for the default and for an operator value alike). The API does not sanitize the source, so raw HTML in it is returned as text; a client that renders it MUST sanitize it the way the page does.
 
 ### Admin Panel — `/server/{admin_path}/security/`
 
@@ -21011,7 +21016,7 @@ proxy:
 | **Proto** | `X-Forwarded-Proto`, `X-Forwarded-Ssl`, `X-Url-Scheme`, `Front-End-Https` |
 | **Port** | `X-Forwarded-Port`, `X-Real-Port` |
 | **Base path** | `X-Forwarded-Prefix`, `X-Forwarded-Path`, `X-Script-Name` |
-| **Client IP** | `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, `X-Client-IP` (pinned by `client_ip_header`; resolved by the right-to-left walk) |
+| **Client IP** | `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, `X-Client-IP` (the six names `auto` tries in this order; `client_ip_header` may instead pin any ONE header name of 1–64 token characters, and then only that header is read; either way it is resolved by the right-to-left walk) |
 
 All of these headers are supported regardless of proxy vendor (Nginx, Caddy, HAProxy, Traefik, Apache, Cloudflare Tunnels, AWS ALB, etc.). Headers from non-trusted peers are dropped before resolution runs, so an attacker reaching the binary directly cannot inject a forged Host into the learned-origins list.
 
@@ -29505,7 +29510,7 @@ No JS required — the button is a real form submit whose target is the server-c
 
 | Feature | Description |
 |---------|-------------|
-| **Position** | Header, right side, last item |
+| **Position** | Header, right side, the last item of the profile and notification group; the theme toggle (its own button) follows it as the final header action |
 | **Icon** | The avatar the user chose ("Avatar Settings"): the uploaded image when the type is `upload`, otherwise the Gravatar, the default type; the built-in default icon only while neither resolves. `.User.AvatarURL` is that resolved URL |
 | **Size** | 32x32px, circular |
 | **Click** | Opens dropdown menu below icon |
@@ -32888,9 +32893,11 @@ For terminal theme selection, an explicit `tui.theme: dark` or `light` wins. `tu
   current preference (`nextTheme()`, dark → light → auto → dark) - never a
   hardcoded value. This is what makes repeated clicks keep cycling instead of
   only working once.
-- Optional JS gives an instant visual preview on click, but does not prevent
-  the real submit - the form always POSTs so a logged-in user's DB preference
-  is actually persisted
+- Optional JS sends the SAME POST in the background and switches the `<html>`
+  class only AFTER the server accepted it (a successful response whose landing
+  URL carries no `consent_required`); there is no preview before the response.
+  Any other outcome falls back to the plain form submit, so a logged-in user's
+  DB preference is always actually persisted
 - All components (Swagger, GraphQL, admin) switch simultaneously
 
 **Accessibility Requirements:**
@@ -34486,7 +34493,7 @@ func trackingScript(r *http.Request) template.HTML {
 
 **Every public page under `/server/*` — and every sub-page of `/server/preferences/` and `/server/help/` — belongs to one family: the same public chrome, the same page shell, the same components. The separate admin tree is governed by the next rule. A public page that looks or behaves differently from its siblings is a defect, not a design choice.**
 
-**The admin tree `/server/{admin_path}/**` is the one exception to the shared chrome.** "Admin Panel Isolation" is about routes, authentication and sessions, and the admin panel keeps its own layout (`admin.tmpl`, with the admin header and footer, "Admin Layout"): the public header, its navigation and the public footer are not rendered there. The admin panel instead has its own chrome: the Admin Panel Header ("Admin Session Visibility") and the admin sidebar, which collapses behind a hamburger on small screens. "Header and Navigation Conformance" governs only the public header and does not apply to the admin header or sidebar. The admin chrome keeps the accessibility rules of the public one: "Skip to main content" and "Skip to navigation" are the first focusable elements, the header, the sidebar (`<nav>` with an `aria-label`), `<main id="main-content" class="site-main">` and the footer are landmarks, theme colors come from the shared CSS custom properties, and it needs no JavaScript to navigate. Inside `<main>` the page shell, the shared components and classes and the accessibility rules apply unchanged: `.page-header` with one `<h1 class="page-title">`, `.section-card`, skip links as the first focusable elements, no inline style or script, and a page usable without JavaScript.
+**The admin tree `/server/{admin_path}/**` is the one exception to the shared chrome.** "Admin Panel Isolation" is about routes, authentication and sessions, and the admin panel keeps its own layout (`admin.tmpl`, with the admin header and footer, "Admin Layout"): the public header, its navigation and the public footer are not rendered there. The admin panel instead has its own chrome: the Admin Panel Header ("Admin Session Visibility") and the admin sidebar, which collapses behind a hamburger on small screens. "Header and Navigation Conformance" governs only the public header and does not apply to the admin header or sidebar. The admin chrome keeps the accessibility rules of the public one: "Skip to main content" and "Skip to navigation" are the first focusable elements, the header, the sidebar (`<nav>` with an `aria-label`), `<main id="main-content" class="site-main">` and the footer are landmarks, theme colors come from the shared CSS custom properties, and it needs no JavaScript to navigate. Inside `<main>` the page shell, the shared components and classes and the accessibility rules apply unchanged: `.page-header` with one `<h1 class="page-title">`, `.section-card`, skip links as the first focusable elements, no inline style or script, and a page usable without JavaScript. **Panels versus cards in the admin content area.** A grid of self-contained blocks, such as the Dashboard's stat and status blocks, is a `.grid` of `.panel` ("Panels": 20 rem minimum, `.panel--wide` for a full-row block) and each `.panel` is that grid's card; every other content block of an admin page is a `.section-card`. A `.panel` never sits inside a `.section-card` and the reverse, so the card rule of the page shell (one concern per `.section-card`, each with its `<h2>`) applies to every block that is not a panel of such a grid.
 
 ### Page Shell (one markup for every public `/server/*` page)
 
@@ -34763,11 +34770,11 @@ Language is detected automatically and changed in Preferences. It is never a hea
 **Example About Page (for a jokes API)** — the page CONTENT, rendered inside the shared page shell of PART 16 (each `<section>` is a card section in `.section-card`); the class names in the example are hook-only names ("Classes" rule) with no stylesheet rule of their own:
 ```html
 <article class="about-page">
-  <h1>JokeAPI</h1>
+  <h1 class="page-title">About</h1>
   <p class="tagline">A free API for random jokes</p>
 
   <section class="description">
-    <h2>About</h2>
+    <h2>Description</h2>
     <p>JokeAPI is a free, open-source REST API that serves random jokes.
     It supports multiple categories, formats, and languages.</p>
   </section>
@@ -36888,7 +36895,7 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 
 #### Admin web actions (HTML, no JavaScript)
 
-**Every row is a form `POST` from an admin session** (cookie `admin_session`, CSRF token, `application/x-www-form-urlencoded` unless the row says `multipart/form-data`), answers `303` back to the page (a preview row, the first step of the TOTP and passkey flows, the TOTP code step and the operator-token regeneration answer `200` with the page instead, so no secret travels in a URL; the backup restore row answers `202` with a rendered "Restoring" page, "Restore while serving"), and calls the same service as the paired API route. A settings form is a `POST` to the same path as its `GET` page and submits the setting keys of that page's Settings table verbatim as field names; a toggle is a checkbox preceded by a hidden `0` field of the same name. A destructive row (one that deletes data that cannot be recreated: a delete, purge, restore or reset) carries a typed `confirm` field; a revoke of a token, invitation or session is not destructive in that sense (a new one can be issued), so its row has no fields beyond CSRF. A password confirmation field is named `confirm_password` in every form and API body; when present it must equal the password it confirms (`422` otherwise), and an API body does not require it. Sections whose feature contract has its own web-action table (Setup, Tor and I2P, Updates, Nodes, Moderation, Invites, Organizations, compliance standards and breaches, profile security) keep those rows there; together they are the action registry, and a form with no row in any of them must not be mounted. A `{kind}` in a web row stands for three rows, one each for `oidc`, `ldap` and `saml`, and in its paired API path for the three concrete API routes of the inventory (`/api/{api_version}/server/{admin_path}/security/auth/oidc/providers`, `/api/{api_version}/server/{admin_path}/security/auth/ldap/providers`, `/api/{api_version}/server/{admin_path}/security/auth/saml/providers` and their `/{provider}`, `/test` forms); the route drift test expands `{kind}` over those three values and compares each result with the API inventory.
+**Every row is a form `POST` from an admin session** (cookie `admin_session`, CSRF token, `application/x-www-form-urlencoded` unless the row says `multipart/form-data`), answers `303` back to the page (a preview row, the first step of the TOTP and passkey flows, the TOTP code step and the operator-token regeneration answer `200` with the page instead, so no secret travels in a URL; the backup restore row answers `202` with a rendered "Restoring" page, "Restore while serving"), and calls the same service as the paired API route. A settings form is a `POST` to the same path as its `GET` page and submits the setting keys of that page's Settings table verbatim as field names; a toggle is a checkbox preceded by a hidden `0` field of the same name. A destructive row (one that deletes data that cannot be recreated: a delete, purge, restore or reset) carries a typed `confirm` field; a revoke of a token, invitation or session is not destructive in that sense (a new one can be issued), so its row has no fields beyond CSRF. A password confirmation field is named `confirm_password` in every form and API body; when present it must equal the password it confirms (`422` otherwise), and an API body does not require it. Sections whose feature contract has its own web-action table (Setup, Tor and I2P, Updates, Nodes, Moderation, Invites, Organizations, compliance standards and breaches, profile security) keep those rows there; together they are the action registry, and a form with no row in any of them must not be mounted. A `{kind}` in a web row stands for three rows, one each for `oidc`, `ldap` and `saml`, and in its paired API path for the three concrete API routes of the inventory (`/api/{api_version}/server/{admin_path}/security/auth/oidc/providers`, `/api/{api_version}/server/{admin_path}/security/auth/ldap/providers`, `/api/{api_version}/server/{admin_path}/security/auth/saml/providers` and their `/{provider}`, `/test` forms); the route drift test expands `{kind}` over those three values and compares each result with the API inventory. **Refusals.** The `303` describes success only: a refused action (a validation failure, a missing authorization or a rule such as the compliance refusal of `POST /server/{admin_path}/backup/password/remove`, `409 COMPLIANCE_REQUIRES_ENCRYPTION`) never redirects: it re-renders the same page with the translated error message and the status of the paired API error (`400`, `403`, `409` or `422`) and changes nothing.
 
 | Web action | Form fields | Paired API route |
 |------------|-------------|------------------|
@@ -37222,7 +37229,7 @@ Every `Setting` below is a key of the "Configuration Key Reference" (the full do
 | `import.max_file_size` | Text | `"512M"` | No | Max size of any single extracted file (import feature only) |
 | `import.max_ratio` | Number | `100` | No | Max expanded-to-compressed ratio (`100` = `100:1`); extraction aborts above it (import feature only) |
 
-**Backup settings API contract.** The Backup page and `GET` and `PATCH` `/api/{api_version}/server/{admin_path}/backup/settings` cover exactly the keys of the Backup table above except `backup.encryption.enabled` and `backup.encryption.password`. `backup.encryption.enabled` is derived (true exactly when the backup password is set): `GET` returns it and a `PATCH` that carries it answers `400`. The password is written only by the web routes `POST /server/{admin_path}/backup/password` (set or change) and `POST /server/{admin_path}/backup/password/remove` (remove it; refused with `409 COMPLIANCE_REQUIRES_ENCRYPTION` while compliance mode is on), and no route ever returns it. `backup.enabled`, `backup.hourly_enabled` and `backup.schedule` are the setting names of the scheduler task fields given in the table and are stored there, so this page and the Scheduler page edit the same values. The web form posts the keys verbatim and JSON nests them as written (`{ "backup": { "enabled": true, "schedule": "0 2 * * *", "retention": { "max_backups": 3 } }, "import": { "max_files": 5000 } }`). `PATCH` takes a partial body: an unknown key answers `400`, an invalid value `422` (a `schedule` that is not a five-field cron expression, a count below its minimum, a size that does not parse); it returns the full `settings` object in the standard envelope.
+**Backup settings API contract.** The Backup page and `GET` and `PATCH` `/api/{api_version}/server/{admin_path}/backup/settings` cover exactly the keys of the Backup table above except `backup.encryption.enabled` and `backup.encryption.password`. `backup.encryption.enabled` is derived (true exactly when the backup password is set): `GET` returns it and a `PATCH` that carries it answers `400`. The password is written only by the web routes `POST /server/{admin_path}/backup/password` (set or change) and `POST /server/{admin_path}/backup/password/remove` (remove it; refused with `409 COMPLIANCE_REQUIRES_ENCRYPTION` while compliance mode is on), and no route ever returns it. `backup.enabled`, `backup.hourly_enabled` and `backup.schedule` are the API and form names of three configuration keys of the Backup table, `scheduler.backup_daily.enabled`, `scheduler.backup_hourly.enabled` and `scheduler.backup_daily.schedule` (that mapping is the only place the aliases exist: they are never configuration keys), and the values are stored under those keys, so this page and the Scheduler page edit the same values. For every other key the web form posts the configuration key verbatim and JSON nests it as written (`{ "backup": { "enabled": true, "schedule": "0 2 * * *", "retention": { "max_backups": 3 } }, "import": { "max_files": 5000 } }`). `PATCH` takes a partial body: an unknown key answers `400`, an invalid value `422` (a `schedule` that is not a five-field cron expression, a count below its minimum, a size that does not parse); it returns the full `settings` object in the standard envelope.
 
 #### Update Section (`/server/{admin_path}/updates`)
 
@@ -40073,7 +40080,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | **Server** | SSL expiring, updates available, disk space | SSL expiring and disk space ON for WebUI and Email; updates available: WebUI ON, Email OFF (the server-wide event default is the Email default; an optional event is WebUI On, Web Push Off) | Yes |
 | **Backup** | Backup complete, backup failed | Failed: WebUI ON, Email ON. Complete: WebUI ON, Email OFF (the Email default is the server-wide event default `✗`), Web Push OFF for both | Yes |
 | **Scheduler** | Task failed, task manual run | Failed ON | Yes |
-| **Other Admins** | Admin login/logout | ON | Yes |
+| **Other Admins** | Admin logged in, admin logged out | Logged in: WebUI ON, Email OFF. Logged out: WebUI OFF, Email OFF (Web Push OFF for both) | Yes |
 
 **Security notifications cannot be disabled** - these are critical for account security.
 
@@ -69460,7 +69467,7 @@ db:
 |-------------|-------------|
 | **Valkey/Redis REQUIRED** | Change events from the primary to every node's replicas |
 | **Schema compatibility** | The primary and every replica MUST have the same logical tables, columns, keys, indexes, and uniqueness/check constraints. Referential delete behavior MUST be equivalent across engines; use foreign keys with restrictive/no-action behavior and the shared transactional deletion service to remove dependent rows in explicit order, rather than relying on engine-specific cascades. This keeps SQLite, PostgreSQL, MySQL/MariaDB, and MSSQL compatible even where MSSQL rejects multiple cascade paths |
-| **Data sync** | Writes go to the shared primary; each node applies the change events to its own replicas, so a replica never changes which database is the source of truth |
+| **Data sync** | Writes go to the shared primary; each node applies the change events to its own replicas WHOSE `sync` is on (a replica with `sync: false` is a manual copy: it is outside the events and the acknowledgements, and the operator refreshes it), so a replica never changes which database is the source of truth |
 | **Same schema version** | All nodes must run same application version |
 
 All foreign keys in new or normalized schemas use `ON DELETE NO ACTION`. The transactional deletion service explicitly deletes `agent_metrics` rows before their `agents` row, and a user's `user_consents` rows before their `users` row (the account's consent history is deleted with the account, except rows an enabled standard expressly requires to be retained under the anonymization rule of `POST /users/data/delete`); before deleting a custom domain it sets matching nullable `custom_domain_audit.domain_id` values to `NULL`, then deletes the domain. These steps and their replication outbox events commit in one transaction. Upgrades normalize legacy cascade/set-null constraints with the guarded table rebuild in Pattern 4; failed copies or foreign-key checks roll back without removing existing data.
@@ -72846,6 +72853,7 @@ make docker
 - [ ] beta.yml - Beta releases
 - [ ] devel.yml - Daily builds and eligible code-changing pushes to `main`; documentation-only pushes are filtered
 - [ ] docker.yml - Docker image builds
+- [ ] docker-aio.yml - All-in-one Docker image builds (`-aio` tags)
 - [ ] All 8 platform builds
 - [ ] Automated testing in CI
 - [ ] Release artifacts uploaded
@@ -73376,6 +73384,7 @@ make docker
 - [ ] `beta.yml` - Beta releases (`*-beta` tag trigger)
 - [ ] `devel.yml` - Daily builds (cron + eligible code-changing push to `main`; documentation-only pushes are filtered)
 - [ ] `docker.yml` - Docker image builds
+- [ ] `docker-aio.yml` - All-in-one Docker image (`-aio` tags)
 
 ### Build Requirements
 
