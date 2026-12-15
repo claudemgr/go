@@ -30941,7 +30941,7 @@ When `branding.content.footer` is set, the server logs at startup and on every r
 | **Policy link** | Inline after " - ", underlined, same color |
 | **Buttons (desktop)** | RIGHT-aligned, inline with message |
 | **Buttons (mobile)** | Centered below message, side-by-side |
-| **Decline button** | `.btn .btn-secondary` (outline style, no fill) |
+| **Decline button** | `.btn .btn-secondary`, the one shared secondary style of the button catalog ("Five variants, nothing else"); there is no outline or unfilled variant, and the banner never restyles a button |
 | **"I Agree" button** | `.btn .btn-primary` (the theme accent) |
 | **Persistence** | Remember choice in the `cookie_consent` cookie (set server-side); server skips rendering the banner on later requests |
 | **Z-index** | `var(--z-banner)` (250): above all page content and the sticky header, below the overlay scrim, drawers and modals (a modal is never covered by a banner); toasts (`--z-toast`) stay above everything |
