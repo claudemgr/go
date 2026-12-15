@@ -6790,7 +6790,7 @@ require modernc.org/sqlite {version}
 | **Turso Cloud** | Managed service at turso.tech |
 | **Self-hosted sqld** | Run your own libSQL server |
 
-**libSQL requires a server URL - it does NOT support embedded/local mode with CGO_ENABLED=0.** The driver has no embedded replica and no local file mode, so the local mirror (PART 8 -> `db.cache`) is not a libSQL feature: it is a second, separate handle opened with the SQLite driver on `cache.path`, and the remote database is the source of truth: in normal operation and for every conflict (remote wins). The one exception is an outage, when the writes the mirror has acknowledged are authoritative locally until the replay delivers them (PART 8 → "Local SQLite Mirror"). Restore seeding uses two handles the same way: the restored `server.db` is read with the SQLite driver and its rows are written to the empty remote database through the libSQL driver.
+**libSQL requires a server URL - it does NOT support embedded/local mode with CGO_ENABLED=0.** The driver has no embedded replica and no local file mode, so the local mirror (PART 8 -> `db.cache`) is not a libSQL feature: it is a second, separate handle opened with the SQLite driver on `cache.path`, and the remote database is the source of truth: in normal operation and for every conflict (remote wins). The one exception is an outage, when the writes the mirror has acknowledged are authoritative locally until the replay delivers them (PART 8 → "Local SQLite Mirror"). Restore seeding uses two handles the same way, for every remote driver (PART 21): the restored `server.db` is read with the SQLite driver and its rows are written to the empty remote database through the configured remote driver (libSQL, PostgreSQL, MySQL/MariaDB or MSSQL).
 
 **Upstream status:** `libsql-client-go` is marked deprecated upstream. Its suggested replacement `go-libsql` needs `CGO_ENABLED=1` and ships native libraries for linux and darwin on amd64 and arm64 only, and `turso-go` is archived and targets the new Turso Database engine, not libSQL servers. This specification requires `CGO_ENABLED=0` and every supported platform, so `libsql-client-go` stays the required remote driver and `go-libsql` is forbidden. A project may replace `libsql-client-go` only with a pure-Go driver that works on every platform and passes the `govulncheck` gate.
 
@@ -7669,6 +7669,8 @@ Self-Healing Successful?                        │
 └─────────────────────────────────────────────────────────────┘
 ```
 
+**Two audiences, two field sets.** The sketch above is the OPERATOR view (the console, the log and, where the project has one, the authenticated admin dashboard): it may show the path, the driver error and the suggested commands. The health endpoint and the public frontend are NOT that view: they carry only the public-safe fields, `status`, `maintenance.reason` (a fixed code), `maintenance.message` (the translated fixed sentence of that code, never an error string or a path), `since` and the `self_healing` counters, and never a path, a driver error, a host name or a suggested command. Such detail reaches only the log and the operator view.
+
 #### Error-Specific Guidance
 
 **Database Connection Failed:**
@@ -8053,7 +8055,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 
 ## Environment Variables
 
-**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears in `--config` with the variable named as its source, except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key ("Debug Flag"), so neither is stored and `--config` does not list them. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--config` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `INVOCATION_ID`, `RC_SVCNAME` and `SVDIR` (container and service-manager detection) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
+**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears in `--config` with the variable named as its source, except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key ("Debug Flag"), so neither is stored and `--config` does not list them. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--config` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
 
 ### Every-Start Variables
 
@@ -9073,7 +9075,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `require` | TLS, certificate NOT verified. This is what any TLS request in a connection string means, unless verification is asked for below | `tls: true`, `tls_skip_verify: true` (the default whenever `tls` is on) |
 | `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `sslmode: verify-full`, the PostgreSQL URL option `sslmode=verify-full` or `verify-ca`, `tls_skip_verify: false`, or by setting `ssl_ca` (cache: `tls_ca`) when no mode is stated (a private CA only makes sense when it is checked); an explicit `sslmode` stays as written, and `disable` together with `ssl_ca` (cache: `tls: false` with `tls_ca`) is a configuration error that is never a startup stop: the connection is rejected like an invalid URL ("Not accepted" above), so the process still starts, with the database in maintenance mode (for the cache, the in-process counters serve, "Counter backend unavailable"), and one error names the two keys | `tls: true`, `tls_skip_verify: false` |
 
-`ssl_cert` and `ssl_key` (cache: `tls_cert`, `tls_key`) add a client certificate. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). These are files, not `secrets.yml` keys. PostgreSQL's own `verify-ca` is accepted and passed through unchanged. A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`, `encrypt=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
+`ssl_cert` and `ssl_key` (cache: `tls_cert`, `tls_key`) add a client certificate and are used together: one without the other is a configuration error, and either one together with `sslmode: disable` (cache: `tls: false`) is the same configuration error as `disable` with `ssl_ca` (the connection is rejected like an invalid URL, the process still starts, one error names the keys); with no mode stated they turn TLS on as `require`. The behavior is the same for PostgreSQL, MySQL/MariaDB, SQL Server and libSQL, and for the cache. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). These are files, not `secrets.yml` keys. PostgreSQL's own `verify-ca` is accepted and passed through unchanged. A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`, `encrypt=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
 
 | Driver | URL option that sets the mode |
 |--------|-------------------------------|
@@ -13178,7 +13180,7 @@ db:
 - **Freshness and scope:** the mirror keeps one `cache_meta` row per mirrored table (`table_name`, `synced_at` in UTC written inside the batch transaction of a successful sync, and `watermark`, the highest `updated_at` already applied); `max_age` is measured from `synced_at`, so an older table is read from the remote while it is reachable. The mirrored set is every table of the standard schema except the rate-limit counters (memory only); `app_secrets` is mirrored ENCRYPTED ("Secrets while degraded" below); a table without an `updated_at` column is re-read in full each sync. A mirror that has never completed a sync is never served. The default path is `{data_dir}/db/cache.db`, the file is `0600` and its directory `0700`
 - **One namespace:** the mirror is ONE SQLite file for the whole remote database, so the server tables and the users tables share one namespace there. Table names are unique across both schemas (the same rule that lets a shared remote database hold them side by side under `srv_` and `usr_` prefixes): a project's own table never reuses a name that the server or the users schema already defines, and a name that both would define (a `replication_*` table in each) gets its schema prefix in BOTH. The mirror uses the remote's table names unchanged and every scoped query resolves its table through the one name function, so a query never addresses a table of the other schema
 - **Degraded (remote unreachable):** the first remote call that fails with a connection error, or a failed `database_check` probe, switches the server to the mirror at once: `status` becomes `degraded` and every read and write is served by the mirror (the request that hit the error is retried there). Each write is applied to the mirror and appended, in the SAME local transaction, to the journal table `mirror_journal` (`seq` increasing, `table_name`, `row_key`, `op` `insert`/`update`/`delete`, `row_data` as JSON, `base_updated_at` = the row's `updated_at` before the write, `base_row` = the full row before the write as JSON (null for an insert), `written_at` UTC). Secret rotation is refused while degraded (PART 11 → "Rotation contract")
-- **Reconnect and full sync:** when the remote answers again: (1) the journal is replayed in `seq` order, each entry in its own remote transaction; an entry applies when the remote row's `updated_at` still equals `base_updated_at`, or, for a table without an `updated_at` column, when the remote row still equals `base_row` column by column (for an insert, in both cases, when the row is absent); otherwise the REMOTE value is kept and the entry is a conflict, recorded as audit event `db.sync_conflict` (table, row key, the local and remote `updated_at`; never a value of a secret or encrypted column) and counted for the recovery alert; an entry is removed from the journal only after its remote commit, so a crash resumes at the first unapplied `seq`; writes made during the replay are journaled and replayed in the same pass; (2) once the journal is empty, a FULL sync re-reads every mirrored table from the remote and replaces it in ONE local transaction per table (never incremental), and while it runs writes answer `503` with the `MAINTENANCE` error (`details.reason`: `database_sync`) and `Retry-After: 5`; (3) only then the server leaves `degraded`, writes go to the remote again, the audit log records `db.recovered` and the `database_recovered` notification is sent. The mirror file is never deleted or rebuilt while its journal is not empty
+- **Reconnect and full sync:** when the remote answers again: (1) the journal is replayed in `seq` order, each entry in its own remote transaction; an entry applies when the remote row's `updated_at` still equals `base_updated_at`, or, for a table without an `updated_at` column, when the remote row still equals `base_row` column by column (for an insert, in both cases, when the row is absent); an entry whose effect is already on the remote (the remote row equals the values the entry writes, `new_row`, column by column; for a delete the row is absent) was applied by an earlier replay that crashed before its journal removal, so it is skipped and removed and is never a conflict; otherwise the REMOTE value is kept and the entry is a conflict, recorded as audit event `db.sync_conflict` (table, row key, the local and remote `updated_at`; never a value of a secret or encrypted column) and counted for the recovery alert; an entry is removed from the journal only after its remote commit, so a crash resumes at the first unapplied `seq`; writes made during the replay are journaled and replayed in the same pass; (2) once the journal is empty, a FULL sync re-reads every mirrored table from the remote and replaces it in ONE local transaction per table (never incremental), and while it runs writes answer `503` with the `MAINTENANCE` error (`details.reason`: `database_sync`) and `Retry-After: 5`; (3) only then the server leaves `degraded`, writes go to the remote again, the audit log records `db.recovered` and the `database_recovered` notification is sent. The mirror file is never deleted or rebuilt while its journal is not empty
 - **Secrets while degraded:** the mirror holds `app_secrets` encrypted under `security.encryption_key` (the `enc:v1:` form), refreshed at every sync, so logins, sessions, signed cookies and token checks keep working while degraded; the remote copy always wins. Rotation is refused while the remote is unreachable, so every server always agrees on the secret versions
 - **Start with the remote down:** a mirror that has completed a sync (secrets included) starts the server `degraded` on the mirror; with no such mirror (the first start ever) the server starts in `maintenance` until the remote is reachable
 - **Alerts while degraded (all of them, until the full sync completes):** an ERROR log line at the switch, `Database degraded: the remote database is unreachable ({error}); running from the local SQLite mirror. Fix the remote database now: writes are kept locally and synced when it returns.`, repeated every 15 minutes while degraded and written to stderr (the console or the service journal) as well as `server.log`; `/server/healthz` reports `status: degraded`, `checks.database: degraded` and `features.database.fallback: true`; the `database_error` notification at the switch (PART 17 → "Database Connection Problem") and `database_recovered` after the full sync; the audit events `db.degraded` and `db.recovered`
@@ -14932,6 +14934,7 @@ Error with structured context (validation, etc.):
 | `ACCOUNT_LOCKED` | 403 | "Account locked" |
 | `NOT_FOUND` | 404 | "Resource not found" |
 | `METHOD_NOT_ALLOWED` | 405 | "Method not allowed" |
+| `NOT_ACCEPTABLE` | 406 | "No representation matches the Accept header" |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" |
 | `CONFLICT` | 409 | "Resource already exists" |
 | `RATE_LIMITED` | 429 | "Too many requests" |
@@ -14978,6 +14981,8 @@ func mapAPIErrorCodeToHTTPStatus(code string) int {
         return 404
     case "METHOD_NOT_ALLOWED":
         return 405
+    case "NOT_ACCEPTABLE":
+        return 406
     case "UNSUPPORTED_MEDIA_TYPE":
         return 415
     case "CONFLICT":
@@ -16114,6 +16119,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 - Generated on first start, before any user-visible operation.
 - NEVER returned in any API response — even with `server.token`. The API returns "configured" / "rotated 12 days ago" / fingerprint hashes only.
 - NEVER logged. The Output Sanitization Pipeline (PART 11 → above) treats any field whose name contains `secret`, `key`, `password`, `token` as redacted at the log layer too.
+- Stored in `server.db`, or in the remote database when the primary is remote, and nowhere else in plaintext. The allowed copies are the local SQLite mirror of a remote primary (the rows are encrypted there under `security.encryption_key`, the `enc:v1:` form, PART 8 → "Local SQLite Mirror") and the backup archive (`app_secrets.json`, PART 21); a config file, a log, an API response or a support bundle never holds one.
 - Always included in backups (PART 21 → "Backup Contents").
 - Restored verbatim from a backup into SQLite (a restore into a remote database applies them only when its `app_secrets` rows are absent and keeps the live ones otherwise, PART 21). Restoring partially (e.g., DB without these secrets) is rejected by the restore flow — the manifest verifies all secrets are present.
 
@@ -16266,7 +16272,7 @@ web:
 | `DNT: 1` (Do Not Track) | inbound | NOT honored by default | DNT was de-facto removed from Firefox/Chrome — honoring it now penalizes users on browsers that still emit it for legacy reasons. Operators with EU-only audiences can opt in via `web.headers.honor_dnt: true`. |
 | `Clear-Site-Data` | outbound | emitted on token-revocation | Sent on token-revocation responses with `"cache", "storage"` (Forget, which revokes nothing, sends `"storage"` only) (the owner cookie is cleared by its own `Set-Cookie`, never by `"cookies"`) and on consent-withdrawal responses with `"cache", "storage"` only (never `"cookies"`: it would erase the `cookie_consent` choice just stored). `"executionContexts"` opt-in only. Also sent on version-change purge (PART 9) with value `"cache", "storage"` only — never `"cookies"` there. |
 
-**`Sec-GPC` is the load-bearing one.** When received, the binary MUST:
+**`Sec-GPC` is the load-bearing one.** While `web.headers.honor_sec_gpc` is `true` (the default, and the value a declared compliance profile pre-fills at first run), the binary MUST honor every received `Sec-GPC: 1` without further qualification; `false` is the operator's explicit, post-setup override of the whole behavior (nothing below applies, no `compliance.gpc_honored` event is written), and the operator carries the compliance consequence. When honored and received, the binary MUST:
 1. Set the request's `gpc_opt_out=true` flag throughout the request lifecycle.
 2. Skip personalization, behavioral analytics, and any cookie not strictly required (the theme and language preference cookies are not strictly required, so they are not set until the visitor explicitly accepts them, and that includes the preference import and the API save: PART 16 sync contract, rule 18).
 3. Surface in the audit log so the compliance officer can prove honoring.
@@ -16696,7 +16702,7 @@ Files can be served from:
 3. Embedded files in binary for file-backed entries the project implements only
 4. Dynamically generated config-backed content (for example `security.txt`, `pgp-key.asc`, or generated JSON discovery files)
 
-**Serving-order rule:** a file in `{data_dir}/web/.well-known/` may override an embedded default for the SAME implemented entry, but it MUST NOT override protocol-owned dynamic handlers such as `/.well-known/acme-challenge/{token}`.
+**Serving-order rule:** a file in `{data_dir}/web/.well-known/` may override an embedded default for the SAME implemented entry, but it MUST NOT override protocol-owned dynamic handlers such as `/.well-known/acme-challenge/{token}`. An operator `security.txt` file replaces the CLEARNET body only: a request that arrives as a Tor request ("Tor Hidden Service Configuration") is always answered with the generated Tor variant and never with the file, because an arbitrary replacement cannot be guaranteed free of clearnet content; the file is not transformed or validated for Tor, it is ignored there.
 
 ### Adding New Well-Known Entries
 
@@ -17318,7 +17324,7 @@ log:
 
 Remote delivery is optional and disabled by default. Local log files remain the canonical record; remote delivery is asynchronous and must never delay or fail an application request. Each enabled sink has a bounded queue. When full, drop the newest queued event, increment a dropped-events metric, and emit a rate-limited local warning without recursively forwarding that warning. Retry transient network failures with bounded exponential backoff. Redact credentials and configured secrets before either sink receives an event. By default, forward `access`, `server`, `error`, `audit` and `security` events. The `debug` stream is forwarded only when that sink's `forward_debug` is `true` (default `false`; set per sink, so Loki and syslog are independent; never implied by `server.mode` or the debug flag). Even with it on, a sink receives debug events only while debug mode is producing them.
 
-**Loki sink.** Send batches with `POST` to the configured full push URL, which MUST end in `/loki/api/v1/push`. The standard JSON request uses `Content-Type: application/json` and the Loki `{"streams":[{"stream":{...},"values":[["<unix-epoch-nanoseconds>","<log-line>"]] }]}` shape; timestamps are decimal nanosecond strings. An implementation may use Loki's Snappy-compressed Protocol Buffer request format instead. Use low-cardinality labels only (for example `service`, `environment`, and `level`); never use request IDs, user IDs, IP addresses, or paths as labels. Send tenant identity in `X-Scope-OrgID` when configured. Loki authorization is deployment-specific: support bearer and HTTP Basic credentials, store credentials only in `secrets.yml`, and never place them in the URL. HTTPS is recommended; HTTP is allowed only for a trusted network. This outbound `POST` sink is separate from `GET /server/metrics/loki`, which remains a read-only delivery-status resource and never accepts or returns log streams.
+**Loki sink.** Send batches with `POST` to the configured full push URL, which MUST end in `/loki/api/v1/push`. The standard JSON request uses `Content-Type: application/json` and the Loki `{"streams":[{"stream":{...},"values":[["<unix-epoch-nanoseconds>","<log-line>"]] }]}` shape; timestamps are decimal nanosecond strings. An implementation may use Loki's Snappy-compressed Protocol Buffer request format instead. Use low-cardinality labels only (for example `service`, `environment`, and `level`); never use request IDs, user IDs, IP addresses, or paths as labels. Send tenant identity in `X-Scope-OrgID` when configured. Loki authorization is deployment-specific: support bearer and HTTP Basic credentials, store credentials only in `secrets.yml`, and never place them in the URL. HTTPS is recommended. HTTP is allowed only when the URL's host is a loopback or private-network address (a trusted network): that is the one exception this template makes to the server-side fetch rule of PART 5 (HTTPS only), it applies only to the operator-set `metrics.loki.url`, never to a URL a request or a user supplies, and a public host must use HTTPS. This outbound `POST` sink is separate from `GET /server/metrics/loki`, which remains a read-only delivery-status resource and never accepts or returns log streams.
 
 **Remote syslog sink.** The existing `security.log` `syslog` option is a built-in RFC 5424 **format**; by itself it does not send anything to a remote collector. This sink adds remote transport. Emit RFC 5424 messages regardless of the local file format, including its PRI value (`facility * 8 + severity`), timestamp, hostname, app name, process ID, message ID, structured data and correctly escaped message. Map application levels to syslog severity consistently (`error` to `err`, `warn` to `warning`, `info` to `informational`, and `debug`/`trace` to `debug`); security events may use a more severe event-specific mapping. Support UDP per RFC 5426 (default port 514; one message per datagram, best-effort delivery), plain TCP with octet-counting framing per RFC 6587 (default port 514), and TLS over TCP per RFC 5425 (default port 6514). If `address` omits a port, use the transport default (UDP/TCP `514`, TLS `6514`); an explicit port overrides it. TLS certificate and hostname verification are enabled by default; require TLS 1.2 or newer and support an optional custom CA and mutual TLS client certificate. Resolve `ca_file`, `client_cert_file` and `client_key_file` inside `{config_dir}/ssl/`; the client private key is mode `0600`. Back up referenced files and restore them to the same paths. Plain UDP/TCP carry no confidentiality or peer authentication; TLS is the recommended transport. Call the setting `tls`, never `SSL`.
 
@@ -18492,7 +18498,7 @@ limit:
 
 **Response when limited on standard API endpoints:** `429 Too Many Requests` with `Retry-After` set to seconds until the window resets and the canonical `RATE_LIMITED` error body from PART 14. The wait time is conveyed via the `Retry-After` header only, never as a top-level body field. Browser Reporting API endpoints are the explicit exception: their rate-limited response is `429` with `Retry-After` and an empty body, as specified in PART 11 → "Reporting API (Modern + Legacy)".
 
-**Note:** All limits are configurable under `limit.*` (in the merged configuration (`server.yml` or a `server.d/` drop-in); `requests`, `prefix_requests`, `global_requests` and `global_burst` accept 1 to 1,000,000 and every `window` 1 to 86,400 seconds, anything else is rejected with `422`).
+**Note:** All limits are configurable under `limit.*` (in the merged configuration (`server.yml` or a `server.d/` drop-in); `requests`, `prefix_requests`, `global_requests` and `global_burst` accept 1 to 1,000,000 and every `window` 1 to 86,400 seconds; anything else is an invalid configuration value: the layer's value is ignored with the one warning of "Unset, empty and invalid values" and the next lower layer or the built-in default applies, so startup never fails, and no settings API exists for these keys to answer a `422`).
 
 ## Internationalization (i18n)
 
@@ -19747,7 +19753,7 @@ type HealthResponse struct {
     Uptime     string    `json:"uptime"`
     // "production", "development", or "debug"
     Mode       string    `json:"mode"`
-    // Sanitized engine family: "sqlite" or "libsql"; no DSN or host
+    // Sanitized engine family: "sqlite", "libsql", "postgres", "mysql" (MySQL and MariaDB) or "mssql"; no DSN or host
     DBType     string    `json:"db_type"`
     // "local" or "remote"; no host name or IP
     DBLocality string    `json:"db_locality"`
@@ -19949,7 +19955,7 @@ type StatsInfo struct {
 | **Registry, not hand-coding** | Each data set registers itself once at load time: `health.Register(key, critical, fn)`. `buildHealthResponse()` iterates the registry — adding a data set MUST NOT require editing the health handler |
 | **Values** | `ok` = loaded, parsed, non-empty, and within its maximum age · `degraded` = loaded but stale (update failing, past its max age) or running on the last known good copy · `error` = missing, empty, or unparseable with no usable copy (the one exception: GeoIP and the other enrichment datasets whose features fail open, such as blocklists and `extra_sources`, report `degraded` with no usable copy, because they never make the service unhealthy) |
 | **Disabled features** | A data set whose feature is disabled is OMITTED from `checks` (never reported as `ok` or `error`) |
-| **Aggregation** | `error` on `database` or `disk` → `unhealthy`. `error` on `cache` → `degraded` when an optional configured external cache is unavailable and `features.cache.fallback` is true; local rate-limit counters continue serving. Cache failure alone never makes the service `unhealthy`. A dataset check at `degraded` → `degraded`, whether or not it is `critical`. A dataset check at `error` → `degraded`, unless it was registered `critical` (the app cannot do its core job without it; downloaded datasets such as GeoIP, blocklists and CVE data and third-party upstreams such as search engines are never critical, "Startup Never Fails"), which makes the service `unhealthy` |
+| **Aggregation** | `error` on `database` or `disk` → `unhealthy`. `error` on `cache` → `degraded` when an optional configured external cache is unavailable (`checkCache()` then always sets `features.cache.fallback` to `true`, so the two never disagree, while local rate-limit counters continue serving). Cache failure alone never makes the service `unhealthy`. A dataset check at `degraded` → `degraded`, whether or not it is `critical`. A dataset check at `error` → `degraded`, unless it was registered `critical` (the app cannot do its core job without it; downloaded datasets such as GeoIP, blocklists and CVE data and third-party upstreams such as search engines are never critical, "Startup Never Fails"), which makes the service `unhealthy` |
 | **Overlay networks** | A Tor or I2P check at `degraded` → overall `degraded`. It is never `critical` and never makes the overall status `unhealthy` (see "Overlay Network Health") |
 | **Stable keys** | `{kind}_{id}` is a stable snake_case identifier — NEVER a file path, URL, or filename (public-safe; see Security) |
 | **Order** | Core checks first (`database`, `cache`, `disk`, `scheduler`), then `tor`, `i2p`, then dataset checks in registration order. JSON emits keys in exactly this order (custom marshaller — never an unordered map) |
@@ -21259,7 +21265,7 @@ func getAPIResponseFormat(r *http.Request) string {
 
 **Our client always sends `Accept: application/json` as well**, so it gets JSON from priority 1 on every route and never depends on User-Agent detection; priority 4 covers an older client or a request made without the header. This table, `detectClientType` and the response matrix are the same order.
 
-**Mapping for `Accept: application/json` on a frontend route.** The paired API route is the same path under the API prefix: `/jokes/random` is `/api/{api_version}/jokes/random`, `/server/about` is `/api/{api_version}/server/about`; the JSON is that route's response, byte for byte for a deterministic document. A document that carries per-request state (a fresh CAPTCHA challenge, a one-use token reveal) is one issuance: the frontend negotiation calls the API handler once and returns its output, while two independent GETs share fields and schema only. The pairing rule (PART 1) guarantees the pair exists, so a page never has "no API route": a form or tool page whose API operation is not a plain `GET` pairs with the `GET` form descriptor of that API route (as `GET /api/{api_version}/server/contact` does for the contact form), and a hub or information page pairs with an API route that returns the same structured content. IDEA-defined browser-only state is excluded from this response and has no API representation. A page found without a pair is a defect fixed by adding the pair, never by inventing a JSON shape for the page; the documented exceptions are `/server/preferences/tokens`, a public form shell whose API operations are all Bearer-only, and the one-shot emailed status link `/server/security/report/{tracking_id}`, which is token-gated and deliberately has no API mirror; neither has a JSON pair, and `Accept: application/json` on them answers `406`.
+**Mapping for `Accept: application/json` on a frontend route.** The paired API route is the same path under the API prefix: `/jokes/random` is `/api/{api_version}/jokes/random`, `/server/about` is `/api/{api_version}/server/about`; the JSON is that route's response, byte for byte for a deterministic document. A document that carries per-request state (a fresh CAPTCHA challenge, a one-use token reveal) is one issuance: the frontend negotiation calls the API handler once and returns its output, while two independent GETs share fields and schema only. The pairing rule (PART 1) guarantees the pair exists, so a page never has "no API route": a form or tool page whose API operation is not a plain `GET` pairs with the `GET` form descriptor of that API route (as `GET /api/{api_version}/server/contact` does for the contact form), and a hub or information page pairs with an API route that returns the same structured content. IDEA-defined browser-only state is excluded from this response and has no API representation. A page found without a pair is a defect fixed by adding the pair, never by inventing a JSON shape for the page; the documented exceptions are `/server/preferences/tokens`, a public form shell whose API operations are all Bearer-only, and the one-shot emailed status link `/server/security/report/{tracking_id}`, which is token-gated and deliberately has no API mirror; neither has a JSON pair, and `Accept: application/json` on them answers `406` with the canonical error envelope and the code `NOT_ACCEPTABLE`.
 
 **Health endpoints (`/server/healthz`, `/healthz`) are ordinary frontend routes:** `Accept: application/json` returns the bare health JSON, the same document as `/api/{api_version}/server/healthz` (same fields and schema; the volatile values `uptime`, `timestamp` and persisted request counters come from one shared snapshot refreshed together with cached checks. `active_connections` is sampled per response and may differ; all other fields are byte-identical inside one refresh window). There is no healthz-specific negotiation.
 
@@ -21711,7 +21717,7 @@ func renderNoJSHTML(w http.ResponseWriter, data interface{}) {
 | **Never manual** | NEVER manually edit the generated OpenAPI JSON or generated GraphQL output (code-first: the schema built from the code; schema-first: the generated Go types). In schema-first the hand-written `schema.graphqls` is the one source and IS edited |
 | **Committed snapshots** | `src/swagger/openapi.json` and `src/graphql/schema.graphql` are generated source assets embedded by the binary; never edit them by hand |
 | **Build-time generation** | Every build, test, and provider workflow generates candidates under `$PROJECT_TMP_DIR/runs/{run-id}/generated-api/` and compares them with the committed snapshots using `cmp`; drift fails the check without modifying the checkout |
-| **Optional routes** | The embedded build-time spec is the full SUPERSET of routes, and every route that depends on a flag or a setting (the root aliases, optional well-known files, optional features) carries `x-mounted-when` naming its condition (for example the setting that enables the feature); INTERNAL routes (metrics, `/debug/*`, Tor control) are never in the OpenAPI document, embedded or served. At startup the server derives the SERVED spec from the embedded one by removing every operation whose condition is false for this run, so the spec a client reads always matches the routes that are actually mounted. The drift test compares the superset with the route table |
+| **Optional routes** | The embedded build-time spec is the full SUPERSET of routes, and every route that depends on a flag or a setting (the root aliases, optional well-known files, optional features) carries `x-mounted-when` naming its condition (for example the setting that enables the feature); a PAGE-class root alias (`/healthz`) is in no OpenAPI document, so it declares its condition through the route inventory instead, exactly as "Template route inventory" defines: it takes the `x-mounted-when` of the versioned API route it aliases, or the condition its own inventory row names; INTERNAL routes (metrics, `/debug/*`, Tor control) are never in the OpenAPI document, embedded or served. At startup the server derives the SERVED spec from the embedded one by removing every operation whose condition is false for this run, so the spec a client reads always matches the routes that are actually mounted. The drift test compares the superset with the route table |
 | **JSON only** | OpenAPI spec uses JSON format only (NO YAML) |
 | **Source of truth** | AI.md defines the TEMPLATE routes and the `### API routes` inventory in IDEA.md defines EVERY project-defined route, including any native or compatibility API of the project; together they are the API CONTRACT: routes, methods, auth and shapes. AI.md never enumerates project routes. The code and its annotations implement that contract, and the specs are GENERATED from the code, so they are artifacts, never edited by hand. Drift is detected by a test with three legs: the generated OpenAPI route and method list, the router's registered routes, and the union of the AI.md template routes and the IDEA.md `### API routes` inventory. A route present in one leg and missing from another fails the build, naming the route and the missing place; a project whose IDEA.md has no `### API routes` subsection fails with that message instead of passing vacuously. A deliberate change is made in AI.md or IDEA.md first, then the code, then the specs are regenerated **Pages and form actions** are inventoried the same way: the project's own server-rendered pages and actions (unversioned paths such as `/devices` or `/shares/{code}`) are listed in the IDEA.md `### Page routes` subsection, a Markdown table whose header has the `Path` and `Method` columns (the two the drift test reads) plus `Page or action`, `Auth`, `Purpose`, `Form fields` and `Paired API route` columns (`N/A` on a page row), and that follows the parse rules of the template route inventory (an explicit method on every row; a page row is `GET`, each form action is its own `POST` row with its paired API route). The PAGE leg of the drift test compares the router's registered page and action routes with the union of the AI.md template page and action tables and that subsection, and a project that has pages but no `### Page routes` subsection fails with that message. **User and project credential pages** (an API feature that manages credentials) follow the `/users/tokens` pattern: a list showing metadata only (`id`, `name`, `prefix`, `scopes`, `created_at`, `last_used_at`, `expires_at`), a create form that shows the secret ONCE, and a revoke form per row; the secret is never shown again and never listed. Every template and project inventory row carries an explicit method, and a route that a feature section describes is inventoried by that section's own table, which the drift test reads like any other. |
 | **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path`, `Route` or `API Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more of the registrable HTTP methods (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`: the `Route` method set; `HEAD` is implied by every `GET` and `OPTIONS` is answered by the CORS middleware, so neither is ever a row and a row naming one is malformed) separated by `/` or `,` and nothing else (each method of the path is its own route; a restriction such as "GET for queries only" belongs in the description cell, never in the method cell), and the method is always explicit. A row of such a table (in AI.md or in an IDEA.md inventory) whose path cell is not exactly one backticked path, or whose method cell is empty or holds anything but that method list, is MALFORMED: the drift test fails on it, naming the file, the line and the cell, and never skips it silently. A table with a path column but no method column, such as the Unversioned API Exceptions table or a monitoring-endpoint summary, is descriptive and declares no route, even when a cell names several paths; every route such a table mentions has its own one-path, methoded row in a route table (the aliases, `/mcp`, every metrics path and the preferences and sync routes with their API mirrors do), and that row is what the drift test reads. The same holds for prose, response-shape tables, web-to-API pairing tables and page lists: they are descriptive, and the page-registry leg reads the methoded `GET` rows of PAGE-class routes, never a page list. A methodless row (an access table, an overview) never implies `GET` or any other method, and it may name a non-page endpoint: the methods are those of the route's methoded row. A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); a non-`/api` path that the project lists under `### API routes` (a native or compatibility endpoint such as a short-link redirect `GET /{slug}`) is an API-class route by that listing, compared with the router and the inventory, and with the OpenAPI leg only when it has an OpenAPI operation, while a project path listed under `### Page routes` is PAGE-class and a project path listed in neither fails the drift test; every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes, the Tor control routes; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is the same handler and is not inventoried by itself, with ONE exception: `/api/{api_version}/server/healthz.txt` has its own methoded `GET` row (probes, the Makefile and the E2E suite call that exact path), so it is an API route like any other row, a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with the optional Multi-User feature, org with the optional Organizations feature), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases such as `/healthz` and `/metrics` are PAGE-class and are not in the OpenAPI document: their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A row whose condition is IDEA.md (`only when IDEA.md defines organization billing`) is decided by the project's IDEA.md `### API routes` inventory: the route counts and must be mounted when that inventory lists it, and must not be mounted when it does not. A table without a method column (the frontend page lists, static files, the well-known support matrix) is not a route inventory either: those are `GET`/`HEAD` pages covered by the page registry and conformance tests, not by the drift parser, and any route that accepts a `POST` form is listed in an inventory table with an explicit `POST` row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
@@ -22099,7 +22105,7 @@ For an IP-lookup service that means: a browser at `/` gets the HTML page, `curl 
 | **Exempt, because they are wire format** | The `{ "ok": ..., "data": ... }` envelope and the canonical error body (the target's native success and error shapes are returned), the versioned canonical path (the target's fixed path is used), CSRF (target clients are programs, not browsers posting forms), and the method semantics the target documents: a state-changing `GET` (a delete link, for example) is implemented as the target defines it, with the authorization, limits and audit event of the canonical delete |
 | **Everything else** | Applies unchanged: rate-limit classes, body-size limits, abuse detection, request logging, audit events, Tor parity and the privacy rules |
 
-The target's path is matched exactly as the target writes it, trailing slash included, and is never redirected by the trailing-slash normalization that applies to the project's own routes (a `POST` that is redirected loses its method and body). The selectors the project honors are the ones the target documents and IDEA.md lists; nothing is guessed from undocumented hints.
+The target's path is matched exactly as the target writes it, trailing slash included, and is never redirected by the trailing-slash normalization that applies to the project's own routes (a `POST` that is redirected loses its method and body). One exception: a target path that is only the trailing-slash form of a canonical route (a target's `GET /api/v1/` against the discovery root `/api/{api_version}`) is a collision, not a mount: the canonical `301` answers it and that target route is unsupported ("Collisions"), because a route this specification fixes is never changed. The selectors the project honors are the ones the target documents and IDEA.md lists; nothing is guessed from undocumented hints.
 
 ### Compatibility Inventory (partial and custom compatibility)
 
@@ -22206,7 +22212,7 @@ This is NOT optional. This is NOT about "adding compatibility." If you're buildi
 | **DNS Server** | RFC 1034, 1035, 2181, 6891 (EDNS), etc. | FULL - ALL DNS RFCs |
 | **DHCP Server** | RFC 2131, 2132, 3046, etc. | FULL - ALL DHCP RFCs |
 | **SMTP Server** | RFC 5321, 5322, 6531, etc. | FULL - ALL SMTP RFCs |
-| **HTTP Server** | RFC 7230-7235, 9110-9114, etc. | FULL - ALL HTTP RFCs |
+| **HTTP Server** | RFC 9110 (semantics), 9111 (caching) and 9112 (HTTP/1.1), plus 9113 (HTTP/2) and 9114 (HTTP/3) for each version the product serves, and RFC 3986 (URIs); RFC 7230-7235 are obsolete and covered by 9110-9112 | FULL - every MUST of the listed RFCs |
 | **FTP Server** | RFC 959, 2428, 4217, etc. | FULL - ALL FTP RFCs |
 | **NTP Server** | RFC 5905, 5906, etc. | FULL - ALL NTP RFCs |
 | **WebDAV Server** | RFC 4918, etc. | FULL - ALL WebDAV RFCs |
@@ -22218,11 +22224,12 @@ This is NOT optional. This is NOT about "adding compatibility." If you're buildi
 - HTTP server that violates HTTP RFCs = browsers/clients break
 
 **Implementation requirements:**
-1. **Research ALL relevant RFCs** for the protocol being implemented
+1. **Research the relevant RFCs** for the protocol being implemented: the required set is the one the table names for the application type plus every RFC IDEA.md lists in `### Product scope & non-goals`; an RFC outside that set is not required
 2. **Implement ALL required behavior** per specifications
 3. **Follow exact message formats, response codes, headers, etc.**
 4. **Handle edge cases and error conditions** as specified
 5. **Document which RFCs are implemented** in IDEA.md (`### Product scope & non-goals`)
+6. **Verify it**: every MUST-level requirement of every listed RFC has either a conformance test (one per clause group, named after the RFC and section) or an IDEA.md non-goal row that names the requirement and why it is not met; the compliance check compares the listed RFCs with those tests and rows, and a listed RFC with neither fails it
 
 **Example:**
 ```
@@ -22332,7 +22339,7 @@ Need additional compatible endpoints?"
 | `/api/metrics[/{service}]` | GET | Bearer token (per service by default; firewalled exception in PART 20) | Metrics — direct alias for current `{api_version}` (PART 20) |
 | `/api/{api_version}/server/swagger` | GET | None | OpenAPI JSON spec (versioned) |
 | `/api/{api_version}/server/graphql` | POST | None | GraphQL queries (versioned; schema may differ across versions) |
-| `/api/{api_version}/server/graphql` | GET | None | The same queries over GET (`query`, optional `variables` and `operationName` parameters; the API is query-only, so a GET can never mutate). This is the link target of the no-JavaScript docs card; a request with no `query` returns `422 Unprocessable Content`, `Content-Type: application/graphql-response+json`, and `{"errors":[{"message":"Missing required query parameter: query"}]}` with no `data` field; the versioned route and its alias use the same handler and contract |
+| `/api/{api_version}/server/graphql` | GET | None | The same queries over GET (`query`, optional `variables` and `operationName` parameters; the API is query-only, so a GET can never mutate). This is the link target of the no-JavaScript docs card; a request with no `query` returns `422 Unprocessable Content`, `Content-Type: application/graphql-response+json`, and `{"errors":[{"message":"Missing required query parameter: query","extensions":{"code":"VALIDATION_FAILED","status":422}}]}` with no `data` field (the `extensions` of every GraphQL failure, as the mapping contract requires); the versioned route and its alias use the same handler and contract |
 | `/api/{api_version}/server/mcp` | POST | Bearer (required) | MCP endpoint (versioned; Streamable HTTP, same tokens as the API) |
 | `/api/{api_version}/server/healthz` | GET | None | Health check (JSON default; text via API rules) |
 | `/api/{api_version}/server/healthz.txt` | GET | None | Health check as plain text: the same data as the JSON route, flat `key: value` lines (a distinct route, the `.txt` suffix form) |
@@ -22975,7 +22982,7 @@ func isDevTLD(host, projectName string) bool {
 | 5 | `http://{onion_address}` | Only while the hidden service runs and its address is known |
 | 6 | `http://{i2p_address}` | Only while I2P runs and its address is known |
 | 7 | `smtp: {smtp_address}:{smtp_port}` | Only while the project's SMTP listener runs |
-| 8 | `{proto}://{fqdn}` | One line per clearnet URL: the resolved `{fqdn}` (an IPv6 literal in brackets), never the raw bind address and never shortened to `:port`; with no resolved `{fqdn}` the line is omitted (the one startup WARN of the resolution order already says why) |
+| 8 | `{proto}://{fqdn}[:{port}]` | One line per clearnet URL, built like every other URL (the URL builder): the resolved `{fqdn}` (an IPv6 literal in brackets) with `:{port}` appended exactly when the active listener port is not the scheme's default (80 for `http`, 443 for `https`), never the raw bind address and never shortened to `:port` alone (the host is never dropped); with no resolved `{fqdn}` the line is omitted (the one startup WARN of the resolution order already says why) |
 | 9 | `token: {admin_token} (shown once)` | Only when THIS start generated `server.token` ("First-start disclosure"); inside the box, which is sized to its widest line, so the token is never wrapped or truncated |
 | 10 | `started on {startup_datetime}` | Always, in the one user-facing timestamp format (`%B %d, %Y at %H:%M:%S %Z`, `December 04, 2026 at 18:19:15 EST`), never another layout |
 
@@ -27923,6 +27930,7 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 | 403 | Forbidden | Authenticated but not authorized |
 | 404 | Not Found | Resource doesn't exist |
 | 405 | Method Not Allowed | Wrong HTTP method |
+| 406 | Not Acceptable | A page with no JSON pair asked for `Accept: application/json` (`NOT_ACCEPTABLE`) |
 | 409 | Conflict | Duplicate resource, version conflict |
 | 410 | Gone | Resource permanently deleted |
 | 422 | Unprocessable Entity | Semantic validation errors |
@@ -27971,6 +27979,7 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 | `CSRF_FAILED` | 403 | "CSRF token validation failed" | Session expired, reload and retry |
 | `NOT_FOUND` | 404 | "Resource not found" | Not found |
 | `METHOD_NOT_ALLOWED` | 405 | "Method not allowed" | Invalid operation |
+| `NOT_ACCEPTABLE` | 406 | "No representation matches the Accept header" | No such format for this page |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" | Use a supported Content-Type |
 | `CONFLICT` | 409 | "Resource already exists" | Already exists |
 | `RATE_LIMITED` | 429 | "Too many requests" | Slow down, try later |
@@ -30209,7 +30218,7 @@ seo:
 
 **When fetching remote URLs for logo/favicon/images, use secure functions with validation.**
 
-**The policy below governs EVERY server-side fetch of a URL that a request, a user or a stored setting supplies** (images, webhook targets, data sources and the clone URL of a source or repository an IDEA.md feature takes), not only images: the scheme is `https` unless the project's SPEC.md declares another one for a named feature (for example a repository protocol), and a declared scheme gets the same address checks; the host is resolved once and the connection is made to the validated address itself (a second lookup at connect time could rebind to a private address), so the check applies to the address actually connected to (the example below validates by name for brevity; a real client enforces the same rules inside its dialer); every redirect hop is validated again, in the same way; loopback, private, link-local, CGNAT and metadata-service destinations are refused, and private-network support is never implied: a feature that needs it states it in SPEC.md and the operator enables it by a setting that defaults to off; a credential supplied for a fetch is bound to the one validated host, is never sent on a redirect to another host, is stored encrypted and never appears in a log or an error; content fetched from a user-supplied source is untrusted data, never executed or interpreted by the server itself.
+**The policy below governs EVERY server-side fetch of a URL that a request, a user or a stored setting supplies** (images, webhook targets, data sources and the clone URL of a source or repository an IDEA.md feature takes), not only images: the scheme is `https` unless the project's SPEC.md declares another one for a named feature (for example a repository protocol) or the URL is the operator-set Loki push URL on a loopback or private address ("Loki sink"), and a declared scheme gets the same address checks; the host is resolved once and the connection is made to the validated address itself (a second lookup at connect time could rebind to a private address), so the check applies to the address actually connected to (the example below validates by name for brevity; a real client enforces the same rules inside its dialer); every redirect hop is validated again, in the same way; loopback, private, link-local, CGNAT and metadata-service destinations are refused, and private-network support is never implied: a feature that needs it states it in SPEC.md and the operator enables it by a setting that defaults to off; a credential supplied for a fetch is bound to the one validated host, is never sent on a redirect to another host, is stored encrypted and never appears in a log or an error; content fetched from a user-supplied source is untrusted data, never executed or interpreted by the server itself.
 
 ```go
 // src/common/urlutil/fetch.go
@@ -31325,7 +31334,7 @@ func trackingScript(r *http.Request) template.HTML {
 | Commands and config | `.code-block` with a `<pre><code>` body and a Copy control; the real, resolved URL and project name, never a generic placeholder |
 | Tables | `.table-wrapper` containing `table.data-table` with a `<thead>`, `<th scope="col">` headers and a caption or heading; horizontal scroll happens inside the wrapper only; never a table for layout |
 | Status | `.badge` (Active, Expired, Revoked, Enabled …), colored from the status tokens and also carrying text, never color alone |
-| Messages | `.alert` variants (`success`, `info`, `warning`, `danger`) rendered after the post-redirect-get `303`; an `.empty-state` with a message and one next action when a list is empty |
+| Messages | `.alert` variants (`success`, `info`, `warning`, `error`: `.alert-error`, the one name of the error variant) rendered after the post-redirect-get `303`; an `.empty-state` with a message and one next action when a list is empty |
 | Markdown text | Any text that comes from configuration, the registry or an OpenAPI description (tool descriptions, branding content, help content) is rendered from Markdown to sanitized HTML; literal backticks or Markdown markers never reach the page |
 | Icons | Header icons are inline SVG using `currentColor`, with the accessible name on the control (`aria-label`); the hamburger is the `☰` glyph or an SVG; an emoji is never a header control |
 
@@ -33088,7 +33097,7 @@ notify:
 
 ## Operator Notification Preferences
 
-**No UI toggles — operator notification preferences ARE the config file. Per-event email switches live under `notify.email.events` (below); log output follows the global logging configuration.**
+**No UI toggles — operator notification preferences ARE the config file. Per-event email switches are the flat keys `notify.email.events_{event}` (the key table and the example below); log output follows the global logging configuration.**
 
 ## Configuration
 
@@ -35823,7 +35832,7 @@ part of a chain.
 | **Order in the 02:00 run** | Daily incremental FIRST (previous full -> `T0`), then the new full at `T0`. An incremental taken after the new full would cover an empty interval, which is the bug this order prevents |
 | **Base** | The most recent full on disk before this run. Hourly incremental: the newest full (including today's). The daily and the hourly incremental coexist on disk (one of each, each replaced by its own task) and may name different fulls: the exemption from pruning applies to both bases |
 | **Cumulative** | An incremental holds EVERY change since its base's `snapshot_at`, not since the previous incremental; each new run replaces the old one |
-| **Manifest fields** | `manifest.json` of every archive: `type` (`full`/`incremental`), `snapshot_at` (UTC ISO 8601), `source_driver` (the database driver the server ran with when the archive was made: `sqlite`, `postgres`, `mysql`, `mariadb`, `libsql` or `mssql`; in an encrypted archive it is inside the ciphertext and covered by the AES-GCM tag, in a plain one it is only as trustworthy as the file, so restore uses it ONLY to decide seeding, never to skip a check), `sha256`; incrementals add `base_backup` (file name), `base_sha256`, `deleted` (list of paths removed since the base) |
+| **Manifest fields** | `manifest.json` of every archive: `type` (`full`/`incremental`), `snapshot_at` (UTC ISO 8601), `source_driver` (the database driver the server ran with when the archive was made: `sqlite`, `postgres`, `mysql`, `libsql` or `mssql`: the normalized driver of the database manager, so MySQL and MariaDB both write `mysql` and the configuration aliases never appear; in an encrypted archive it is inside the ciphertext and covered by the AES-GCM tag, in a plain one it is only as trustworthy as the file, so restore uses it ONLY to decide seeding, never to skip a check), `sha256`; incrementals add `base_backup` (file name), `base_sha256`, `deleted` (list of paths removed since the base) |
 | **Changed-file detection** | Compare each file's size + mtime + SHA-256 against the base manifest's file list (the full's manifest lists `path`, `size`, `mtime` (Unix seconds) and `sha256` for every file). Changed or new files go in the archive, removed ones in `deleted` |
 | **Database** | A SQLite database that changed is stored whole in the incremental (no page-level delta) |
 | **Archive format** | Same `tar.gz[.enc]` and encryption as a full; contains only changed/new files plus `manifest.json` |
@@ -38906,7 +38915,7 @@ exec $APP_BIN --address "${LISTEN:-[::]}" $FLAGS "$@"
 - `MODE=production` (shortcut `prod` — the default): Strict security, minimal logging, full output/log sanitization
 - `MODE=development` (shortcuts `dev` / `devel`): In between production and debug — relaxed security, verbose logging, sanitization still fully enforced
 - `MODE=debug`: Explicit opt-in only — NEVER implied or auto-enabled. Minimal sanitization in operator-only diagnostics (internals and dumps may be exposed); stack traces remain in server logs and never appear in HTTP error responses. Credentials (keys, tokens, passwords, secrets) are ALWAYS redacted in every mode, no exceptions
-- `DEBUG=truthy`: Enables debug endpoints (`/debug/*`) regardless of MODE; nothing else may auto-enable debug
+- `DEBUG=truthy`: Enables debug endpoints (`/debug/*`) regardless of MODE. The one other thing that turns the debug flag on is `MODE=debug` / `--mode debug`, which defaults it on unless an explicit `--debug=false` or `DEBUG=false` overrides it ("Debug Flag"); nothing else (development mode, a failure, a header, a setting) may auto-enable debug
 - Caching: every mode uses the cache when one is configured — cache use is config-driven, not mode-driven
 
 **Note:** Boolean env vars accept all truthy/falsy values (see Boolean Values table). Examples: `DEBUG=yes`, `DEBUG=enable`, `DEBUG=1`, `DEBUG=oui`.
@@ -39846,6 +39855,9 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
     permissions:
       contents: write
       # GitHub artifact attestations (SBOM, provenance)
@@ -39878,11 +39890,10 @@ jobs:
             --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      # SBOM tooling lives in the build image — never install it on the runner
+      # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
       - name: Generate SBOM (CycloneDX)
         run: |
-          docker run --rm -v "$PWD":/app -w /app -e GOFLAGS=-buildvcs=false casjaysdev/go:latest \
-            cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
+          GOFLAGS=-buildvcs=false cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
 
       - name: Generate checksums
         run: |
@@ -40058,6 +40069,9 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
     permissions:
       contents: write
       # GitHub artifact attestations (SBOM, provenance)
@@ -40085,11 +40099,10 @@ jobs:
             --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      # SBOM tooling lives in the build image — never install it on the runner
+      # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
       - name: Generate SBOM (CycloneDX)
         run: |
-          docker run --rm -v "$PWD":/app -w /app -e GOFLAGS=-buildvcs=false casjaysdev/go:latest \
-            cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
+          GOFLAGS=-buildvcs=false cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
 
       - name: Generate checksums
         run: |
@@ -40272,6 +40285,9 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
     permissions:
       contents: write
       # GitHub artifact attestations (SBOM, provenance)
@@ -40299,11 +40315,10 @@ jobs:
             --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      # SBOM tooling lives in the build image — never install it on the runner
+      # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
       - name: Generate SBOM (CycloneDX)
         run: |
-          docker run --rm -v "$PWD":/app -w /app -e GOFLAGS=-buildvcs=false casjaysdev/go:latest \
-            cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
+          GOFLAGS=-buildvcs=false cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
 
       - name: Generate checksums
         run: |
@@ -40944,6 +40959,9 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
     permissions:
       contents: write
 
@@ -40973,11 +40991,10 @@ jobs:
             --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      # SBOM tooling lives in the build image — never install it on the runner
+      # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
       - name: Generate SBOM (CycloneDX)
         run: |
-          docker run --rm -v "$PWD":/app -w /app -e GOFLAGS=-buildvcs=false casjaysdev/go:latest \
-            cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
+          GOFLAGS=-buildvcs=false cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
 
       - name: Generate checksums
         run: |
@@ -41150,6 +41167,9 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
     permissions:
       contents: write
 
@@ -41174,11 +41194,10 @@ jobs:
             --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      # SBOM tooling lives in the build image — never install it on the runner
+      # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
       - name: Generate SBOM (CycloneDX)
         run: |
-          docker run --rm -v "$PWD":/app -w /app -e GOFLAGS=-buildvcs=false casjaysdev/go:latest \
-            cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
+          GOFLAGS=-buildvcs=false cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
 
       - name: Generate checksums
         run: |
@@ -41359,6 +41378,9 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
     permissions:
       contents: write
 
@@ -41383,11 +41405,10 @@ jobs:
             --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      # SBOM tooling lives in the build image — never install it on the runner
+      # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
       - name: Generate SBOM (CycloneDX)
         run: |
-          docker run --rm -v "$PWD":/app -w /app -e GOFLAGS=-buildvcs=false casjaysdev/go:latest \
-            cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
+          GOFLAGS=-buildvcs=false cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
 
       - name: Generate checksums
         run: |
@@ -49096,7 +49117,7 @@ MaxClientCircuitsPending %d
 LearnCircuitBuildTimeout 0
 CircuitBuildTimeout %d
 
-# Bandwidth limits per second (from config)
+# Bandwidth limits per second (the fixed values, "Fixed Values")
 BandwidthRate %s
 BandwidthBurst %s
 %s
@@ -49142,7 +49163,7 @@ HiddenServiceExportCircuitID haproxy
 | `ControlPort` | `127.0.0.1:auto` | Runtime localhost TCP control port on all OSes |
 | `SafeLogging 1` | Enabled | Scrubs sensitive info from Tor logs |
 | `AccountingStart` | `month 1 00:00` | Reset bandwidth counter on 1st of each month |
-| `AccountingMax` | e.g., `100 GB` | Monthly bandwidth limit (from config) |
+| `AccountingMax` | `100 GB` | Monthly bandwidth limit (a fixed value, "Fixed Values") |
 | `ExitRelay 0` | Disabled | Not an exit node |
 | `ORPort 0` | Disabled | Not relaying traffic |
 | `DirPort 0` | Disabled | Not a directory server |
@@ -55096,7 +55117,7 @@ make docker
 - [ ] Invalid verification codes NOT rendered (XSS prevention)
 - [ ] Custom verification tags validated (name/property + content)
 - [ ] Config loader validates codes on load (rejects invalid `server.yml`)
-- [ ] Custom tags limited to alphanumeric + hyphens/underscores
+- [ ] Custom tag names and properties limited to letters, digits, hyphens, underscores and colons (`^[A-Za-z0-9_:-]+$`; the colon allows namespaced properties such as `fb:app_id`)
 
 ### SEO Meta Tags
 
