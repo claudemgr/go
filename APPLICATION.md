@@ -1286,7 +1286,7 @@ docker run --rm \
 - `release.txt` is a single-line version for local Makefile builds when present and non-empty
 - It overrides the devel rule for local builds and should stay in sync with `go.mod` module version if applicable
 - Use semantic versions unless the project intentionally uses another documented scheme
-- Only the Makefile reads it, for local builds; CI/CD workflows derive VERSION from the pushed tag (leading `v` stripped) and never read it
+- Only the Makefile reads it, for local builds; CI/CD workflows derive VERSION from the pushed tag (a leading `v` or `V` stripped) and never read it
 - If missing or empty, the Makefile uses the devel rule (short commit id)
 
 ## `site.txt` (Optional Official Site)
@@ -1300,7 +1300,7 @@ docker run --rm \
 ## Metadata Priority Rules
 
 ### Version
-1. CI release: pushed tag with leading `v` stripped (CI never reads `release.txt`)
+1. CI release: pushed tag with a leading `v` or `V` stripped (CI never reads `release.txt`)
 2. Local builds: `VERSION` environment variable (user override only; AI never sets it)
 3. `release.txt` (Makefile only, when present and non-empty)
 4. explicit documented fallback (`devel`)
@@ -1948,7 +1948,7 @@ No hidden telemetry. Any analytics, crash reporting, or update pings must be doc
 | Pinned actions | Third-party actions pinned to full commit SHAs; verify runtime and maintenance status on every SHA update |
 | No unsafe fork secrets | Fork PRs do not receive secrets or publish permissions |
 | Secret scanning | truffleHog on push, PR and weekly: `verified` and `unknown` block range scans, `verified` blocks full-history scans; exclusions only in `.github/trufflehog-exclude.txt`; doc examples use `{user}:{password}` placeholders (see Secret Scan Job) |
-| Version precedence | CI release = pushed tag with `v` stripped; CI never reads `release.txt`; local Makefile builds = `VERSION` env (user override, AI never sets it) > non-empty `release.txt` > devel rule (short commit id, `devel` outside git) |
+| Version precedence | CI release = pushed tag with a leading `v` or `V` stripped; CI never reads `release.txt`; local Makefile builds = `VERSION` env (user override, AI never sets it) > non-empty `release.txt` > devel rule (short commit id, `devel` outside git) |
 | **Generated text is fully expanded** | Release notes, release names and descriptions, asset names and links, labels and any other text a workflow generates MUST contain real values, never a literal `${VAR}`, `${{ … }}` or a spec placeholder such as `{project_name}`. Shell: build a file with an unquoted heredoc or `printf` (a quoted heredoc is only for text that must stay literal). GitHub/Gitea/Forgejo YAML values use `${{ env.X }}`; shell `${X}` is not expanded there. GitLab keywords outside `script:` (`release:` name, description and assets, `artifacts:paths`) expand only `$VAR` / `${VAR}`, never `${VAR:0:7}` or `${VAR#v}`: compute the value in an upstream job and pass it with a dotenv report. Jenkins: Groovy `"…"` strings interpolate, `'…'` strings do not. Any workflow that builds its own notes or description file runs the guard step below before publishing |
 | Site precedence | `site.txt` wins when present |
 | Verifiable outputs | Releases publish aggregate `sha256.txt` / `sha512.txt` checksum files and an SBOM (always); provenance/attestation when the platform supports it |
@@ -2057,7 +2057,7 @@ Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maint
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
 | `ci.yml` | push + pull_request + weekly schedule (security jobs only on schedule) | `gofmt -l .`, `golangci-lint run`, `go test ./...`, coverage gate, `go build`, truffleHog secret scan, workflow-policy SHA check, `govulncheck ./...`, Trivy image scan |
-| `release.yml` | tag push (`v*`) + workflow_dispatch | Build statically linked artifacts for the supported target matrix, sign, upload to GitHub Releases, publish SBOM and checksums |
+| `release.yml` | tag push (a stable tag, with or without a leading `v` or `V`) + workflow_dispatch | Build statically linked artifacts for the supported target matrix, sign, upload to GitHub Releases, publish SBOM and checksums |
 
 In addition to the workflows, every repository ships:
 
@@ -2079,7 +2079,7 @@ In addition to the workflows, every repository ships:
 
 **GitLab CI**: security jobs run in the `security` stage (parallel by default). Release stage triggered by `$CI_COMMIT_TAG`.
 
-**Jenkins**: `Security` stage uses `parallel {}`. `Release` stage uses `when { tag 'v*' }`.
+**Jenkins**: `Security` stage uses `parallel {}`. `Release` stage uses `when { tag pattern: '^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+$', comparator: 'REGEXP' }`.
 
 CI MUST fail on all providers when tests, coverage gates, secret scans, dependency checks, or release validation fail. Never accept a weaker gate on one provider than another.
 
@@ -2289,7 +2289,7 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
 sed -n '/<!-- GENERATED:/,$p' LICENSE.md > LICENSE.committed-generated.md
 diff LICENSE.committed-generated.md LICENSE.generated.md
 
-# VERSION comes from the CI version rule (release = pushed tag with leading v stripped); never from release.txt
+# VERSION comes from the CI version rule (release = pushed tag with a leading v or V stripped); never from release.txt
 # Build statically linked release binaries (one per supported target).
 for TARGET in "linux/amd64" "linux/arm64" "darwin/amd64" "darwin/arm64" "windows/amd64" "windows/arm64" "freebsd/amd64" "freebsd/arm64"; do
   GOOS="${TARGET%/*}"
@@ -2366,10 +2366,14 @@ The `release` job already has `contents: write` to push assets — this covers t
   run: |
     ref="${{ github.ref }}"
     if [[ "$ref" != refs/tags/* ]]; then
-      echo "::error::release.yml triggered on non-tag ref '$ref'. Releases require a tag push (refs/tags/v...)."
+      echo "::error::release.yml triggered on non-tag ref '$ref'. Releases require a tag push (refs/tags/{tag})."
       exit 1
     fi
     tag="${ref#refs/tags/}"
+    if ! [[ "$tag" =~ ^[vV]?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      echo "::error::Tag '$tag' is not a stable release tag (MAJOR.MINOR.PATCH, optional leading v or V)."
+      exit 1
+    fi
     if printf '%s' "$tag" | grep -qP '[[:space:][:cntrl:]]'; then
       echo "::error::Tag '$tag' contains whitespace or control characters and is not a valid GitHub tag name."
       exit 1
@@ -2722,7 +2726,7 @@ rerun the lint gate until it passes.
 
 ## Release Checklist
 
-- [ ] CI version comes from the pushed tag (`v` stripped); only the Makefile reads `release.txt`
+- [ ] CI version comes from the pushed tag (a leading `v` or `V` stripped); only the Makefile reads `release.txt`
 - [ ] Official site comes from `site.txt` when present
 - [ ] Release notes match actual changes
 - [ ] Aggregate `sha256.txt` and `sha512.txt` manifests are published, covering every other artifact and excluding both manifests from their lists
