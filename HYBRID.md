@@ -25430,7 +25430,8 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 | Replaces | Feature | Status to check before use |
 |----------|---------|----------------------------|
 | Accordion, single open | `<details name="group">` | widely available |
-| Modal, menu, tooltip | `<dialog>`, `popover` with `popovertarget` | widely available |
+| Modal | `<dialog>` opened with `showModal()` (JavaScript) or shown by `:target` (no JavaScript); never `popover` | widely available |
+| Menu, tooltip, non-modal popover | `popover` with `popovertarget` | widely available |
 | Exit and enter animation of a toast or dialog | `@starting-style`, `transition-behavior: allow-discrete` | newly available: the fallback is no animation |
 | Light dismiss of a dialog | `closedby="any"` | limited (no Safari): keep the backdrop click handler of `app.js` |
 | Button that opens a dialog without script | `commandfor` and `command` | newly available: keep the `app.js` handler |
@@ -25779,7 +25780,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Badge | `.badge` | `-ok`, `-warning`, `-error`, `-info`, `-neutral`, `-production`, `-development`, `-debug` | `sm`, `lg` | none |
 | Alert | `.alert`, `.alert-title` | `-info`, `-success`, `-warning`, `-error` | none | none |
 | Toast | `.toast-container`, `.toast`, `.toast-icon`, `.toast-message`, `.toast-progress`, `.toast-close` | `-success`, `-info`, `-warning`, `-error` | none | `.toast-removing` (the exit animation, set by `app.js` just before the toast is removed) |
-| Modal, popover | `.modal`, `.modal-body`, `.modal-actions` on `<dialog>` or `[popover]` | none | none | `[open]`, `:popover-open` |
+| Modal, popover | `.modal`, `.modal-body`, `.modal-actions` on a `<dialog>` (a MODAL) or on a `[popover]` element (a NON-modal popover only) | none | none | `[open]`, `:popover-open` |
 | Table | `.table-wrapper`, `.data-table` | none | `sm` | `[aria-sort]` |
 | Navigation | `.nav-links`, `.nav-link`, and the drawer: `.nav-panel`, `.nav-toggle`, `.nav-overlay`, `.nav-checkbox`, `.nav-close` | none | none | `[aria-current]`, `[aria-expanded]` |
 | Header, footer | `.site-header`, `.site-brand`, `.site-header-actions`, `.site-header-link`, `.site-footer`, `.footer-onion`, `.footer-i2p` | none | none | none |
@@ -26482,6 +26483,8 @@ window.addEventListener('pageshow', (event) => {
 | Escape key pressed | Close immediately |
 | Backdrop clicked | Close immediately |
 | Form with unsaved changes | Warn before closing |
+
+**Modal versus popover.** A MODAL (focus trap, backdrop, the page inert, Escape) is a `<dialog>` opened with `showModal()`; `[popover]` is for NON-modal surfaces only (menus, tooltips, a light-dismiss panel) and never satisfies the modal contract below. Without JavaScript a modal is the `:target` form: the `.modal` element is shown over the page by `.modal:target` and closed by a link to `#`, with the `role`, `aria-modal` and label attributes of the table below, but without the focus trap and the inert page, which only `showModal()` provides; `app.js` upgrades it to `showModal()` when JavaScript runs.
 
 **Modal Features:**
 - Focus trap (Tab stays within modal)

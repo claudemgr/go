@@ -28069,7 +28069,8 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 | Replaces | Feature | Status to check before use |
 |----------|---------|----------------------------|
 | Accordion, single open | `<details name="group">` | widely available |
-| Modal, menu, tooltip | `<dialog>`, `popover` with `popovertarget` | widely available |
+| Modal | `<dialog>` opened with `showModal()` (JavaScript) or shown by `:target` (no JavaScript); never `popover` | widely available |
+| Menu, tooltip, non-modal popover | `popover` with `popovertarget` | widely available |
 | Exit and enter animation of a toast or dialog | `@starting-style`, `transition-behavior: allow-discrete` | newly available: the fallback is no animation |
 | Light dismiss of a dialog | `closedby="any"` | limited (no Safari): keep the backdrop click handler of `app.js` |
 | Button that opens a dialog without script | `commandfor` and `command` | newly available: keep the `app.js` handler |
@@ -28418,7 +28419,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Badge | `.badge` | `-ok`, `-warning`, `-error`, `-info`, `-neutral`, `-production`, `-development`, `-debug` | `sm`, `lg` | none |
 | Alert | `.alert`, `.alert-title` | `-info`, `-success`, `-warning`, `-error` | none | none |
 | Toast | `.toast-container`, `.toast`, `.toast-icon`, `.toast-message`, `.toast-progress`, `.toast-close` | `-success`, `-info`, `-warning`, `-error` | none | `.toast-removing` (the exit animation, set by `app.js` just before the toast is removed) |
-| Modal, popover | `.modal`, `.modal-body`, `.modal-actions` on `<dialog>` or `[popover]` | none | none | `[open]`, `:popover-open` |
+| Modal, popover | `.modal`, `.modal-body`, `.modal-actions` on a `<dialog>` (a MODAL) or on a `[popover]` element (a NON-modal popover only) | none | none | `[open]`, `:popover-open` |
 | Table | `.table-wrapper`, `.data-table` | none | `sm` | `[aria-sort]` |
 | Navigation | `.nav-links`, `.nav-link`, and the drawer: `.nav-panel`, `.nav-toggle`, `.nav-overlay`, `.nav-checkbox`, `.nav-close` | none | none | `[aria-current]`, `[aria-expanded]` |
 | Header, footer | `.site-header`, `.site-brand`, `.site-header-actions`, `.site-header-link`, `.site-footer`, `.footer-onion`, `.footer-i2p` | none | none | none |
@@ -29122,6 +29123,8 @@ window.addEventListener('pageshow', (event) => {
 | Escape key pressed | Close immediately |
 | Backdrop clicked | Close immediately |
 | Form with unsaved changes | Warn before closing |
+
+**Modal versus popover.** A MODAL (focus trap, backdrop, the page inert, Escape) is a `<dialog>` opened with `showModal()`; `[popover]` is for NON-modal surfaces only (menus, tooltips, a light-dismiss panel) and never satisfies the modal contract below. Without JavaScript a modal is the `:target` form: the `.modal` element is shown over the page by `.modal:target` and closed by a link to `#`, with the `role`, `aria-modal` and label attributes of the table below, but without the focus trap and the inert page, which only `showModal()` provides; `app.js` upgrades it to `showModal()` when JavaScript runs.
 
 **Modal Features:**
 - Focus trap (Tab stays within modal)
@@ -40443,7 +40446,7 @@ Every project MUST include these scheduled tasks:
 | `ssl_renewal` | Daily at 03:00 | Renew `{config_dir}/ssl/letsencrypt/{fqdn}/` certs when 30 days or fewer remain (the 30-day window is fixed; the run time is `scheduler.ssl_renewal.schedule`) | No |
 | `geoip_update` | Weekly (Sunday 03:00) | Download/update ip-location-db GeoIP databases | Yes |
 | `blocklist_update` | Daily at 04:00 | Download/update IP/domain blocklists | Yes |
-| `security_cleanup` | Daily at 03:30 | Delete closed security reports per `security.reports.retention_days` (default `365`), remove released/expired IP-block history older than `security.ip_block.history_retention_days` (default `90`), and delete the retired PGP private key (`pgp.priv.old.asc.enc`) 30 days after rotation | No |
+| `security_cleanup` | Daily at 03:30 | Delete closed security reports per `security.reports.retention_days` (default `365`), remove released/expired IP-block history older than `security.ip_block.history_retention_days` (default `90`), and delete the retired PGP private key (`pgp.priv.old.asc.enc`) 30 days after rotation, and delete pre-migration database snapshots older than 7 days | No |
 | `keyserver_retry` | Every 15 minutes | Retry only persisted pending submissions whose `next_attempt` has passed (PGP publishing, PART 11); skip without a public key or pending publish state, and do nothing when no attempt is due | No |
 | `cve_update` | Daily at 05:00 | Download/update CVE (NVD) and Trivy vulnerability databases — trivy has no separate scheduled task despite its own directory/config; this task owns it too | Yes |
 | `cookie_key_rotation` | Daily at 03:20 (`scheduler.cookie_key_rotation.schedule`) | Rotate `cookie_signing_key` once it is 90 days old ("Scheduled rotation of `cookie_signing_key`") | No |
@@ -74077,8 +74080,12 @@ After each significant change:
 2. All schema changes are idempotent and applied on startup using `CREATE TABLE IF NOT EXISTS` for new tables, plus a guarded `ALTER TABLE ADD COLUMN` for new columns — the guard catches and ignores the "duplicate column" error on re-run (PostgreSQL 9.6+ can use `ADD COLUMN IF NOT EXISTS` directly; see PART 10 § Schema Updates)
 3. No `migration/` directory, no migration tool, no SQL migration files, no version tracking — the schema bootstrap runs every startup and is a no-op when already current
 4. Test schema bootstrap on backup data first
-5. Forward-only — schema changes must remain backward-compatible with the previous binary release (additive columns, never destructive). A transactional rebuild is permitted only to widen an existing constraint, to normalize a foreign-key delete action to canonical `NO ACTION`, or to tighten the column the same migration has just added and backfilled (`users.role_id`: added nullable, backfilled after the roles are seeded, then constrained `NOT NULL REFERENCES server_roles(id)`; SQLite does it by this rebuild, PostgreSQL, MySQL/MariaDB and MSSQL by `ALTER`, so an upgraded schema never keeps a nullable `role_id`): take a pre-migration backup, create a replacement table with the canonical schema, copy every row and preserve indexes/triggers, validate row counts and all foreign keys, then swap tables in one transaction. A failure rolls back the swap and starts in degraded maintenance state; never discard rows or require an operator command.
+5. Forward-only — schema changes must remain backward-compatible with the previous binary release (additive columns, never destructive). A transactional rebuild is permitted only to widen an existing constraint, to normalize a foreign-key delete action to canonical `NO ACTION`, or to tighten the column the same migration has just added and backfilled (`users.role_id`: added nullable, backfilled after the roles are seeded, then constrained `NOT NULL REFERENCES server_roles(id)`; SQLite does it by this rebuild, PostgreSQL, MySQL/MariaDB and MSSQL by `ALTER`, so an upgraded schema never keeps a nullable `role_id`): take the pre-migration snapshot (below), create a replacement table with the canonical schema, copy every row and preserve indexes/triggers, validate row counts and all foreign keys, then swap tables in one transaction. A failure rolls back the swap and starts in degraded maintenance state; never discard rows or require an operator command.
+
 6. Document breaking schema changes
+
+
+**The pre-migration snapshot (the backup a table rebuild takes first).** It is NOT a full archive of PART 22 and does not use its naming, encryption or retention: it is a standalone, consistent copy of the one SQLite database file that holds the table to rebuild (`VACUUM INTO`, taken inside the migration step, before the rebuild begins), written to `{backup_dir}/premigration/{file}.{UTC timestamp}.db` with mode `0600` in a `0700` directory, never encrypted and never leaving the host (a transient safety copy, not a backup of record; a compliance retention rule applies to the PART 22 archives, not to it). It is verified before the rebuild: `PRAGMA integrity_check` returns `ok` on the copy and its row count of the table to rebuild equals the source's. If creating or verifying it fails, the rebuild does NOT run: one ERROR names the table and the cause, the schema step stops and the server starts in degraded maintenance state, exactly as for a failed swap. A successful migration keeps the snapshot for 7 days; the daily `security_cleanup` task deletes older ones. A remote database has no such file: the rebuild-by-`ALTER` engines need no snapshot, and the operator's own database backup is the safety copy.
 
 ---
 
