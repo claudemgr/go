@@ -3817,7 +3817,7 @@ Dockerfile                         docker/Dockerfile
 ```bash
 # Create standard directories
 mkdir -p src/{config,mode,paths,scheduler,server,service,ssl}
-mkdir -p docker .github/workflows binaries
+mkdir -p docker .github/workflows
 
 # Create required files
 touch AI.md README.md LICENSE.md Makefile go.mod
@@ -8698,7 +8698,7 @@ metrics:
 |-----|---------|-------------|
 | `backup.dir` | `{backup_dir}` | Backup directory (`--backup`, then `BACKUP_DIR`, then this key) |
 | `backup.encryption.password` | `""` | Backup password (secret, kept in `secrets.yml`); when set, backups are encrypted with it |
-| `backup.encryption.enabled` | `true` | `true` exactly when a backup password is set (derived, read-only) |
+| `backup.encryption.enabled` | `false` | Derived and read-only: `true` exactly when a backup password is set, so it is `false` until the operator sets one (the password is optional) |
 | `backup.retention.max_backups` | `1` | Most backups kept (1-365) |
 | `backup.retention.keep_weekly` | `0` | Weekly backups kept (0-52) |
 | `backup.retention.keep_monthly` | `0` | Monthly backups kept (0-12) |
@@ -17249,6 +17249,24 @@ Successful health-check requests are excluded from EVERY request log output (`ac
 2024-10-10T13:55:36-04:00 [security] Failed authentication attempt from 192.168.1.100
 2024-10-10T13:55:40-04:00 [security] Rate limit exceeded from 192.168.1.100
 ```
+
+**Fail2ban support (the application never changes Fail2ban or the firewall).** The server only WRITES the `fail2ban` format to `security.log` and documents the rules; it never edits a Fail2ban filter, jail or action, never talks to Fail2ban, and never changes a firewall or any other system setting. The project documentation ships a ready filter and jail the operator copies and enables themselves, for example:
+
+```
+# filter.d/{internal_name}.conf
+[Definition]
+failregex = ^\S+ \[security\] Failed login attempt from <HOST> for user .*$
+            ^\S+ \[security\] Rate limit exceeded from <HOST>$
+
+# jail.d/{internal_name}.local
+[{internal_name}]
+enabled  = true
+filter   = {internal_name}
+logpath  = {log_dir}/security.log
+maxretry = 5
+```
+
+**Rules, not control.** Fail2ban is the operator's: the server provides the format and the rules above, and the admin API of a SERVER or HYBRID project only SHOWS them ("Log settings, export, Fail2ban rules and format test"); nothing in any template changes Fail2ban or the firewall.
 
 ### Custom Format Variables
 

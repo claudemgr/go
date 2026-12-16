@@ -4924,7 +4924,7 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `backup.dir` | `{backup_dir}` | Backup directory (`--backup`, then `BACKUP_DIR`, then this key) |
-| `backup.encryption.enabled` | `true` | `true` exactly when a backup password is set (derived, read-only) |
+| `backup.encryption.enabled` | `false` | Derived and read-only: `true` exactly when a backup password is set, so it is `false` until the operator sets one (the password is optional) |
 | `backup.retention.max_backups` | `1` | Most backups kept (1-365) |
 | `backup.retention.keep_weekly` | `0` | Weekly backups kept (0-52) |
 | `backup.retention.keep_monthly` | `0` | Monthly backups kept (0-12) |
@@ -17655,6 +17655,32 @@ Successful health-check requests are excluded from EVERY request log output (`ac
 2024-10-10T13:55:36-04:00 [security] Failed authentication attempt from 192.168.1.100
 2024-10-10T13:55:40-04:00 [security] Rate limit exceeded from 192.168.1.100
 ```
+
+**Fail2ban support (the application never changes Fail2ban or the firewall).** The server only WRITES the `fail2ban` format to `security.log` and documents the rules; it never edits a Fail2ban filter, jail or action, never talks to Fail2ban, and never changes a firewall or any other system setting. The project documentation ships a ready filter and jail the operator copies and enables themselves, for example:
+
+```
+# filter.d/{internal_name}.conf
+[Definition]
+failregex = ^\S+ \[security\] Failed login attempt from <HOST> for user .*$
+            ^\S+ \[security\] Rate limit exceeded from <HOST>$
+
+# jail.d/{internal_name}.local
+[{internal_name}]
+enabled  = true
+filter   = {internal_name}
+logpath  = {log_dir}/security.log
+maxretry = 5
+```
+
+**Log settings, export, Fail2ban rules and format test (admin API of SERVER and HYBRID projects).** All routes are Server Admin routes (`adm_` token or admin session), JSON in the standard envelope, and every one has an admin page action; a failure is the standard error body.
+
+| Route | Contract |
+|-------|----------|
+| `GET /api/{api_version}/server/{admin_path}/logs/settings` | The log format settings: for each kind the `type`, the `custom` format strings (`log.custom`, `log.access.custom`) and `log.syslog.*` without any file path of a secret (a TLS file key is returned as its name inside `{config_dir}/ssl/`), plus the allowed `type` values of each kind |
+| `PATCH /api/{api_version}/server/{admin_path}/logs/settings` | A partial update of exactly those keys; every value is validated against the key table (a kind's `type` must be one of its own formats, `custom` only for the access log, a syslog `address` valid when `log.syslog.enabled`): `422 VALIDATION_FAILED` names the key and changes nothing. A valid write is saved to the configuration, applies by hot reload without a restart, and writes the audit event `config.updated` (the changed keys, never a secret). The page form is `POST /server/{admin_path}/logs/settings` |
+| `GET /api/{api_version}/server/{admin_path}/logs/{type}/export` | A filtered export of one log as a download: query `format` (`json` or `text`; `cef` for the security log), `since` and `until` (UTC RFC 3339), `q` and `limit` (at most 100,000 entries); streamed with `Content-Disposition: attachment`, `Cache-Control: no-store`, at most 100 MiB (`413` beyond it, narrow the filter); `404` for an unknown type; the audit log is exportable like any log. The audit event `log.exported` records the type, the filters and the entry count |
+| `GET /api/{api_version}/server/{admin_path}/logs/security/fail2ban` | Generates the two Fail2ban files for this server from the Fail2ban support block (`{log_dir}`, `{internal_name}` and the `security.log` path filled in): `200` with `{ "filter": { "file": "{internal_name}.conf", "install_to": "/etc/fail2ban/filter.d/", "content": "…" }, "jail": { "file": "{internal_name}.local", "install_to": "/etc/fail2ban/jail.d/", "content": "…" } }`; query `part=filter` or `part=jail` returns that one file as `text/plain` with `Content-Disposition: attachment`. It only GENERATES text: there is no write route, the server never installs, reloads or edits anything of Fail2ban or the firewall, and the operator copies the files and configures Fail2ban themselves. Answers `409 CONFLICT` when `log.security.type` is not `fail2ban` (the rules match only that format) |
+| `POST /api/{api_version}/server/{admin_path}/logs/test-format` | `{ "type": "fail2ban\|syslog\|cef\|json\|text\|apache\|nginx\|custom", "custom": "…" }` renders ONE built-in sample entry in that format (a fixed fake event with the documentation address `192.0.2.1`) and answers `200 { "line": "…" }`; nothing is written to any log and no sink is contacted; `422` for an invalid type or a `custom` string that fails the variable validation |
 
 ### Custom Format Variables
 
@@ -50301,6 +50327,8 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 | Route | Method | Download | Description |
 |-------|--------|----------|-------------|
 | `/server/{admin_path}/logs/{type}/download` | GET | Log File | The log file as an attachment (`Content-Disposition: attachment`) |
+| `/server/{admin_path}/logs/{type}/export` | GET | Log Export | The filtered export of one log as an attachment (the query of the API route; `Content-Disposition: attachment`) |
+| `/server/{admin_path}/logs/security/fail2ban` | GET | Fail2ban Rules | The generated filter and jail files with Copy and download controls, and the line that the operator installs and enables them (the page changes nothing) |
 
 #### Admin web actions (HTML, no JavaScript)
 
@@ -50360,6 +50388,8 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 | `POST /server/{admin_path}/backup/restore` | `backup_file`, `password` and `scheduled_backup_password` when encrypted, `confirm` (the typed word `RESTORE`) | `POST /api/{api_version}/server/{admin_path}/backup/restore` |
 | `POST /server/{admin_path}/backup/{id}/delete` | `confirm` (the backup id, typed; checked by the form handler only) | `DELETE /api/{api_version}/server/{admin_path}/backup/{id}` |
 | `POST /server/{admin_path}/logs/{type}/clear` | `confirm` (the typed word `CLEAR`); `audit` is refused | `DELETE /api/{api_version}/server/{admin_path}/logs/{type}` |
+| `POST /server/{admin_path}/logs/settings` | the `log.*` format keys and `log.syslog.*` of "Log settings, export, Fail2ban rules and format test" | `PATCH /api/{api_version}/server/{admin_path}/logs/settings` |
+| `POST /server/{admin_path}/logs/test-format` | `type` and, for `custom`, `custom` | `POST /api/{api_version}/server/{admin_path}/logs/test-format`; the page answers `200` with the same page and the rendered sample line |
 | `POST /server/{admin_path}/security/reports/{tracking_id}` | `status`, `severity`, `researcher_comment`, `disclosure_date` | `PATCH /api/{api_version}/server/{admin_path}/security/reports/{tracking_id}` |
 | `POST /server/{admin_path}/{admin_username}/profile` | `username`, `email`, `notification_email`, and `token` (the admin token, re-entered) when an address changes (plus `totp_code` when the account email changes and 2FA is enabled) | `PATCH /api/{api_version}/server/{admin_path}/{admin_username}/profile` |
 | `POST /server/{admin_path}/{admin_username}/profile/token` | `token` (the admin token, re-entered) and, when two-factor is on, `totp_code` (an admin has at most one profile token, the `adm_` token named `profile`: the action creates it when absent and otherwise regenerates it in place with the same scopes and expiry; the value is shown once; the admin's other tokens are never touched) | `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/token` |
@@ -51474,6 +51504,11 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 | `/api/{api_version}/server/{admin_path}/logs/{type}` | GET | Get newest-first log entries; query `limit` (default 100, maximum 500), `cursor` (opaque next-page cursor), `q` (case-insensitive literal substring over the rendered message and structured non-secret fields), and optional UTC RFC 3339 `since`/`until` (inclusive lower/exclusive upper bounds). Response is `{entries, next_cursor}`; no regex, arbitrary sort, or unbounded result. Auto-refresh requests the first page with the same filters |
 | `/api/{api_version}/server/{admin_path}/logs/{type}/download` | GET | Download log file |
 | `/api/{api_version}/server/{admin_path}/logs/{type}` | DELETE | Truncate the log file (every type except `audit`; for `audit` it answers `403` with the code `FORBIDDEN`, because the audit log is append-only) |
+| `/api/{api_version}/server/{admin_path}/logs/settings` | GET | The log format and syslog settings ("Log settings, export, Fail2ban rules and format test") |
+| `/api/{api_version}/server/{admin_path}/logs/settings` | PATCH | Update them (validated; the page form is `POST /server/{admin_path}/logs/settings`) |
+| `/api/{api_version}/server/{admin_path}/logs/{type}/export` | GET | A filtered export of one log as a download |
+| `/api/{api_version}/server/{admin_path}/logs/security/fail2ban` | GET | Generate the Fail2ban filter and jail files for this server (text only; the operator installs and configures them) |
+| `/api/{api_version}/server/{admin_path}/logs/test-format` | POST | Render one sample entry in a chosen format; writes nothing |
 
 ---
 

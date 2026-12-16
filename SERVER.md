@@ -3960,7 +3960,7 @@ Dockerfile                         docker/Dockerfile
 ```bash
 # Create standard directories
 mkdir -p src/{config,mode,paths,scheduler,server,service,ssl}
-mkdir -p docker .github/workflows binaries
+mkdir -p docker .github/workflows
 
 # Create required files
 touch AI.md README.md LICENSE.md Makefile go.mod
@@ -9386,7 +9386,7 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `backup.dir` | `{backup_dir}` | Backup directory (`--backup`, then `BACKUP_DIR`, then this key) |
-| `backup.encryption.enabled` | `true` | `true` exactly when a backup password is set (derived, read-only) |
+| `backup.encryption.enabled` | `false` | Derived and read-only: `true` exactly when a backup password is set, so it is `false` until the operator sets one (the password is optional) |
 | `backup.retention.max_backups` | `1` | Most backups kept (1-365) |
 | `backup.retention.keep_weekly` | `0` | Weekly backups kept (0-52) |
 | `backup.retention.keep_monthly` | `0` | Monthly backups kept (0-12) |
@@ -16883,6 +16883,8 @@ func (u *User) SetDisplayName(name string) {
 
 **When this specification moves fields from one table to another (TOTP: from `totp_*` columns on `admins` or `users` into the one `totp_secrets` table), the schema step migrates in place, idempotently, and never drops a column.** At start, in ONE transaction per source table: for every row whose legacy columns hold a value and that has no row in the new table yet, copy the values (an `enc:v1:` secret is copied as it is, never decrypted), then empty the legacy columns: `NULL` for a nullable column, the column's empty value (`''`, `0`) for a `NOT NULL` one, so no constraint changes and no table is rebuilt. **Which legacy columns, exactly:** on `admins` and on `users`, a legacy secret column is whichever of `totp_secret` or `two_factor_secret` exists, and its enabled flag is whichever of `totp_enabled` or `two_factor_enabled` exists (an older template named them either way). **Mapping to `totp_secrets`:** `user_type` is `admin` or `user` and `user_id` the row's `id`; a non-empty secret with a true (nonzero) flag becomes `state = 'active'` with `pending_expires_at` NULL; a non-empty secret with a false flag was an unfinished setup and is NOT copied (it is only emptied), so that account simply has no TOTP and enrolls again; a plaintext secret is encrypted into the `enc:v1:` form under `security.encryption_key` on the way in, an `enc:v1:` value is copied as it is. The flag column is set to `0` and the secret column emptied only after its row is copied. Legacy recovery-code columns (`totp_recovery_codes`, `two_factor_recovery_codes`, `totp_backup_codes`) are NOT migrated and NOT emptied: their format is not `recovery_keys`, no code reads them, and the account generates new recovery keys the next time it enables or re-enrolls TOTP. A repeated start finds nothing left to copy. The legacy columns stay in the schema, empty, and no code reads or writes them ("Never drop a column"); a fresh install never creates them, so the canonical schema is the canonical tables plus, on an upgraded install only, these dormant columns. A failure rolls back that table's transaction, logs ONE ERROR and leaves the legacy values in place for the next start.
 
+**An older canonical-named `passkeys` table (one without `rp_id` and `credential_json`, whose `public_key` column holds the serialized credential).** It is recognized by its schema, never by its name, and migrated in place, idempotently, in ONE transaction: the missing columns are added nullable, `credential_json` is copied from `public_key` when that value parses as the library's serialized credential, `credential_id` (when missing) is read from that credential's ID, and `rp_id` (which the old rows never recorded and cannot be derived from them) is set to the relying-party ID the server uses at that start, the one RP ID such a deployment has, with ONE log line naming that value; a row whose value does not parse is left unmigrated with ONE WARN and the user registers the passkey again. Each column is then tightened to `NOT NULL` by the transactional rebuild that the forward-only rule allows for a column the same migration has just added and backfilled, `state` defaults to `'active'` for a row that existed before recovery keys, and a `webauthn_users` handle is created per account and RP ID as for the per-kind tables.
+
 **Legacy MFA tables (an installation whose MFA lives in per-kind tables such as `admin_totp_*`, `usr_totp_*`, `admin_webauthn_users` and `usr_webauthn_users` instead of the canonical ones):** a source table is recognized by its SCHEMA, never by its name alone: a per-kind legacy table has no `user_type` column. In a remote database the canonical tables carry the `usr_` prefix, so `usr_webauthn_users` with `user_type` and `rp_id` columns IS the canonical table there and never a migration source; in SQLite the canonical names are unprefixed, so any `admin_webauthn_users` or `usr_webauthn_users` is legacy. The same step migrates them in place, idempotently, in ONE transaction per source table, never dropping a table or a column and never reading the legacy tables afterward. **TOTP:** a row with `enabled` true becomes a `totp_secrets` row with `state = 'active'` and the secret (an `enc:v1:` value as it is, a plaintext one encrypted on the way in); a row with only a `pending_secret` and `enabled` false was an unfinished setup and is not copied. **Recovery codes:** unused codes stored as a SHA-256 hex digest become `recovery_keys` rows of ONE active set per account (`state = 'active'`, `used_at` set for a used one); codes stored in any other form are not migrated, the account keeps its TOTP and is asked to generate a new set at its next login (`recovery_acknowledged` false needs no mapping: an active credential never waits for an acknowledgement). **Passkeys:** each legacy credential becomes a `passkeys` row with its `rp_id`, its serialized `credential_json`, `state = 'active'` and its signature counter and transports copied, and each legacy per-account handle becomes a `webauthn_users` row. Its `rp_id` is the source row's own RP-ID column when it has one; otherwise it is the `rp_id` of that account's legacy passkeys. An account with no legacy passkey gets no row (a handle is created at its next registration, and no credential depends on the old one). An account whose legacy passkeys span several RP IDs keeps the handle for the RP ID of its most recently used passkey (a handle is unique, so it cannot be copied twice); its passkeys of the other RP IDs are not migrated, are logged once, and the user is asked to register them again. A handle that cannot be recovered is regenerated only for an account with NO passkey. A row already present in the canonical table (same `credential_id`, or same `user_type` and `user_id` for TOTP) is skipped, so a repeated start finds nothing left to copy; a failure rolls back that table's transaction, logs ONE ERROR and leaves the legacy rows in place for the next start, so no credential is stranded or silently discarded.
 
 ### Canonical Column Renames (names this specification defines)
@@ -19281,6 +19283,32 @@ Successful health-check requests are excluded from EVERY request log output (`ac
 2024-10-10T13:55:36-04:00 [security] Failed login attempt from 192.168.1.100 for user admin
 2024-10-10T13:55:40-04:00 [security] Rate limit exceeded from 192.168.1.100
 ```
+
+**Fail2ban support (the application never changes Fail2ban or the firewall).** The server only WRITES the `fail2ban` format to `security.log` and documents the rules; it never edits a Fail2ban filter, jail or action, never talks to Fail2ban, and never changes a firewall or any other system setting. The project documentation ships a ready filter and jail the operator copies and enables themselves, for example:
+
+```
+# filter.d/{internal_name}.conf
+[Definition]
+failregex = ^\S+ \[security\] Failed login attempt from <HOST> for user .*$
+            ^\S+ \[security\] Rate limit exceeded from <HOST>$
+
+# jail.d/{internal_name}.local
+[{internal_name}]
+enabled  = true
+filter   = {internal_name}
+logpath  = {log_dir}/security.log
+maxretry = 5
+```
+
+**Log settings, export, Fail2ban rules and format test (admin API of SERVER and HYBRID projects).** All routes are Server Admin routes (`adm_` token or admin session), JSON in the standard envelope, and every one has an admin page action; a failure is the standard error body.
+
+| Route | Contract |
+|-------|----------|
+| `GET /api/{api_version}/server/{admin_path}/logs/settings` | The log format settings: for each kind the `type`, the `custom` format strings (`log.custom`, `log.access.custom`) and `log.syslog.*` without any file path of a secret (a TLS file key is returned as its name inside `{config_dir}/ssl/`), plus the allowed `type` values of each kind |
+| `PATCH /api/{api_version}/server/{admin_path}/logs/settings` | A partial update of exactly those keys; every value is validated against the key table (a kind's `type` must be one of its own formats, `custom` only for the access log, a syslog `address` valid when `log.syslog.enabled`): `422 VALIDATION_FAILED` names the key and changes nothing. A valid write is saved to the configuration, applies by hot reload without a restart, and writes the audit event `config.updated` (the changed keys, never a secret). The page form is `POST /server/{admin_path}/logs/settings` |
+| `GET /api/{api_version}/server/{admin_path}/logs/{type}/export` | A filtered export of one log as a download: query `format` (`json` or `text`; `cef` for the security log), `since` and `until` (UTC RFC 3339), `q` and `limit` (at most 100,000 entries); streamed with `Content-Disposition: attachment`, `Cache-Control: no-store`, at most 100 MiB (`413` beyond it, narrow the filter); `404` for an unknown type; the audit log is exportable like any log. The audit event `log.exported` records the type, the filters and the entry count |
+| `GET /api/{api_version}/server/{admin_path}/logs/security/fail2ban` | Generates the two Fail2ban files for this server from the Fail2ban support block (`{log_dir}`, `{internal_name}` and the `security.log` path filled in): `200` with `{ "filter": { "file": "{internal_name}.conf", "install_to": "/etc/fail2ban/filter.d/", "content": "…" }, "jail": { "file": "{internal_name}.local", "install_to": "/etc/fail2ban/jail.d/", "content": "…" } }`; query `part=filter` or `part=jail` returns that one file as `text/plain` with `Content-Disposition: attachment`. It only GENERATES text: there is no write route, the server never installs, reloads or edits anything of Fail2ban or the firewall, and the operator copies the files and configures Fail2ban themselves. Answers `409 CONFLICT` when `log.security.type` is not `fail2ban` (the rules match only that format) |
+| `POST /api/{api_version}/server/{admin_path}/logs/test-format` | `{ "type": "fail2ban\|syslog\|cef\|json\|text\|apache\|nginx\|custom", "custom": "…" }` renders ONE built-in sample entry in that format (a fixed fake event with the documentation address `192.0.2.1`) and answers `200 { "line": "…" }`; nothing is written to any log and no sink is contacted; `422` for an invalid type or a `custom` string that fails the variable validation |
 
 ### Custom Format Variables
 
@@ -36990,6 +37018,8 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 | Route | Method | Download | Description |
 |-------|--------|----------|-------------|
 | `/server/{admin_path}/logs/{type}/download` | GET | Log File | The log file as an attachment (`Content-Disposition: attachment`) |
+| `/server/{admin_path}/logs/{type}/export` | GET | Log Export | The filtered export of one log as an attachment (the query of the API route; `Content-Disposition: attachment`) |
+| `/server/{admin_path}/logs/security/fail2ban` | GET | Fail2ban Rules | The generated filter and jail files with Copy and download controls, and the line that the operator installs and enables them (the page changes nothing) |
 | `/server/{admin_path}/security/blocked-ips/export` | GET | Blocked IPs Export | The current blocks as a `csv` or `json` attachment (`?format=`) |
 | `/server/{admin_path}/compliance/breaches/{breach_id}/report` | GET | Authority Report | The authority report draft download (`?authority=&format=`) |
 | `/server/{admin_path}/compliance/report/{report_id}` | GET | Compliance Report | The completed compliance snapshot as an attachment; while the report is still being generated the route answers `202` with `Retry-After` and no body |
@@ -37069,6 +37099,8 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 | `POST /server/{admin_path}/backup/restore` | `backup_file`, `password` and `scheduled_backup_password` when encrypted, `confirm` (the typed word `RESTORE`) | `POST /api/{api_version}/server/{admin_path}/backup/restore` |
 | `POST /server/{admin_path}/backup/{id}/delete` | `confirm` (the backup id, typed; checked by the form handler only) | `DELETE /api/{api_version}/server/{admin_path}/backup/{id}` |
 | `POST /server/{admin_path}/logs/{type}/clear` | `confirm` (the typed word `CLEAR`); `audit` is refused | `DELETE /api/{api_version}/server/{admin_path}/logs/{type}` |
+| `POST /server/{admin_path}/logs/settings` | the `log.*` format keys and `log.syslog.*` of "Log settings, export, Fail2ban rules and format test" | `PATCH /api/{api_version}/server/{admin_path}/logs/settings` |
+| `POST /server/{admin_path}/logs/test-format` | `type` and, for `custom`, `custom` | `POST /api/{api_version}/server/{admin_path}/logs/test-format`; the page answers `200` with the same page and the rendered sample line |
 | `POST /server/{admin_path}/security/reports/{tracking_id}` | `status`, `severity`, `researcher_comment`, `disclosure_date`, `cve_id` | `PATCH /api/{api_version}/server/{admin_path}/security/reports/{tracking_id}` |
 | `POST /server/{admin_path}/security/policy` | `policy` (Markdown, at most 65,536 bytes) | `PUT /api/{api_version}/server/{admin_path}/security/policy` |
 | `POST /server/{admin_path}/security/policy/reset` | none | `DELETE /api/{api_version}/server/{admin_path}/security/policy` |
@@ -38249,6 +38281,11 @@ Passkey rename PATCH uses `{ "name": "…" }`, trimmed to 1–64 Unicode charact
 | `/api/{api_version}/server/{admin_path}/logs/{type}` | GET | Get newest-first log entries; query `limit` (default 100, maximum 500), `cursor` (opaque next-page cursor), `q` (case-insensitive literal substring over the rendered message and structured non-secret fields), and optional UTC RFC 3339 `since`/`until` (inclusive lower/exclusive upper bounds). Response is `{entries, next_cursor}`; no regex, arbitrary sort, or unbounded result. The page's auto-refresh is a plain meta refresh of the page itself ("Logs" page), which re-renders the first page with the same filters, so it adds no API behavior |
 | `/api/{api_version}/server/{admin_path}/logs/{type}/download` | GET | Download log file |
 | `/api/{api_version}/server/{admin_path}/logs/{type}` | DELETE | Truncate the log file (every type except `audit`; for `audit` it answers `403` with the code `FORBIDDEN`, because the audit log is append-only) |
+| `/api/{api_version}/server/{admin_path}/logs/settings` | GET | The log format and syslog settings ("Log settings, export, Fail2ban rules and format test") |
+| `/api/{api_version}/server/{admin_path}/logs/settings` | PATCH | Update them (validated; the page form is `POST /server/{admin_path}/logs/settings`) |
+| `/api/{api_version}/server/{admin_path}/logs/{type}/export` | GET | A filtered export of one log as a download |
+| `/api/{api_version}/server/{admin_path}/logs/security/fail2ban` | GET | Generate the Fail2ban filter and jail files for this server (text only; the operator installs and configures them) |
+| `/api/{api_version}/server/{admin_path}/logs/test-format` | POST | Render one sample entry in a chosen format; writes nothing |
 
 ## Agent Management (OPTIONAL - When Agent is Enabled)
 
@@ -61678,11 +61715,10 @@ CLI receives --user flag
 ├─► --user NAME provided
 │   ├─► Prefix @? → Use /api/{api_version}/users/{name}/{resource}
 │   ├─► Prefix +? → Use /api/{api_version}/orgs/{name}/{resource}
-│   └─► No prefix → CLI auto-detects:
-│       ├─► Query server for name type
-│       ├─► User? → /api/{api_version}/users/{name}/{resource}
-│       ├─► Org? → /api/{api_version}/orgs/{name}/{resource}
-│       └─► Neither → Error: not found
+│   └─► No prefix → CLI resolves ("Name Resolution"; the server has no detection route):
+│       ├─► Try the user route: /api/{api_version}/users/{name}/{resource}
+│       ├─► On 404, try the org route: /api/{api_version}/orgs/{name}/{resource}
+│       └─► Both 404 → Error: not found
 │
 └─► Server validates token has access to resource
     ├─► User resource: token owner or public profile
