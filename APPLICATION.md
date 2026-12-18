@@ -784,7 +784,7 @@ This is the recommended starting point for satisfying common application needs w
 | Date / time | `time` (standard library) |
 | Config files | `github.com/spf13/viper`; or plain TOML/YAML |
 | GUI (cross-platform) | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` (pure Go, zero CGO via `goffi` dlopen — Linux X11+Wayland, macOS, Windows; BSD not yet supported) |
-| TUI | `github.com/charmbracelet/bubbletea` + `github.com/charmbracelet/lipgloss` |
+| TUI | `charm.land/bubbletea/v2` + `charm.land/lipgloss/v2` |
 | Font rendering | handled by GUI toolkit |
 | Image decoding | `image/*` (standard library) |
 | Clipboard | `golang.design/x/clipboard` |
