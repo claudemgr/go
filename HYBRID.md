@@ -31728,7 +31728,7 @@ Admin-panel-only (PART 28) — not rendered unless the project implements the ad
 | Element | Description |
 |---------|-------------|
 | Version | Links to `/server/{admin_path}/info` - shows project name and version |
-| Docs | External link to ReadTheDocs documentation |
+| Docs | External link to the ReadTheDocs documentation; omitted while RTD is not configured or its URL does not answer (PART 30) |
 | Status | Server health indicator (green/yellow/red) with status text |
 
 **Admin Footer Rules:**
@@ -45299,6 +45299,7 @@ Documentation uses MkDocs Material theme with dark/light/auto switching.
 3. Standalone projects may use just `{project_name}`
 4. Custom domains require RTD paid plan or manual DNS setup
 5. **Before the RTD project exists:** set `site_url` to the predictable default `https://{project_org}-{project_name}.readthedocs.io` and create the RTD project under the name `{project_org}-{project_name}` so the two match. When the dashboard later shows a different URL (name taken, custom domain), correct `site_url`, the README badge and the links in ONE commit. Never commit an empty `site_url` or a placeholder such as `{RTD_URL}`
+6. **RTD not configured (no RTD project, or the owner has not set up the RTD account, repository import, webhook or API token):** creating the RTD project and its webhook or token is an owner action in the RTD dashboard; never create, invent or require it, and no workflow, build or test needs an RTD token or a live RTD site. In that state: `docs/`, `mkdocs.yml`, `.readthedocs.yaml` and `docs/requirements.txt` are still written in full; the local MkDocs build (`mkdocs build`) is the documentation gate; `site_url` keeps the predictable default of item 5; the README docs badge, the admin footer Docs link and every other link to the RTD URL are omitted (never a placeholder, never `docs-unknown`, never an unanswered URL); report it once as an owner follow-up (`RTD not configured`), never as a failed gate. When the RTD project exists and its URL answers, add the badge and the links in ONE commit.
 
 ### Required Files
 
