@@ -1474,7 +1474,8 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 │       ├── release.yml     # Stable releases
 │       ├── beta.yml        # Beta releases
 │       ├── devel.yml       # Devel builds
-│       └── docker.yml      # Docker images
+│       ├── docker.yml      # Docker images
+│       └── docs.yml        # MkDocs build + GitHub Pages deploy (GitHub only)
 ├── .gitea/                 # Gitea Actions (if using Gitea)
 │   └── workflows/
 │       ├── release.yml     # Stable releases
@@ -31728,7 +31729,7 @@ Admin-panel-only (PART 28) — not rendered unless the project implements the ad
 | Element | Description |
 |---------|-------------|
 | Version | Links to `/server/{admin_path}/info` - shows project name and version |
-| Docs | External link to the ReadTheDocs documentation; omitted while RTD is not configured or its URL does not answer (PART 30) |
+| Docs | External link to the canonical documentation host (Read the Docs or GitHub Pages, PART 25); omitted while no docs host is configured or its URL does not answer |
 | Status | Server health indicator (green/yellow/red) with status text |
 
 **Admin Footer Rules:**
@@ -40429,7 +40430,7 @@ Renovate covers `github-actions` SHA updates automatically via `pinDigests: true
 
 ## Minimum Public Repo Workflows
 
-Every project ships workflow files for all five CI/CD providers. Same gates, different syntax — no vendor lock-in.
+Every project ships workflow files for all five CI/CD providers. Same gates, different syntax — no vendor lock-in. The one exception is `docs.yml` (GitHub Pages deploy, PART 25), which exists only on GitHub.
 
 **Workflow creation order — not all workflows carry the same risk:**
 1. **Security-only workflows** (secret scan, SHA/digest policy, dependency audit) — no build dependency; safe to add anytime
@@ -40779,7 +40780,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 
 ---
 
-**Every project ships CI/CD workflow files for ALL five providers (GitHub, GitLab, Gitea, Forgejo, Jenkins); the provider that hosts the repository is the one that runs them.**
+**Every project ships CI/CD workflow files for ALL five providers (GitHub, GitLab, Gitea, Forgejo, Jenkins); the provider that hosts the repository is the one that runs them.** The one exception is `.github/workflows/docs.yml` (GitHub Pages deploy, PART 25), which has no twin on the other providers because GitHub Pages exists only on GitHub.
 
 ## CI/CD vs Local Development (IMPORTANT)
 
@@ -40832,6 +40833,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 | `beta.yml` | Push of a `*-beta` tag | Beta releases |
 | `devel.yml` | Daily at 3am UTC + eligible code-changing push to main (documentation-only pushes filtered) | Devel builds |
 | `docker.yml` | Eligible code-changing push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images (`build-standard` + `build-devel` jobs) |
+| `docs.yml` | Push to `main` that changes `docs/**`, `mkdocs.yml` or the workflow itself, and `workflow_dispatch` (GitHub only) | MkDocs build; GitHub Pages deploy while the repository variable `DOCS_PAGES` is `true` (PART 25) |
 > **Note:** `ci.yml` and `release.yml` are required on every project. Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maintained externally. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 27): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and eligible code-changing pushes to `main`, and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
 
 **Branch push auto-cancel policy:** Any workflow triggered by pushes to `main` MUST use workflow concurrency to cancel older in-progress runs for the same ref. This applies to branch-based CI (for example `devel.yml`, `docker.yml`, and any project-specific branch-push workflow; `release.yml` and `beta.yml` run on tags and need none).
@@ -45269,7 +45271,7 @@ Drift between `go.sum` and the generated section of `LICENSE.md` is a CI failure
 
 ### Overview
 
-**Every project MUST have documentation hosted on ReadTheDocs.**
+**Every project MUST publish its `docs/` on Read the Docs, on GitHub Pages, or on both.** Read the Docs is the default and works on every git host; GitHub Pages needs a GitHub repository and the `docs.yml` workflow below.
 
 **CRITICAL:** The `docs/` directory is **ONLY** for ReadTheDocs files (MkDocs documentation). **NEVER** put other files in `docs/` - use `src/` for source code, `scripts/` for scripts, etc.
 
@@ -45282,7 +45284,7 @@ Documentation uses MkDocs Material theme with dark/light/auto switching.
 | Documentation engine | MkDocs (Markdown-based) |
 | Theme | MkDocs Material (follows PART 15 theme rules) |
 | Theme files | `docs/stylesheets/dark.css`, `docs/stylesheets/light.css` |
-| Hosting | ReadTheDocs |
+| Hosting | ReadTheDocs and/or GitHub Pages (GitHub repositories only) |
 | Source directory | `docs/` (ONLY ReadTheDocs files) |
 
 **ReadTheDocs URL Formats (use whichever matches your RTD project):**
@@ -45299,7 +45301,8 @@ Documentation uses MkDocs Material theme with dark/light/auto switching.
 3. Standalone projects may use just `{project_name}`
 4. Custom domains require RTD paid plan or manual DNS setup
 5. **Before the RTD project exists:** set `site_url` to the predictable default `https://{project_org}-{project_name}.readthedocs.io` and create the RTD project under the name `{project_org}-{project_name}` so the two match. When the dashboard later shows a different URL (name taken, custom domain), correct `site_url`, the README badge and the links in ONE commit. Never commit an empty `site_url` or a placeholder such as `{RTD_URL}`
-6. **RTD not configured (no RTD project, or the owner has not set up the RTD account, repository import, webhook or API token):** creating the RTD project and its webhook or token is an owner action in the RTD dashboard; never create, invent or require it, and no workflow, build or test needs an RTD token or a live RTD site. In that state: `docs/`, `mkdocs.yml`, `.readthedocs.yaml` and `docs/requirements.txt` are still written in full; the local MkDocs build (`mkdocs build`) is the documentation gate; `site_url` keeps the predictable default of item 5; the README docs badge, the admin footer Docs link and every other link to the RTD URL are omitted (never a placeholder, never `docs-unknown`, never an unanswered URL); report it once as an owner follow-up (`RTD not configured`), never as a failed gate. When the RTD project exists and its URL answers, add the badge and the links in ONE commit.
+6. **No docs host configured:** the RTD project with its webhook or API token, and GitHub Pages (Settings → Pages → Source `GitHub Actions`, plus the repository variable `DOCS_PAGES` set to `true`), are owner actions; never create, invent or require them, and no workflow, build or test needs an RTD token or a live docs site. A host counts as configured only while its URL answers. With no host configured: `docs/`, `mkdocs.yml`, `.readthedocs.yaml` and `docs/requirements.txt` are still written in full; the local MkDocs build (`mkdocs build`) is the documentation gate; `site_url` keeps the predictable default of item 5; the README docs badge, the admin footer Docs link and every other link to a docs URL are omitted (never a placeholder, never `docs-unknown`, never an unanswered URL); report it once as an owner follow-up (`docs host not configured`), never as a failed gate. When a host exists and answers, add its badge and links in ONE commit.
+7. **Canonical host:** with both hosts configured the RTD URL is canonical (`site_url`, the admin footer link); with only GitHub Pages configured, `site_url` and the footer link are `https://{project_org}.github.io/{project_name}`. GitHub Pages is published by `.github/workflows/docs.yml` (below) and exists only on GitHub; on GitLab, Gitea and Forgejo the host is Read the Docs.
 
 ### Required Files
 
@@ -45338,7 +45341,7 @@ Documentation uses MkDocs Material theme with dark/light/auto switching.
 
 ```yaml
 site_name: {PROJECT_NAME}
-# site_url: the predictable default is the org-project form below; change it only when the RTD dashboard shows another URL (then update the badge and links in one commit):
+# site_url: the predictable default is the org-project form below; change it only when the RTD dashboard shows another URL or only GitHub Pages is configured (PART 25 item 7; then update the badge and links in one commit):
 #   https://{project_org}-{project_name}.readthedocs.io  (org-project)
 #   https://{project_name}.readthedocs.io               (project only)
 #   https://{custom_rtd_address}                       (custom domain)
@@ -45487,6 +45490,62 @@ python:
   install:
     - requirements: docs/requirements.txt
 ```
+
+### GitHub Pages Workflow (docs.yml)
+
+**GitHub repositories only.** `.github/workflows/docs.yml` builds the MkDocs site from `docs/` and publishes it to GitHub Pages. It is the one workflow file with no Gitea, Forgejo, GitLab or Jenkins twin, because GitHub Pages exists only on GitHub. It runs on pushes to `main` that change the documentation (the inverse of the `paths-ignore` of the code workflows) and on `workflow_dispatch`. The build always runs and is the CI documentation gate; the deploy job runs only while the repository variable `DOCS_PAGES` is `true`, so a repository whose owner has not enabled Pages stays green.
+
+```yaml
+# .github/workflows/docs.yml
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', 'mkdocs.yml', '.github/workflows/docs.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build the site
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/docs-venv"
+          "${RUNNER_TEMP}/docs-venv/bin/pip" install -r docs/requirements.txt
+          "${RUNNER_TEMP}/docs-venv/bin/mkdocs" build --site-dir "${RUNNER_TEMP}/site"
+
+      - name: Upload the site
+        if: ${{ vars.DOCS_PAGES == 'true' }}
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    if: ${{ vars.DOCS_PAGES == 'true' }}
+    runs-on: ubuntu-26.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
+```
+
+**No `.nojekyll` file is needed:** the Pages-actions deploy publishes the built site as is and never runs Jekyll, and `upload-pages-artifact` leaves dotfiles out of the artifact by default. The site is built into `${RUNNER_TEMP}`, never into the project directory.
 
 ### docs/requirements.txt
 
