@@ -1128,7 +1128,7 @@ See PART 0 § Self-Validation Loop — the same table and rules apply to all pro
 | Claude Code (alternate) | `.claude/CLAUDE.md` |
 | Claude Code (personal override) | `CLAUDE.local.md` |
 
-Loader files point at `AI.md` as the actual specification; they do not duplicate its content. A loader and any `ai-rules.md` carry the topic-inventory rule of "Search and read before every change" as one line: before the first edit, grep every term, file name, number and limit of the topic across the project and change every place that states it.
+Loader files point at `AI.md` as the actual specification; they do not duplicate its content. A loader and any `ai-rules.md` carry the topic-inventory rule of "Search and read before every change" as one line: before the first edit, grep every term, file name, number and limit of the topic across the project and change every place that states it. A loader is at most 150 lines and 16 KiB (hard ceiling 200 lines; `AGENTS.md` is the same text and Codex reads it under a 32 KiB combined cap) and each rule file at most 200 lines.
 
 **AGENTS.md (REQUIRED, root):** Many non-Claude coding agents/tools read `AGENTS.md` at the project root instead of `CLAUDE.md`. Generate/reconcile `AGENTS.md` as an exact copy of root `CLAUDE.md`'s final content — same loader text, kept in sync whenever `CLAUDE.md` changes. Always a real file copy, never a symlink (symlinks are not portable across all platforms/filesystems).
 
