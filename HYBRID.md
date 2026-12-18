@@ -862,7 +862,7 @@ curl -q -LSsf -X POST -d '{"key":"value"}' {url}
 | **Live Reload** | Configuration changes apply without restart (file-watch hot-reload), except the restart-required settings of "Smart Config Reload" (listen port and address, `ssl.*` (the TLS listener keys, not `ssl.letsencrypt.*`), `db.*`, the five directory keys (`config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`), `server.mode` (fixed at start), `server.daemonize`, `server.pid`, `log.audit.group`, `log.audit.file`), which are logged as a warning and apply at the next start |
 | **Closed catalogue** | Every configuration key and every event named anywhere in this document has ONE definition: its schema (type and allowed values), default, validation and reload rule, consumer, and delivery policy (log level, and the email opt-in key with its default). An example, a matrix, a template list or a locale file never introduces a key or an event and never contradicts that definition; a project that finds one that does, logs it against the template and does not implement it until the template is reconciled |
 | **Built-in Scheduler** | NEVER use cron, Task Scheduler, or external schedulers (PART 17) |
-| **File-Only Configuration** | the merged `server.yml` + `server.d/*` + `secrets.yml` configuration is the sole source of truth and the database never holds configuration; every change (the admin panel and its API when enabled, the CLI, the setup flow) is written to these files ("Config Writes") |
+| **File-Only Configuration** | the merged `server.yml` + `server.d/*` + `secrets.yml` configuration is the sole source of truth and the database never holds configuration; every change (the admin panel and its API when the project implements them, the CLI, the setup flow) is written to these files ("Config Writes") |
 
 ### Sensitive Information Handling
 
@@ -1000,7 +1000,7 @@ A HYBRID project implements every PART of this document that applies given `IDEA
 
 ### CRITICAL: Unused Optional Features Must Not Exist in Code
 
-**If a project does NOT enable PART 28, the admin panel must be completely absent from the codebase** — no `/server/{admin_path}/**` routes, no admin account creation, no admin-only tables, no disabled/hidden admin UI. See PART 28's own inert-when-disabled rule for the full requirement.
+**If a project does NOT enable PART 28, the admin panel must be completely absent from the codebase** — no `/server/{admin_path}/**` routes, no admin account creation, no admin-only tables, no disabled/hidden admin UI. See PART 28's own absent-unless-implemented rule for the full requirement.
 
 ### Implementation Discipline
 
@@ -1295,7 +1295,7 @@ A HYBRID project's application persona may implement one, two, or all three of G
 | Windows double-click | Opens a console window showing server/app status as appropriate to the persona started |
 | Embedded assets | Templates, static web assets, fonts, icons, i18n locales, default config — embedded via `//go:embed` (PART 0) |
 | External runtime data | GeoIP/blocklist/CVE/Trivy databases — explicitly excluded from embedding, scheduler-downloaded on first run (PART 0, PART 17, PART 18) |
-| Setup wizard | The CLI surface is the persona that carries an interactive first-run setup wizard (see PART 8); the server persona presents status only on its console, never an interactive prompt — though when server admin is enabled it additionally serves the one-time token-based web setup wizard over HTTP (PART 28) |
+| Setup wizard | The CLI surface is the persona that carries an interactive first-run setup wizard (see PART 8); the server persona presents status only on its console, never an interactive prompt — though when the project implements server admin it additionally serves the one-time token-based web setup wizard over HTTP (PART 28) |
 
 ## Binary-Specific Behavior
 
@@ -1308,19 +1308,19 @@ A HYBRID project's application persona may implement one, two, or all three of G
 
 See PART 4 for the complete Runtime Mode Selection specification — detection priority, override mechanism, display/terminal capability detection, and the exact flag/subcommand conventions this section's persona-selection description depends on.
 
-## Optional Server Features (Disabled by Default)
+## Optional Server Features (Implemented Only When IDEA.md Declares Them)
 
-The server persona has two optional feature blocks. **Both are DISABLED by default** — a HYBRID project ships with neither unless `IDEA.md` `## Business logic` explicitly enables them. When a feature is not enabled, its PART is inert: its routes MUST NOT exist, its tables MUST NOT be created, and its UI MUST NOT appear.
+The server persona has optional feature blocks (today one: the admin panel, PART 28). A HYBRID project either implements a block completely or the block is ABSENT: `IDEA.md` `## Business logic` declares the blocks the project implements, and a block it does not declare does not exist in the project: its routes are not mounted (a request to one is `404`), its tables are not created and its UI does not appear. A block that is implemented has no whole-feature on/off setting.
 
 | Feature | PART | Requires | Default |
 |---|---|---|---|
-| Server admin (admin user + admin routes) | PART 28 | — | Disabled |
+| Server admin (admin user + admin routes) | PART 28 | — | Absent unless IDEA.md declares it |
 
 Gate rules:
 
-- **Server admin is one switch** — the server admin user and the server admin routes are a single feature: enabling either enables both. The main server admin account is provisioned through the same token-based setup wizard that provisions the server token (PART 8).
-- **Token auth is the baseline and always present.** Per-system-user `sys_` tokens (PART 8 → "Per-System-User Tokens") are core and map 1:1 to system user accounts. With server admin enabled, the admin token maps to (authenticates as) the main server admin account — it is not a separate credential with its own identity.
-- **IDEA.md is the only enable mechanism** — no runtime flag, env var, or config key may turn on a feature block that IDEA.md has not declared in scope.
+- **Server admin is one feature** — the server admin user and the server admin routes are implemented together or not at all. The main server admin account is provisioned through the same token-based setup wizard that provisions the server token (PART 8).
+- **Token auth is the baseline and always present.** Per-system-user `sys_` tokens (PART 8 → "Per-System-User Tokens") are core and map 1:1 to system user accounts. When the project implements server admin, the admin token maps to (authenticates as) the main server admin account — it is not a separate credential with its own identity.
+- **IDEA.md is the only declaration** — no runtime flag, env var, or config key may add a feature block that IDEA.md has not declared in scope, and none may switch an implemented block off.
 
 There is deliberately no application-level multi-user account system, no organizations/teams, no custom-domain hosting, and no clustering in a HYBRID project: HYBRID targets desktop-class applications where the operating system's user accounts ARE the accounts. Identity is always a system user, proven by socket ownership/peer credentials (PART 4 → "Instance Registry & Per-User Sockets") or a `sys_` token (PART 8). A project that needs app-level accounts, orgs, or multi-node clustering is a SERVER project, not a HYBRID project.
 
@@ -3802,7 +3802,7 @@ Operator edits server.yml directly (text editor or config-management tool)
 ```
 
 - All settings stored in the config files (`server.yml`, `server.d/*`, `secrets.yml`)
-- Operators can edit config files directly; when the admin panel is enabled, its configuration UI writes each change to the file that supplies the setting (see "Config Writes")
+- Operators can edit config files directly; when the project implements the admin panel, its configuration UI writes each change to the file that supplies the setting (see "Config Writes")
 - Database stores anonymous owners and their primary/linked tokens, audit log, etc. (not application user accounts)
 
 ### Maintenance Mode
@@ -3926,11 +3926,11 @@ Self-Healing Successful?                        │
 | Disk space | `df -h` | Usage % |
 | Large files | `du -sh /var/log/*` | Oversized logs |
 | Old backups | Check backup directory | Old files to delete |
-| Temp files | Check /tmp | Cleanup candidates |
+| Temp files | Check `{cache_dir}/tmp/` (never `/tmp`) | Cleanup candidates |
 
 **Auto-cleaned:**
 - Logs older than retention policy
-- Temp files older than 24 hours
+- Temporary files older than 24 hours in `{cache_dir}/tmp/`, the application's own temporary directory (it creates every temporary file of its own there, named with the prefix `{internal_name}-`). The cleanup removes only a regular file in that directory, or below it, that has that prefix and a modification time more than 24 hours old; it never follows a symbolic link, never leaves that directory and never touches `/tmp`, another application's file or an operator's file
 - Old backup files beyond the configured retention (`backup.retention`, PART 20): the disk-pressure cleanup applies that policy, never a fixed count
 
 **Permission Denied:**
@@ -4065,7 +4065,7 @@ maintenance:
 
 ### Config Writes (HYBRID has no config sync)
 
-**HYBRID runs as a single instance and has no clustering, so it has no config sync.** The admin panel (when enabled), the CLI and the setup flow write each change to the file that currently supplies the key (`server.yml` when only the default applies; a credential to `secrets.yml`), changing only that key and keeping the rest of the file and its comments (atomically: temporary file, fsync, rename, `0600`; PART 5 → "Configuration Files"), and the file watcher validates and applies a hand edit. Configuration is never stored in the database. Legacy keys are renamed in place, in the file where they are found ("Legacy Keys").
+**HYBRID runs as a single instance and has no clustering, so it has no config sync.** The admin panel (when the project implements it), the CLI and the setup flow write each change to the file that currently supplies the key (`server.yml` when only the default applies; a credential to `secrets.yml`), changing only that key and keeping the rest of the file and its comments (atomically: temporary file, fsync, rename, `0600`; PART 5 → "Configuration Files"), and the file watcher validates and applies a hand edit. Configuration is never stored in the database. Legacy keys are renamed in place, in the file where they are found ("Legacy Keys").
 
 ### What Goes Where
 
@@ -4291,7 +4291,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 
 ## Environment Variables
 
-**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files or the admin panel instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears read-only in the admin panel (when it is enabled) and in `--config` with the variable named as its source, except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key ("Debug Flag"), so neither is stored and neither `--config` nor the admin panel lists them. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--config` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
+**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files or the admin panel instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears read-only in the admin panel (when the project implements it) and in `--config` with the variable named as its source, except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key ("Debug Flag"), so neither is stored and neither `--config` nor the admin panel lists them. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--config` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
 
 ### Every-Start Variables
 
@@ -4395,7 +4395,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | **Order** | Lowest to highest: built-in defaults, `server.yml`, each `server.d/` drop-in in byte-wise filename order, `secrets.yml`, the every-start environment variables ("Environment Variables"), then command-line flags. A higher layer overrides a lower one key by key, so `secrets.yml` outranks every drop-in and a drop-in outranks `server.yml`; written highest first (the form of "Config priority"), the same order is flags > every-start environment variables > `secrets.yml` > drop-ins > `server.yml` > defaults. `secrets.yml` holds only credential keys ("Secrets File"), so for every other key the effective order is drop-ins over `server.yml` |
 | **Merge** | Maps merge key by key and recursively. A scalar or a list in a higher layer REPLACES the lower value whole; lists are never appended |
 | **Unset, empty and invalid values** | A layer sets a key only when it gives that key a usable value; otherwise the next LOWER layer's value applies, down to the built-in default. **Missing or `null`:** the layer does not set the key. **Empty** (`""`, `[]`, `{}`): the same as missing, except for a key whose definition in this specification states what empty means for it; for those keys empty is a real value and wins like any other. **Invalid** (the wrong type, out of range, failing the key's validation, or a scalar key duplicated inside one file): ignored with ONE warning naming the file, line and key, and the lower layer applies. **Shadowed:** a key whose value comes from an every-start environment variable or a flag is not validated in the files at all, so a missing, `0` or invalid value for it in `server.yml` or a drop-in logs nothing (for example `PORT=80` with `server.port: 0` runs on port 80 without a warning); it is checked again only when that variable or flag is removed. A file that cannot be parsed contributes nothing: while running, its last good copy stays active; at start, it is skipped; the error is logged either way. A value never stops startup (PART 12 → "Invalid → default"); the only configuration errors that do are an unusable `server.yml` or `secrets.yml` ("Permissions" below); a malformed `server.token` does NOT stop startup: the server starts with operator authentication failing closed and health `degraded` (`server_token_invalid`, "`server.token` — Global Operator Token") |
-| **Where a change is written** | A change the server makes for someone (the admin panel when it is enabled, the CLI, the setup flow) is written to the file that CURRENTLY SUPPLIES the key's effective value, so an operator finds a setting where they put it: the drop-in that sets it, `server.yml` when `server.yml` sets it, and `server.yml` when only the built-in default applies. A credential is always written to `secrets.yml`. The write changes only that key: the rest of the file, its key order and its comments stay exactly as they were, and the file is replaced atomically (temporary file, fsync, rename) with its `0600` mode. A value that comes from an environment variable or a flag is shown read-only, naming that source. When the file that supplies the value cannot be written (a read-only mount), the change is refused with an error naming that file; the server never writes the value somewhere else instead |
+| **Where a change is written** | A change the server makes for someone (the admin panel when the project implements it, the CLI, the setup flow) is written to the file that CURRENTLY SUPPLIES the key's effective value, so an operator finds a setting where they put it: the drop-in that sets it, `server.yml` when `server.yml` sets it, and `server.yml` when only the built-in default applies. A credential is always written to `secrets.yml`. The write changes only that key: the rest of the file, its key order and its comments stay exactly as they were, and the file is replaced atomically (temporary file, fsync, rename) with its `0600` mode. A value that comes from an environment variable or a flag is shown read-only, naming that source. When the file that supplies the value cannot be written (a read-only mount), the change is refused with an error naming that file; the server never writes the value somewhere else instead |
 | **Generated values** | The first run writes `server.yml` with the values it generates or seeds (the saved random port, the init-only environment variables) and `secrets.yml` with the generated credentials. The server never creates a file in `server.d/` |
 | **No migration between files** | The server never splits `server.yml`, never moves a key from `server.yml` into `server.d/` or back, and never merges drop-ins together. A renamed key of an older version is renamed IN PLACE in the file where it is found ("Legacy Keys") |
 | **Old layout (`yaml.d/`)** | Earlier versions used `{config_dir}/yaml.d/`. At start, when `server.d/` does not exist and `yaml.d/` does, the directory is renamed to `server.d/` once (one rename; the files and their contents are unchanged, and the area files an earlier version wrote, such as `branding.yml`, keep working as ordinary drop-ins). When both exist, `server.d/` is used and `yaml.d/` is ignored with ONE warning per start. A read-only configuration directory keeps `yaml.d/` and reads it as `server.d/`, with ONE warning per start |
@@ -4403,7 +4403,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | **Permissions** | `server.yml`, `secrets.yml` and every drop-in are ALWAYS `0600`, and `server.d/` is `0700` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at every start, before the first read ("Private path enforcement"). When the mode cannot be changed at all (a read-only mount such as a ConfigMap, or a file the process does not own), a file that group and others cannot access (already `0600`) is used as it is with ONE warning per start naming the path; a file that group or others can read or write and that cannot be fixed (for example a read-only `0644` mount) is not private and stops startup with the error and exit `78` of "Private path enforcement", for `server.yml`, `secrets.yml` and every drop-in alike. A deployment mounts such a file with mode `0600`. At hot reload the same check applies, but the running server never exits for it: the file is rejected as a whole like an unparseable edit (`config.reload_rejected`) and the last good configuration stays |
 | **Early read** | The pre-bind peek reads only `data.dir`, `log.dir`, `cache.dir` and `backup.dir` (the file layer of the directory precedence, needed at startup step 7 before the staged-update check of step 7b), `server.port`, `server.address`, `server.daemonize` and `server.pid` plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`; `ssl.enabled` is read only during the full config load. `log.audit.group` and `log.audit.file` are the only separate pre-drop reads, in system mode only and solely for audit-log permissions (PART 8 startup step 8d2); it never affects binding or authorizes reading any other setting. User mode loads them with the rest of configuration, ignores a nonempty group with one warning and does not change user-mode permissions. The peek uses the merged `server.yml`/`server.d/` view under the rules above, and changing a bind setting still requires restart (PART 12) |
 | **Backup** | `server.yml`, `server.d/` and `secrets.yml` are included in backups whenever they exist (PART 20 → "Backup Contents") |
-| **Visibility** | The startup log lists each loaded drop-in in order (info level) and names the file that won for every overridden key (debug level). `--maintenance config show` prints the merged configuration with the layer that supplied each key, and the admin panel (when it is enabled) shows that source beside each setting; secret values are always masked |
+| **Visibility** | The startup log lists each loaded drop-in in order (info level) and names the file that won for every overridden key (debug level). `--maintenance config show` prints the merged configuration with the layer that supplied each key, and the admin panel (when the project implements it) shows that source beside each setting; secret values are always masked |
 
 Wherever this specification says a setting is set "in `server.yml`", it means that dotted path in the merged configuration, in whichever layer sets it.
 
@@ -5201,7 +5201,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `server.email.smtp.host`, `.port`, `.username`, `.tls` and `server.notifications.email.smtp.host`, `.port`, `.username`, `.tls` (these SMTP rows win over the general `server.{section}` row above, which would give a wrong key) | `notify.email.smtp_host`, `notify.email.smtp_port`, `notify.email.smtp_username`, `notify.email.smtp_tls` (the value is kept; a canonical destination value wins) |
 | `server.email.smtp.password`, `server.notifications.email.smtp.password` | `notify.email.smtp_password`, renamed in the file where it was found; the secret rule ("Operator-set values") then moves it to `secrets.yml` at the same start |
 | `server.email.from_name`, `.from_email` and `server.notifications.email.from_name`, `.from_email` | `notify.email.from_name`, `notify.email.from_email` (the value is kept; a canonical destination value wins) |
-| `metrics.loki.token` (the earlier single token) | `metrics.loki.token.push`; a `metrics.loki.token.pull` is generated when none is set |
+| `metrics.loki.token` (the earlier single token) | `metrics.loki.token.push`, renamed IN PLACE first like every row; because the push token is a credential, the credential rule of "Secrets File" then moves it to `secrets.yml` in the same start (the one move the server makes between files). On a directory that cannot be written both steps are skipped and the key is READ as `metrics.loki.token.push` for that run with the one warning. A `metrics.loki.token.pull` is generated when none is set |
 | `server.logging.*` | `log.*` (`access_format` becomes `log.access.type`, `level` becomes `log.level`; the per-kind `filename` becomes `file` and `format` becomes `type`, as in the `{kind}` row above, while `rotate` and `keep` keep their names) |
 | `server.schedule.{id}` scalar schedule | `scheduler.{id}.schedule`; preserve the exact schedule value and all other task fields. A canonical destination value wins; otherwise copy the legacy value. Unknown IDs or malformed values remain in the `.bak` of their file, are not silently discarded, and produce one warning. |
 | `scheduler.log_rotation.compress` (the task-wide switch of earlier versions) | `log.compress` (it applied to every log, so it becomes the global default and never only the audit key; a canonical `log.compress` or `log.audit.compress` value wins) |
@@ -6432,7 +6432,7 @@ $PROJECT_TMP_DIR/go/bin/
 
 ## Makefile
 
-**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` removes only `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/`; `help` lists the targets (the default goal); neither builds anything. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none.
+**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` removes only `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/`; `help` lists the targets (the default goal); neither builds anything. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none. A restricted build helper or scanner data that a project's `SPEC.md` requires is built by `make build` (a step of its recipe, output under `$PROJECT_TMP_DIR`), never by a seventh target such as `build-helper`.
 
 | Target | Purpose | Output Location | When to Use |
 |--------|---------|-----------------|-------------|
@@ -9893,6 +9893,7 @@ The app automatically watches config files and hot-reloads what it can. Settings
 | Logging level | `log.level` |
 | Notification settings | `notify.*` (including its `email.smtp.*`) |
 | Security headers | `web.headers.*`; the retained `server.security.headers.clear_site_data.*` compatibility alias (the legacy dotted form: `.{name}` becomes `_{name}`; a legacy name with no canonical setting in this template is discarded with the other legacy keys) is normalized to `web.headers.clear_site_data_*` before reload classification; other legacy keys are discarded during migration |
+| Any setting that is the mount condition of a route (`x-mounted-when`), for example `third_party.maps.proxy` for `/server/maps/tiles/{z}/{x}/{y}` | The router and the served OpenAPI document evaluate the condition on every request against the live configuration, so the route starts or stops answering (`404`) and its `x-mounted-when` entry appears or disappears at the next request; no route is re-registered |
 
 **Requires Graceful Reload (no downtime):**
 
@@ -10084,7 +10085,7 @@ db:
 - **Reconnect and full sync:** when the remote answers again: (1) the journal is replayed in `seq` order, each entry in its own remote transaction; an entry applies when the remote row's `updated_at` still equals `base_updated_at`, or, for a table without an `updated_at` column, when the remote row still equals `base_row` column by column (for an insert, in both cases, when the row is absent); an entry whose effect is already on the remote (the remote row equals the values the entry writes, `new_row`, column by column; for a delete the row is absent) was applied by an earlier replay that crashed before its journal removal, so it is skipped and removed and is never a conflict; otherwise the REMOTE value is kept and the entry is a conflict, recorded as audit event `db.sync_conflict` (table, row key, the local and remote `updated_at`; never a value of a secret or encrypted column) and counted for the recovery alert; an entry is removed from the journal only after its remote commit, so a crash resumes at the first unapplied `seq`; a crash AFTER the remote commit but BEFORE the local removal replays an already-applied entry, which must not be mistaken for a conflict: before the base check, an entry whose journaled RESULT already equals the remote row (the same `updated_at` the entry wrote, or every column equal to the journaled new row; for a delete, the row absent) is treated as applied, removed from the journal and not counted as a conflict; writes made during the replay are journaled and replayed in the same pass; (2) once the journal is empty, a FULL sync re-reads every mirrored table from the remote and replaces it in ONE local transaction per table (never incremental), and while it runs writes answer `503` with the `MAINTENANCE` error (`details.reason`: `database_sync`) and `Retry-After: 5`; (3) only then the server leaves `degraded`, writes go to the remote again, the audit log records `db.recovered` and the `database_recovered` notification is sent. The mirror file is never deleted or rebuilt while its journal is not empty
 - **Secrets while degraded:** the mirror holds `app_secrets` encrypted under `security.encryption_key` (the `enc:v1:` form), refreshed at every sync, so logins, sessions, signed cookies and token checks keep working while degraded; the remote copy always wins. Rotation is refused while the remote is unreachable, so every server always agrees on the secret versions
 - **Start with the remote down:** a mirror that has completed a sync (secrets included) starts the server `degraded` on the mirror; with no such mirror (the first start ever) the server starts in `maintenance` until the remote is reachable
-- **Alerts while degraded (all of them, until the full sync completes):** an ERROR log line at the switch, `Database degraded: the remote database is unreachable ({error}); running from the local SQLite mirror. Fix the remote database now: writes are kept locally and synced when it returns.`, repeated every 15 minutes while degraded and written to stderr (the console or the service journal) as well as `server.log`; `/server/healthz` reports `status: degraded`, `checks.database: degraded` and `features.database.fallback: true`; a red banner with the same text on every admin page (when the admin panel is enabled); the `database_error` notification at the switch (PART 16 → "Database Connection Problem") and `database_recovered` after the full sync; the audit events `db.degraded` and `db.recovered`
+- **Alerts while degraded (all of them, until the full sync completes):** an ERROR log line at the switch, `Database degraded: the remote database is unreachable ({error}); running from the local SQLite mirror. Fix the remote database now: writes are kept locally and synced when it returns.`, repeated every 15 minutes while degraded and written to stderr (the console or the service journal) as well as `server.log`; `/server/healthz` reports `status: degraded`, `checks.database: degraded` and `features.database.fallback: true`; a red banner with the same text on every admin page (when the project implements the admin panel); the `database_error` notification at the switch (PART 16 → "Database Connection Problem") and `database_recovered` after the full sync; the audit events `db.degraded` and `db.recovered`
 - Background sync keeps the mirror fresh
 - The mirror is a separate SQLite file opened with the SQLite driver, never through the libSQL driver (remote-only, PART 2)
 - **Write contract (remote reachable):** the remote write decides the response. When it succeeds and the mirror update then fails, the response is still a success, the mirrored row is deleted (best effort), one WARN is logged, and when even the delete fails the mirror is marked dirty so reads bypass it until the next sync completes. A failed remote write that is not a connection error changes nothing locally and answers the error; a connection error switches to degraded as above.
@@ -10444,7 +10445,7 @@ Restore accepts only an active primary token (an owner's `own_` primary, or `ser
 
 ### Per-System-User Tokens (Core HYBRID Auth)
 
-**Every system user who runs the product gets their own token — web/API access is scoped per OS user. The mapping follows the same rule as the server admin: the global `server.token` maps to the operator (and, when the admin panel is enabled, to the main server admin account — PART 28); each per-user token maps to exactly one OS account.**
+**Every system user who runs the product gets their own token — web/API access is scoped per OS user. The mapping follows the same rule as the server admin: the global `server.token` maps to the operator (and, when the project implements the admin panel, to the main server admin account — PART 28); each per-user token maps to exactly one OS account.**
 
 | Aspect | Rule |
 |---|---|
@@ -14353,7 +14354,7 @@ Example commands (project-dependent):
 | None | Public endpoints (e.g., `GET /api/{api_version}/pastes/{id}`) |
 | Owner primary token | Owner-scoped protected endpoints and token management |
 | Owner linked token | The same owner's protected endpoints, limited by its `read` or `read-write` scope; no token management |
-| Operator token (`server.token`) | Server-wide operator routes and maintenance actions; the same configured credential also authenticates the admin login when enabled |
+| Operator token (`server.token`) | Server-wide operator routes and maintenance actions; the same configured credential also authenticates the admin login when the project implements the admin panel |
 
 **Token Storage:**
 - Stored in `cli.yml` under `auth.token`
@@ -15697,9 +15698,9 @@ See **Database Schema for Configuration** section in PART 5 for full table defin
 |-------------|--------------|------------|
 | Core: settings/config, cache, `rate_limits`, `audit_log`, `app_secrets`, `learned_origins` | Always | PART 5 |
 | Core: `system_users` (per-system-user tokens) | Always | PART 8 |
-| Admin panel tables (admin sessions, panel state) | Admin panel enabled | PART 28 |
+| Admin panel tables (admin sessions, panel state) | Project implements the admin panel | PART 28 |
 
-**Rule:** each optional PART defines its own `CREATE TABLE IF NOT EXISTS` statements. `EnsureSchema` includes those statements in `createStatements` only when the feature's IDEA.md flag is enabled. A disabled feature MUST leave zero tables behind — never pre-create tables "just in case".
+**Rule:** each optional PART defines its own `CREATE TABLE IF NOT EXISTS` statements. `EnsureSchema` includes those statements in `createStatements` only when IDEA.md declares the feature (the project implements it). A feature the project does not implement MUST leave zero tables behind — never pre-create tables "just in case".
 
 ### Schema Updates (Idempotent Approach)
 
@@ -16442,6 +16443,20 @@ When `DEBUG=true` is active and an error occurs, the canonical error body (PART 
 - For in-memory secret handling, avoid holding secrets in plain `string` or `[]byte` longer than necessary; zero memory after use where practical (`defer runtime.KeepAlive` patterns, explicit zeroing before `return`)
 - For OS-level secret storage, use `github.com/zalando/go-keyring` (pure Go; speaks the platform protocol on Linux/macOS/Windows). Do not link to `libsecret` / `libgnome-keyring` / `kwallet` directly — those would require CGO and violate the `CGO_ENABLED=0` rule
 
+
+### Core Security Principles
+
+| Principle | Description |
+|-----------|-------------|
+| **Never Trust Input** | All input is validated before use - never executed directly |
+| **Defense in Depth** | Multiple layers of security, not single points of failure |
+| **Least Privilege** | Minimal permissions required for each operation |
+| **Fail Secure** | On error, deny access rather than grant it |
+| **Secure by Default** | Safe defaults, the operator opts in to less secure options |
+| **Internet-Facing Baseline** | The server persona is assumed exposed to hostile public networks unless the user explicitly defines a private/internal deployment |
+| **Suggest, Don't Block** | Recommend security features (MFA) by default and never force them on anyone; the explicit operator policy `security.mfa.enabled` is the one way to require enrollment, and it applies only to the admin panel sessions of a project that implements PART 28 (system users are proven by socket ownership or a `sys_` token, PART 8) |
+| **Friction-Free Security** | Security should enhance, not impede, the user experience |
+| **Usability Through Safe Automation** | Reduce operator effort by automating secure behavior, not by weakening controls |
 
 ### Secure-by-Design Rule for Internet-Facing Servers
 
@@ -18925,7 +18940,7 @@ These rules apply to **all responses** when the request is detected as a Tor req
 | **I2P email** | I2P responses carry NO contact email address of the project, its operator or a user: no I2P contact key exists, so `security.txt`, contact pages, error pages and footers served on the `.b32.i2p` host omit every email contact, and the clearnet contact email (and a user's public-profile email) is never shown there either, exactly as on Tor when `tor.contact_email` is unset. An address a visitor types into the contact form is the visitor's own input, not a contact address: the form works on the I2P host and shows that address back on the review page and in the JSON response of that one submission |
 | **URLs** | All absolute URLs in responses must use `tor.onion_address`. Never embed clearnet FQDN. Applies to: `security.txt`, `llms.txt`, OpenAPI `servers[0].url`, GraphQL endpoint, OAuth redirect URIs, email verification links, pagination links. |
 | **Clearnet links** | Any link that would normally point to the clearnet site must use the onion address or be omitted entirely. |
-| **Third-party and user-authored links** | An operator-authored external link (a privacy-policy URL, a Markdown link, a link inside an operator page body such as `branding.content`) is rendered as plain text without a link, so a Tor visitor's browser never contacts a clearnet host. `/api/autodiscover` answers a Tor request with an empty `urls` (never a clearnet origin) and the onion address only in its dedicated `onion` field, and only when `tor.expose` is `true`: overlay addresses are never in `urls`. |
+| **Third-party and user-authored links** | An operator-authored external CLEARNET link (a privacy-policy URL, a Markdown link, a link inside an operator page body such as `branding.content`) is rendered as plain text without a link, so a Tor visitor's browser never contacts a clearnet host; a relative link and a link to the same overlay address stay links. `/api/autodiscover` answers a Tor request with an empty `urls` (never a clearnet origin) and the onion address only in its dedicated `onion` field, and only when `tor.expose` is `true`: overlay addresses are never in `urls`. |
 | **CORS** | The onion address is added to the CORS allow-list automatically when `tor.onion_address` is set. The clearnet origin must NOT appear in Tor response CORS headers. |
 | **OAuth / external auth** | Redirect URIs must use the onion address. If the OAuth provider does not support `.onion` redirect URIs, that provider is disabled for Tor requests with a `503` error. |
 | **Operator override file** | An operator file that replaces the `security.txt` (or `llms.txt`) body applies to clearnet requests only. Over Tor it is bypassed and the generated Tor variant answers (onion URLs, `tor.contact_email`, no clearnet identifier), because a hand-written body cannot be checked for a clearnet host name |
@@ -18944,6 +18959,7 @@ Expires: {expiry_date}
 ```
 
 - `{tor_contact_line}` = `Contact: mailto:{tor.contact_email}` — **omitted entirely if `tor.contact_email` is unset**; never falls back to the clearnet contact email
+- The first `Contact` line is the onion contact form, which exists only while `page.contact.enabled` is `true`. When the form is disabled the line is omitted, and `{tor_contact_line}` is then the only `Contact` line; when `tor.contact_email` is unset too, the file would have no `Contact` (RFC 9116 requires one), so the server answers `404` for the Tor `/.well-known/security.txt` instead of serving an invalid file, and never falls back to a clearnet contact
 - All URLs use `http://` and `tor.onion_address` — no clearnet FQDN appears anywhere in this file
 - `Preferred-Languages:` line is **omitted** (locale fingerprinting risk on Tor), whatever `i18n.available_languages` holds; the Tor variant has no other language-dependent content, so it is byte-identical for every request language
 - Served per-request via `BuildURL(r, path)`; never cached or frozen at startup
@@ -21190,7 +21206,7 @@ Plain text, no color. The first line is always `{project_name} {project_version}
 | API Type | Frontend Required | Example |
 |----------|-------------------|---------|
 | **Project-specific features** | Yes (non-privileged ones; privileged operations of an API project are API and CLI only, PART 1 pairing rule) | `/api/{api_version}/items` → `/items` page |
-| **Admin features** | Yes when the optional admin panel (PART 28) is enabled, otherwise No | `/api/{api_version}/server/{admin_path}/*` → `/server/{admin_path}/*` pages; without PART 28 administration is file-only and has no web routes |
+| **Admin features** | Yes when the project implements the optional admin panel (PART 28), otherwise No | `/api/{api_version}/server/{admin_path}/*` → `/server/{admin_path}/*` pages; without PART 28 administration is file-only and has no web routes |
 | **System-only (machine) endpoints** | No (API-only, marked "machine-only" in its route row) | `/api/{api_version}/server/auth/check`, the MCP endpoint, `/api/autodiscover` |
 | **Health/status** | Yes | `/server/healthz` has HTML frontend (with emojis), `/api/{api_version}/server/healthz` is JSON, `/api/healthz` is direct alias JSON |
 
@@ -24281,7 +24297,7 @@ Startup (for configured FQDN)
 
 ## Optional-Feature Gating
 
-**The server admin panel (PART 28) is the ONLY optional feature — disabled by default and enabled per-project via IDEA.md.** Everything in this PART that references the admin panel (`/server/{admin_path}/*` routes, `admin.tmpl`, `partial/admin/*`, the admin token login) applies ONLY when PART 28 is enabled. When disabled (the default), those routes, templates, and UI elements do not exist and MUST NOT be built. **Exception (core, never gated):** the per-system-user `sys_` token login and the Instance Switcher are part of the core frontend and exist in every build (see PART 8 → "Per-System-User Tokens").
+**The server admin panel (PART 28) is the ONLY optional feature — a project implements it completely when IDEA.md declares it, otherwise it is absent.** Everything in this PART that references the admin panel (`/server/{admin_path}/*` routes, `admin.tmpl`, `partial/admin/*`, the admin token login) applies ONLY when PART 28 is enabled. When disabled (the default), those routes, templates, and UI elements do not exist and MUST NOT be built. **Exception (core, never gated):** the per-system-user `sys_` token login and the Instance Switcher are part of the core frontend and exist in every build (see PART 8 → "Per-System-User Tokens").
 
 ## Requirements
 
@@ -24337,7 +24353,7 @@ App-specific resources add their own frontend routes following the same pattern;
 
 ```
 1. /api/{api_version}/*          → API routes (highest priority)
-2. /server/{admin_path}/*     → Admin panel (PART 28, when enabled)
+2. /server/{admin_path}/*     → Admin panel (PART 28, when the project implements it)
 3. /server/healthz           → Health check
 4. /static/*          → Static assets
 5. /{app_routes}      → App-specific frontend routes (lowest priority)
@@ -27940,7 +27956,7 @@ self.addEventListener('notificationclick', event => {
 });
 ```
 
-**Admin Panel Settings (`/server/{admin_path}/notifications` — only when the server admin panel is enabled (PART 28) and IDEA.md requires closed-app notifications):**
+**Admin Panel Settings (`/server/{admin_path}/notifications` — only when the project implements the server admin panel (PART 28) and IDEA.md requires closed-app notifications):**
 - Enable/disable push notifications
 - VAPID key generation
 - Test push functionality
@@ -28132,7 +28148,7 @@ async function checkLocationPermission() {
 
 **PWA maintains user login across app restarts — via the server-side session cookie, never JS-held tokens.**
 
-**(Sessions are created by the per-system-user `sys_` token login — core, always present — and by the admin token login when the admin panel is enabled (PART 28).)**
+**(Sessions are created by the per-system-user `sys_` token login — core, always present — and by the admin token login when the project implements the admin panel (PART 28).)**
 
 The session lives in an `HttpOnly` + `Secure` + `SameSite` cookie. The browser sends it automatically on every request, it persists across app restarts natively, and JS cannot read it — no token-handling JavaScript exists. Session tokens NEVER go in localStorage or IndexedDB: anything XSS-readable is not a place for credentials.
 
@@ -28966,7 +28982,7 @@ type Route struct {
 }
 ```
 
-`registry.Add(Route{...})` is the only way to mount an API, PAGE or INTERNAL route; it registers the route only when `MountedWhen` is empty or its named condition is true. The build-time OpenAPI document is the full API-route superset and carries each `MountedWhen` as `x-mounted-when`; startup filters that superset by the same predicate used by the router. `Internal` controls visibility only and does not imply a mount condition. Swagger builds request and response schemas from `Request` and `Response`, llms.txt lists the `Listed` routes by `Summary`, and the text serializer reads `Response`, `Primary` and `Message`.
+`registry.Add(Route{...})` is the only way to mount an API, PAGE or INTERNAL route; it answers the route only while `MountedWhen` is empty or its named condition is true, evaluated on every request against the live configuration (a hot reload of the setting takes effect without re-registering anything). The build-time OpenAPI document is the full API-route superset and carries each `MountedWhen` as `x-mounted-when`; the document served at runtime filters that superset by the same predicate the router evaluates, on every request, so the router and the document change together. `Internal` controls visibility only and does not imply a mount condition. Swagger builds request and response schemas from `Request` and `Response`, llms.txt lists the `Listed` routes by `Summary`, and the text serializer reads `Response`, `Primary` and `Message`.
 
 **Page registry composition:** a global PageRegistry records every rendered PAGE route and its page metadata; the Help and Preferences hub registries are child registries composed into it. RouteRegistry remains authoritative for HTTP methods and mounting, while PageRegistry marks which PAGE routes render pages and drives page navigation, sitemap exclusions and conformance checks. State-changing routes are in RouteRegistry but never in PageRegistry.
 
@@ -29322,7 +29338,7 @@ func renderFallbackError(w http.ResponseWriter, r *http.Request, status int) {
 
 ## Layout Separation
 
-**Public and Admin routes use DIFFERENT layouts (the admin layout exists only when the server admin panel is enabled — PART 28):**
+**Public and Admin routes use DIFFERENT layouts (the admin layout exists only when the project implements the server admin panel — PART 28):**
 
 | Layout | Routes | Design Philosophy |
 |--------|--------|-------------------|
@@ -29368,7 +29384,7 @@ func renderFallbackError(w http.ResponseWriter, r *http.Request, status int) {
 **Public nav contains (project-specific):**
 - Home (`/`), omitted when it would be the only link and the page is `/`
 - App-specific feature pages (e.g., API docs, features, pricing)
-- Login — the per-system-user `sys_` token login (core); the same page accepts the admin token when the admin panel is enabled (PART 28)
+- Login — the per-system-user `sys_` token login (core); the same page accepts the admin token when the project implements the admin panel (PART 28)
 - Session menu (if signed in): Theme, Help, Logout
 
 **Public nav NEVER contains:**
@@ -30207,7 +30223,7 @@ var staticFS embed.FS
 - Security-related data that needs frequent updates is NEVER embedded
 - Downloaded automatically on first run if not present
 - Updated automatically via built-in scheduler (see PART 17: SCHEDULER)
-- All scheduler tasks configurable via the API (and the admin panel when enabled — PART 28)
+- All scheduler tasks configurable via the API (and the admin panel when the project implements it — PART 28)
 - Graceful degradation if download fails (continues without data)
 - SSL certificates only generated/managed when running on ports `80,443`
 
@@ -30296,7 +30312,7 @@ Full CSS rules (custom properties, theming, layout): see "CSS Rules" earlier in 
 
 **Theme system applies to THE ENTIRE PROJECT - ALL interfaces share the same colors and settings:**
 - Web interface (HTML pages)
-- Admin panel (when enabled — PART 28)
+- Admin panel (when the project implements it — PART 28)
 - Swagger UI
 - GraphiQL interface
 - CLI colored output
@@ -30617,7 +30633,7 @@ branding:
 | **Rendering** | One helper returns the final, sanitized, language-resolved HTML for a request: `operatorHTML(r *http.Request, name string) template.HTML`, where `name` is `header`, `about`, `privacy`, `terms` or `footer`. It returns an empty string when there is no usable entry, and then the built-in content applies. Every template calls it. The only other readers are the JSON responses that carry the content itself (`/api/{api_version}/server/about` and `/api/{api_version}/server/terms`): each calls the source helper `operatorSource(r *http.Request, name string) (body, format string, ok bool)`, which returns the language-resolved body after placeholder substitution as written (not sanitized or rendered: the client renders it), with its configured `format` (`md`, `html` or `txt`; the JSON field names them `markdown`, `html` and `text`), and `ok` false when there is no usable entry, then the built-in text applies. The JSON `privacy` response (`/api/{api_version}/server/privacy`) carries only the sanitized extension, as its `extension` field from `operatorHTML(r, "privacy")` (empty when there is none), and never the source. No other handler reads the configuration itself |
 | **Overlay hosts** | Bodies are served as written, except that an external clearnet link in a body renders as plain text on a `.onion` or `.i2p` host (relative links and links to the same overlay address stay links; PART 12 → "Third-party and user-authored links"). The other Tor and I2P privacy rules apply to built-in content only, so an operator must not put clearnet identity (names, addresses, images, scripts) into a body that is also shown on `.onion` or `.i2p` |
 
-**Admin panel (SERVER and HYBRID, when enabled):** the Pages editors (About, Privacy, Terms) and the footer editor write these keys to the file that supplies them (PART 5 → "Configuration Files"); there is no separate content file, "Reset to default" removes the entry (the footer editor has its own `footer` page and API, never the pages routes: no `pages/{page}` route accepts `footer`), and a new entry is written as `md` (`html` for header and footer).
+**Admin panel (SERVER and HYBRID, when the project implements it):** the Pages editors (About, Privacy, Terms) and the footer editor write these keys to the file that supplies them (PART 5 → "Configuration Files"); there is no separate content file, "Reset to default" removes the entry (the footer editor has its own `footer` page and API, never the pages routes: no `pages/{page}` route accepts `footer`), and a new entry is written as `md` (`html` for header and footer).
 
 ### Image Files (`{data_dir}/assets/`)
 
@@ -30796,7 +30812,7 @@ seo:
 | Facebook Verification | `seo.verification.facebook` | Facebook domain verification code |
 | Custom Tags | `seo.verification.custom` | Additional verification tags |
 
-**Validation:** Server validates codes on startup and logs errors for invalid formats. When the admin panel is enabled (PART 28) these settings are also editable at `/server/{admin_path}/seo`, validated on save.
+**Validation:** Server validates codes on startup and logs errors for invalid formats. When the project implements the admin panel (PART 28) these settings are also editable at `/server/{admin_path}/seo`, validated on save.
 
 ### Static Files
 
@@ -30953,7 +30969,7 @@ seo:
 
 **Localized tagline and description.** `branding.tagline` and `branding.description` take either one string (used for every language) or a map of language tag to string (`{en: "...", de: "..."}`, keys from `i18n.available_languages`; an unknown key is ignored with one warning). A map is resolved per request with the request language ("Language Selection"): that language's value, else the `i18n.default_language` value, else `en`, else the first entry; the health response, page meta tags, `llms.txt` and the manifest use the resolved string. `branding.title` stays ONE string: it is the brand name and is never translated. The values are literal operator text, never translation keys: they are the one user-facing text that the server's locale files do not translate, and the language map is how the operator localizes it; a language with no entry falls back as above, which the localization rule accepts for operator-supplied content.
 
-When the admin panel is enabled (PART 28) these are also editable at `/server/{admin_path}/branding` (file upload supported for images).
+When the project implements the admin panel (PART 28) these are also editable at `/server/{admin_path}/branding` (file upload supported for images).
 
 ### Image Sources
 
@@ -31239,7 +31255,7 @@ messages:
 | End date | `web.announcements.messages[].end` | When to stop showing (ISO 8601) |
 | Dismissible | `web.announcements.messages[].dismissible` | Allow users to dismiss |
 
-When the admin panel is enabled (PART 28) announcements are also manageable at `/server/{admin_path}/announcements`, the form of the elements above.
+When the project implements the admin panel (PART 28) announcements are also manageable at `/server/{admin_path}/announcements`, the form of the elements above.
 
 **Announcements API contract.** The page and `GET` and `PATCH` `/api/{api_version}/server/{admin_path}/announcements` read and write exactly `web.announcements` (`enabled` and `messages`), and the keys of one message are `id`, `type`, `title`, `message`, `start`, `end` and `dismissible` as in "Announcement Structure". A save replaces the whole message list and writes the configuration file, and the change is live at once (the hot reload of PART 12), so the file and the page never disagree. Validation answers `422` for a missing or duplicate `id`, a `type` outside `warning`, `info`, `error` and `success`, a `start` or `end` that is not ISO 8601, or an `end` not after `start`; the web form posts the same keys and a JSON body nests them as in the YAML. Every save is audited as `config.updated`. A banner a visitor dismissed stays dismissed while its `id` is unchanged.
 
@@ -31314,7 +31330,7 @@ Credentials (`Access-Control-Allow-Credentials: true`) are sent only when the po
 | CORS Origins | `web.cors` | Comma-separated list of allowed origins (`*` = all) |
 | Root `/healthz` alias | `healthz.root.enabled` | Enables `/healthz` alias for compatibility with tools that require it |
 
-When the admin panel is enabled (PART 28) these are also editable at `/server/{admin_path}/web`, with a read-only preview of the resulting CORS headers.
+When the project implements the admin panel (PART 28) these are also editable at `/server/{admin_path}/web`, with a read-only preview of the resulting CORS headers.
 
 ## CSRF Protection
 
@@ -31548,7 +31564,7 @@ func ValidateFooterHTML(html string) (string, error) {
 
 ### Sanitization Preview
 
-When `branding.content.footer` is set, the server logs at startup and on every reload (and the admin panel, when enabled — PART 28, shows the same on edit):
+When `branding.content.footer` is set, the server logs at startup and on every reload (and the admin panel, when the project implements it — PART 28, shows the same on edit):
 1. **Raw input** - What was configured
 2. **Sanitized output** - What will actually render
 3. **Warning** - If content was modified by sanitizer
@@ -31622,7 +31638,7 @@ When `branding.content.footer` is set, the server logs at startup and on every r
 
 ### Default Admin Footer (Admin Panel)
 
-Admin-panel-only (PART 28) — not rendered unless the admin panel is enabled.
+Admin-panel-only (PART 28) — not rendered unless the project implements the admin panel.
 
 **Location:** `partial/admin/footer.tmpl`
 
@@ -31729,7 +31745,7 @@ Admin-panel-only (PART 28) — not rendered unless the admin panel is enabled.
 |---------|------------|-------------|
 | Custom branding HTML | `branding.content.footer` | HTML above application footer (sanitized) |
 
-When the admin panel is enabled (PART 28) the footer HTML is also editable at `/server/{admin_path}/footer` with sanitized and rendered previews.
+When the project implements the admin panel (PART 28) the footer HTML is also editable at `/server/{admin_path}/footer` with sanitized and rendered previews.
 
 **Related configuration:**
 - Analytics tracking: `tracking` (PART 12: Analytics Tracking)
@@ -31741,7 +31757,7 @@ When the admin panel is enabled (PART 28) the footer HTML is also editable at `/
 
 **Configuration:** `privacy.consent` (see PART 12: Privacy & Consent)
 
-**Configuration:** `privacy` section in the config file (admin panel: `/server/{admin_path}/privacy` when enabled — PART 28)
+**Configuration:** `privacy` section in the config file (admin panel: `/server/{admin_path}/privacy` when the project implements it — PART 28)
 
 ### Banner Layout
 
@@ -32763,7 +32779,7 @@ When a configured string is empty, use localized built-in keys `privacy.consent.
 | **Data Retention** | `privacy.retention.period` (operator text, localized by the per-language map; empty = the translated built-in key), `privacy.retention.export_available`, `privacy.retention.deletion_available` |
 | **Third Parties** | `privacy.third_party.services[]` (name, purpose, data_sent, policy_url) |
 
-When the admin panel is enabled (PART 28) these are editable at `/server/{admin_path}/privacy` with a live preview that toggles sold/not-sold views; toggling `privacy.data.sold` ON MUST show a warning explaining CCPA implications, and the `*_if_sold` fields are only editable when `privacy.data.sold = true`.
+When the project implements the admin panel (PART 28) these are editable at `/server/{admin_path}/privacy` with a live preview that toggles sold/not-sold views; toggling `privacy.data.sold` ON MUST show a warning explaining CCPA implications, and the `*_if_sold` fields are only editable when `privacy.data.sold = true`.
 
 **Built-in content provided; the operator extends it with `branding.content.privacy` ("Page Content").**
 
@@ -33143,7 +33159,7 @@ curl -H "Accept: application/xml" https://jokes.example.com/api/v1/joke</code></
 | Changes | How terms may be updated |
 | Governing law | Jurisdiction |
 
-**Default template provided, customizable via the config file (and the admin panel when enabled — PART 28).**
+**Default template provided, customizable via the config file (and the admin panel when the project implements it — PART 28).**
 
 **Built-in default terms text (used when `branding.content.terms` has no entry).** The default is written for the United States (country `USA`) and names no legal entity, because the template cannot know it; the operator changes the jurisdiction and adds the entity when customizing the terms:
 
@@ -33198,7 +33214,7 @@ page:
 | **Help MCP Page** | `page.help.mcp` (Markdown, appended after the base MCP help sections) |
 | **Terms of Service** | `branding.content.terms` (overrides the built-in terms) |
 
-When the admin panel is enabled (PART 28) all pages are editable at `/server/{admin_path}/pages` with Markdown editors, previews, and reset-to-default.
+When the project implements the admin panel (PART 28) all pages are editable at `/server/{admin_path}/pages` with Markdown editors, previews, and reset-to-default.
 
 ### /server/ API Endpoints
 
@@ -33207,7 +33223,7 @@ When the admin panel is enabled (PART 28) all pages are editable at `/server/{ad
 | `/api/{api_version}/server/about` | GET | About page (JSON, no auth): `title`, `content` (the source of `branding.content.about` for the request's language after placeholder substitution, never rendered HTML; the built-in About text derived from IDEA.md (name, description, features, and the `branding.tagline` when set, links) as Markdown when there is no entry) and `format` (`markdown`, `html` or `text`, from its `format`; `markdown` when there is no entry) |
 | `/api/{api_version}/server/privacy` | GET | Privacy policy (JSON) |
 | `/api/{api_version}/server/contact` | GET | Contact form description (JSON, no auth): `fields` (list of `{name, type, required, max_length, required_when, max_length_when}`, see "Length limits"), `captcha` (`{provider: "simple", captcha_id, question}` for `simple`; `{provider, site_key, fallback}` for `recaptcha` and `hcaptcha`, where `fallback` is the same `{provider: "simple", captcha_id, question}` object; a new challenge on every call), `security_url`, `abuse_email`. Nothing else about recipients |
-| `/api/{api_version}/server/contact` | POST | Submit the report form in two calls (the first returns the `review` and a `review_token` and delivers nothing; the second repeats every field with `review_token` and `confirmed: true` and delivers): the fields above (including `type` and the fields that type requires), the `form_token` from the `GET`, no `website`, plus ONE captcha proof (`captcha_response`, or `captcha_id` + `captcha_answer`; see "No-JavaScript fallback and the simple challenge") |
+| `/api/{api_version}/server/contact` | POST | Submit the report form in two calls (the first returns the `review` and a `review_token` and delivers nothing; the second repeats every field with `review_token` and `confirmed: true` and delivers): the fields above (including `type` and the fields that type requires), the `form_token` from the `GET`, no `website`, plus, on the FIRST call only, ONE captcha proof (`captcha_response`, or `captcha_id` + `captcha_answer`; see "No-JavaScript fallback and the simple challenge"); the second call sends no captcha proof, because its `review_token` proves the first call passed it |
 | `/api/{api_version}/server/auth/check` | GET | Token check (machine-only, no page; `Authorization: Bearer` required): `200` with `{kind}` when the token is valid (`kind` is `operator`, `owner` or, where the project has accounts, `user`), `401` otherwise. Side-effect free, rate-limited like other auth endpoints, never echoes the token |
 | `/api/{api_version}/server/reports/{name}` | POST | Browser report intake (machine-only, no page, no auth): `{name}` is `csp`, `nel`, `default`, `deprecation`, `intervention`, `crash`, or `error`; uses route-specific media types (`csp`: `application/csp-report` or `application/reports+json`; `error`: `application/json`; other names: `application/reports+json`), answers `204 No Content` for supported media types, rate-limited per IP (PART 11, "Reporting API") |
 | `/api/{api_version}/server/help` | GET | Help page (JSON, no auth): `title`, `content` (Markdown source of `page.help.content` in the resolved request language, falling back as above), `format` (always `markdown`) and `pages` (the registered help pages, each `{title, path}`, in hub order) |
@@ -33316,7 +33332,7 @@ Email templates allow operators to customize ALL notification messages (system a
 4. If fail → email disabled, log warning, continue running
 5. Retry on next startup
 
-**Canonical availability:** There is no global `notify.email.enabled` configuration key. The email subsystem exposes a runtime transport-availability check: it is true only after the configured SMTP endpoint or an auto-detected endpoint passes the SMTP handshake. A successful auto-detection makes email available even while `smtp.host` remains empty in configuration; a missing relay or failed handshake makes it unavailable. All email send paths use this runtime state and do not test a nonexistent enabled flag or require a nonempty configured host. Each send can still fail after the probe; report that delivery failure to the caller and do not queue it.
+**Canonical availability:** There is no global `notify.email.enabled` configuration key. The email subsystem exposes a runtime transport-availability check: it is true only after the configured SMTP endpoint or an auto-detected endpoint passes the SMTP handshake. A successful auto-detection makes email available even while `notify.email.smtp_host` remains empty in configuration; a missing relay or failed handshake makes it unavailable. All email send paths use this runtime state and do not test a nonexistent enabled flag or require a nonempty configured host. Each send can still fail after the probe; report that delivery failure to the caller and do not queue it.
 #### SMTP TLS Mode `auto`
 
 **`tls: auto` (the default) is decided per connection by the port; implicit TLS is never tried on a plain-SMTP port.** Port 25 is plain SMTP, so a `tls: first record does not look like a TLS handshake` error means the client sent a TLS hello to a plain port: a bug.
@@ -33397,7 +33413,7 @@ notify:
 | `Message-ID` | Unique, `<{random}@{fqdn}>`, generated per message |
 | `MIME-Version` | `1.0` |
 | Body | `multipart/alternative` with a non-empty `text/plain; charset=UTF-8` part first and the `text/html; charset=UTF-8` part second; transfer encoding `quoted-printable` or `base64` |
-| `Auto-Submitted` | `auto-generated` on every notification and system email (RFC 3834: the server generated it and it answers no received message; a web form or an API call is not a message). A message sent in direct response to a received email uses `auto-replied`; a DSN or MDN follows RFC 3464 or RFC 3798 and never carries `auto-generated`; a Sieve notification (RFC 5436) exists only in a project that implements Sieve, which then uses `auto-notified` with its `owner-email` or `owner-token` parameter |
+| `Auto-Submitted` | `auto-generated` on every notification and system email except a Sieve notification (RFC 3834: the server generated it and it answers no received message; a web form or an API call is not a message). A message sent in direct response to a received email uses `auto-replied`; a DSN or MDN follows RFC 3464 or RFC 3798 and never carries `auto-generated`; a Sieve notification (RFC 5436) exists only in a project that implements Sieve and carries `auto-notified` with its `owner-email` or `owner-token` parameter INSTEAD of `auto-generated`, so every message has exactly one value |
 | Line format | CRLF line endings, no line over 998 octets (wrap at 78 where the encoding allows) |
 | Header safety | Any value taken from user input is rejected if it contains CR or LF — header injection is never possible |
 
@@ -45854,7 +45870,7 @@ See [Configuration](configuration.md) for all options.
 | **Files** | Where `{config_dir}` is on each platform and in the container; the three places: `server.yml` (the base, created on the first run), `server.d/*.yml` (optional overrides, any names, byte-wise order, which files are ignored) and `secrets.yml` (credentials only, one file) |
 | **Precedence** | The full order, lowest to highest: built-in defaults, `server.yml`, `server.d/` drop-ins in name order, `secrets.yml`, every-start environment variables, flags; with one worked example of one key set in three places |
 | **Missing, empty and invalid values** | That a missing, `null`, empty or invalid value falls through to the next lower layer (with the warning an invalid value logs), and the list of the keys of THIS project for which empty is a real value, with what empty means for each |
-| **Where changes are saved** | That the admin panel (when it is enabled), the CLI and setup write a change to the file that supplies the key (`server.yml` when only the default applies, `secrets.yml` for a credential), keep the rest of that file and its comments, and refuse when that file is read-only; that the server never moves settings between files (except a credential, which moves to `secrets.yml`) |
+| **Where changes are saved** | That the admin panel (when the project implements it), the CLI and setup write a change to the file that supplies the key (`server.yml` when only the default applies, `secrets.yml` for a credential), keep the rest of that file and its comments, and refuse when that file is read-only; that the server never moves settings between files (except a credential, which moves to `secrets.yml`) |
 | **Environment variables** | Two tables: the every-start variables and the init-only variables, each with its key or effect, and the rule that an init-only variable is read on the first run only |
 | **Upgrading** | The one-time `yaml.d/` → `server.d/` rename and the in-place renames of legacy keys, with their `.bak` copies |
 | **Reference** | Every key of the project: dotted path, type (inferred from the default of the key reference), default, whether a restart is needed (yes only for the restart-required settings of "Smart Config Reload"), and a one-line meaning, grouped by section; the project's own keys included, the well-known entries the project defines (there are no well-known settings) and the public health toggles |
@@ -49418,7 +49434,7 @@ Address: I2P-base64-decode `PRIV`, take the first `387 + certlen` bytes (`certle
 
 ### Admin Panel
 
-**I2P is opt-in — this page includes an Enable toggle (`i2p.enabled`)** like the Tor page (`tor.enabled`). Applies only when the server admin feature is enabled (PART 28).
+**I2P is opt-in — this page includes an Enable toggle (`i2p.enabled`)** like the Tor page (`tor.enabled`). Applies only when the project implements the server admin feature (PART 28).
 
 #### /server/{admin_path}/network/i2p (WebUI)
 
@@ -49514,13 +49530,13 @@ I2P Eepsite: running (i2pd)
 
 ---
 
-# PART 28: ADMIN PANEL (OPTIONAL - DISABLED BY DEFAULT; NON-NEGOTIABLE WHEN ENABLED)
+# PART 28: ADMIN PANEL (OPTIONAL; NON-NEGOTIABLE WHEN IMPLEMENTED)
 
-**This PART is OPTIONAL and DISABLED BY DEFAULT.** It applies ONLY when IDEA.md `## Business logic` enables the server admin feature. When the feature is NOT enabled, this entire PART is inert: the admin routes (`/server/{admin_path}/**` and `/api/{api_version}/server/{admin_path}/**`) MUST NOT exist, and no server admin account is created. When the feature IS enabled, everything in this PART is NON-NEGOTIABLE and MUST be implemented in full. The admin panel is a server-persona surface of the single binary (PART 2) — it exists only when the binary runs as a server; the native GUI/TUI/CLI personas are unaffected.
+**This PART is OPTIONAL: the project implements it completely or it is ABSENT.** It applies ONLY when IDEA.md `## Business logic` declares the server admin feature. When the project does not implement it, this entire PART is absent: the admin routes (`/server/{admin_path}/**` and `/api/{api_version}/server/{admin_path}/**`) MUST NOT exist, and no server admin account is created. When the project implements it, everything in this PART is NON-NEGOTIABLE and MUST be implemented in full; there is no `admin.*` or other setting that switches the whole panel on or off. The admin panel is a server-persona surface of the single binary (PART 2) — it exists only when the binary runs as a server; the native GUI/TUI/CLI personas are unaffected.
 
-**The server admin user and the server admin routes are ONE feature.** Enabling either one enables both: there is no configuration in which the admin routes exist without the server admin account, or the server admin account exists without the admin routes.
+**The server admin user and the server admin routes are ONE feature.** The project implements both or neither: there is no configuration in which the admin routes exist without the server admin account, or the server admin account exists without the admin routes.
 
-**When enabled, the project MUST have a full admin panel.**
+**When the project implements this PART, it MUST have a full admin panel.**
 
 **No-JS-first (PART 15 rule):** build the server-rendered form → POST → redirect path FIRST and verify it works with JavaScript disabled; JS may only enhance what already works.
 
@@ -50185,7 +50201,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 
 **The main server admin account is provisioned through the SAME token-based setup wizard as the rest of the binary (PART 8).** The setup flow above is the server-persona face of that wizard: the one-time setup token gates it exactly as the token-gated first-run flow in PART 8 gates initial configuration. There is no second, admin-only onboarding mechanism.
 
-**The existing operator token (`server.token`, PART 11) maps to — authenticates as — the main server admin account.** It is NOT a separate credential: when server admin is enabled, a request authenticated with `server.token` IS the main server admin, with that account's identity in audit logs and that account's permissions. `server.token` (stored in `secrets.yml` only, per PART 11 — never in the database) is the ONE credential for the ONE main server admin account — for both the web login form and `Authorization: Bearer` API access.
+**The existing operator token (`server.token`, PART 11) maps to — authenticates as — the main server admin account.** It is NOT a separate credential: when the project implements server admin, a request authenticated with `server.token` IS the main server admin, with that account's identity in audit logs and that account's permissions. `server.token` (stored in `secrets.yml` only, per PART 11 — never in the database) is the ONE credential for the ONE main server admin account — for both the web login form and `Authorization: Bearer` API access.
 
 **Frontend persistence:** `GET /server/auth/login` only renders the login form. The user enters the existing `server.token` and submits the explicit login `POST`; a valid token creates one `admin_sessions` row and sets the `admin_session` cookie (`HttpOnly`, `Secure` except on an I2P request, `SameSite=Strict`, `Path=/`, `Max-Age=30 days`). Later frontend page loads and refreshes reuse this server-side session and do not request, generate, rotate, or replace `server.token`; the API continues to accept that same persistent config token as `Authorization: Bearer`. The raw token is never stored in JavaScript-readable browser storage. Session idle/absolute expiry only ends the browser session; it does not expire the token in `secrets.yml`.
 
@@ -51898,8 +51914,8 @@ See **PART 8 → "Flag-to-Config Save Rules"** — flags only update `cli.yml` w
 - [ ] The schema bootstrap is tested both from an empty database (empty → latest) and idempotently (latest → latest, no-op)
 - [ ] SSL/TLS certificate flow (self-signed, provided cert, and Let's Encrypt if enabled) was exercised at least once end-to-end when TLS is in scope
 - [ ] Server never refers to itself as an "API server" in code, docs, logs, or CLI output — it is "the server"
-- [ ] Optional server features (PARTs 28–29) are implemented ONLY when IDEA.md enables them — verified by requesting a disabled feature's routes (expect 404, not 401/403) and checking its tables do not exist
-- [ ] If server admin is enabled: admin user and admin routes are both active (one switch), the main server admin account is provisioned via the token-based setup wizard, and the admin token authenticates as that account (PART 28)
+- [ ] Optional server features (PARTs 28–29) are implemented ONLY when IDEA.md declares them — verified by requesting an undeclared feature's routes (expect 404, not 401/403) and checking its tables do not exist
+- [ ] If the project implements server admin: admin user and admin routes both exist (one feature), the main server admin account is provisioned via the token-based setup wizard, and the admin token authenticates as that account (PART 28)
 - [ ] Every running instance registers on the per-user broker socket; the web instance switcher lists and attaches to the authenticated system user's instances only (PARTs 4, 15)
 - [ ] Per-system-user tokens: generated on first run, stored hash-only in `system_users`, rotation works via both web settings and `{project_name} token rotate`, and every socket operation is kernel peer-credential verified (PARTs 4, 8)
 - [ ] System service mode: the root-started service is the only TCP listener (single/dual port per PART 14); per-user instances bind no TCP ports in this mode and are reached only via their socket registries (PART 4 → "System Service Mode")
@@ -51909,7 +51925,7 @@ See **PART 8 → "Flag-to-Config Save Rules"** — flags only update `cli.yml` w
 
 - [ ] JavaScript is `static/js/app.js` plus declared scoped files only; a live-updating feature uses an EventSource, never a polling loop
 - [ ] Log files carry no decoration; a configured format keeps its own punctuation; `Server-Timing` is sent in debug mode only (never when `web.headers.server_timing_in_debug_only` is false)
-- [ ] `Auto-Submitted` is `auto-generated` on notifications and system email, `auto-replied` on a direct answer to a received email, never `auto-generated` on a DSN or MDN
+- [ ] `Auto-Submitted` is `auto-generated` on notifications and system email (a Sieve notification excepted), `auto-replied` on a direct answer to a received email, `auto-notified` (never `auto-generated`) on a Sieve notification of a project that implements Sieve, never `auto-generated` on a DSN or MDN
 - [ ] A staged update carries the version selector `{project_name}.new.version`, deleted at the swap, on failure and before a new staging
 - [ ] The previous stable tag is found for every stable form (`1.2.3`, `v1.2.3`, `V1.2.3`), beta excluded; GitLab schedules carry `SCHEDULE_TARGET` (`binary` or `image`)
 - [ ] A client built without GUI support maps a detected GUI to the TUI and answers `gui_unavailable` for `display.mode: gui`
@@ -52002,7 +52018,7 @@ A compliant Go hybrid application+server project following this specification:
 - uses Go tooling (via `make` targets and Docker) consistently across development, testing, and CI/CD
 - maintains `CGO_ENABLED=0` across every build target without exception
 - never describes itself as an "API server" anywhere — always "server"
-- ships the optional server admin panel (PART 28) only when IDEA.md enables it; it is disabled by default
+- ships the optional server admin panel (PART 28) only when IDEA.md declares it, and is complete when it does
 - registers every running instance on the per-user socket registry and offers web instance switching scoped to the authenticated system user (PARTs 2, 4, 8, 15)
 - in system service mode, serves every system user from a single root-started listener (single/dual port) that routes to per-user instances over their socket registries — never per-user port binds (PART 4 → "System Service Mode")
 
@@ -52067,7 +52083,7 @@ maintainer_email: {maintainer@example.com — or empty; used only if set}
 - REST API: {yes / no}
 - GraphQL API: {yes / no}
 
-**Optional server features (both disabled by default — see PART 2 → "Optional Server Features (Disabled by Default)"; declare only when the server surface is in scope):**
+**Optional server features (implemented completely or absent — see PART 2 → "Optional Server Features (Implemented Only When IDEA.md Declares Them)"; declare only when the server surface is in scope):**
 - Server admin (admin user + admin routes): {yes / no}
 
 **Features:**
