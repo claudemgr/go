@@ -547,7 +547,7 @@ On first read of a HYBRID project: (1) locate `AI.md`, confirm it is this specif
 
 ### Rule Files to Create/Update
 
-As the project grows, maintain focused rule files under `.claude/` (or the project's chosen location) mapping to HYBRID PARTs — e.g. `ai-rules.md` (PART 0), `project-rules.md` (PART 1), `app-server-rules.md` (PART 2), `structure-rules.md` (PART 3), `mode-rules.md` (PART 4), `config-rules.md` (PART 5), `build-rules.md` (PART 6), `metadata-rules.md` (PART 7), `binary-cli-rules.md` (PART 8), `error-cache-rules.md` (PART 9), `db-rules.md` (PART 10), `security-rules.md` (PART 11), `server-config-rules.md` (PART 12), `api-rules.md` (PART 13), `tls-rules.md` (PART 14), `frontend-rules.md` (PART 15), `notifications-rules.md` (PART 16), `scheduler-rules.md` (PART 17), `geoip-rules.md` (PART 18), `metrics-rules.md` (PART 19), `backup-rules.md` (PART 20), `update-rules.md` (PART 21), `testing-rules.md` (PART 23), `cicd-rules.md` (PART 24), `docs-rules.md` (PART 25), `i18n-rules.md` (PART 26), `tor-rules.md` (PART 27). Only create the ones the project actually needs.
+As the project grows, maintain focused rule files under `.claude/` (or the project's chosen location) mapping to HYBRID PARTs by the groupings of the `.claude/rules/` tree in "Directory Structure" (every PART belongs to exactly one file). Only create the ones the project actually needs.
 
 ### Project Memory (.claude/memory/)
 
@@ -1496,14 +1496,14 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 │       ├── project-rules.md    # PART 1, 2, 3: Project Files/Governance/License, Application & Server Model, Project Structure & OS-Specific Paths
 │       ├── config-rules.md     # PART 4, 5: Runtime Mode Selection & Privilege Escalation, Configuration
 │       ├── build-rules.md      # PART 6, 7: Toolchain/Build/Packaging (incl. Makefile, Docker), Version/Site/Build Metadata
-│       ├── binary-rules.md     # PART 8: Server Binary CLI & Client
-│       ├── backend-rules.md    # PART 9, 10, 11: Error Handling & Caching, Database, Security/Logging/Privacy
+│       ├── binary-rules.md     # PART 8, 22, 29: Server Binary CLI & Client, Service Support, Client (companion to PART 8)
+│       ├── backend-rules.md    # PART 9, 10, 11, 27: Error Handling & Caching, Database, Security/Logging/Privacy, Overlay Networks (Tor & I2P)
 │       ├── api-rules.md        # PART 12, 13, 14: Server Configuration/Health/Versioning, API Structure, SSL/TLS & Let's Encrypt
-│       ├── frontend-rules.md   # PART 15: Web Frontend
+│       ├── frontend-rules.md   # PART 15, 28: Web Frontend, Admin Panel
 │       ├── features-rules.md   # PART 16-21: Email & Notifications, Scheduler, GeoIP, Metrics, Backup & Restore, Update Command
 │       ├── testing-rules.md    # PART 23, 25, 26: Testing/Quality/Debugging, Documentation/License/ReadTheDocs, I18N & A11Y
 │       ├── cicd-rules.md       # PART 24: CI/CD, Releases & Automation
-│       └── misc-rules.md       # PART 27, 30, 31: Overlay Networks (Tor & I2P), Checklists, IDEA.md Reference
+│       └── misc-rules.md       # PART 30, 31: Checklists, IDEA.md Reference
 ├── .cursor/                # Cursor AI configuration (optional)
 │   ├── rules/              # Same groupings as .claude/rules/ but .mdc extension
 │   │   ├── ai-rules.mdc
@@ -51868,7 +51868,7 @@ See **PART 8 → "Flag-to-Config Save Rules"** — flags only update `cli.yml` w
 - [ ] `go-licenses` produces the third-party attribution section; `LICENSE.md` is up to date
 - [ ] `govulncheck` passes clean
 - [ ] `cyclonedx-gomod` is pre-installed in the Docker image and produces a valid SBOM
-- [ ] Database schema and migrations directory exist and the first migration runs clean against an empty database
+- [ ] The embedded schema bootstrap runs clean against an empty database (there is no migration directory and no migration file)
 - [ ] `server.yml` / `cli.yml` are NOT committed to the repository — generated at runtime with sane defaults on first run
 
 ## Implementation Checklist
@@ -51895,7 +51895,7 @@ See **PART 8 → "Flag-to-Config Save Rules"** — flags only update `cli.yml` w
 - [ ] Docs and examples use Go/make terminology — wrapped in Docker invocations
 - [ ] No build/test/run instructions tell the user to invoke `go` on the host
 - [ ] Global `server.token` auth is enforced on every operator/admin route and verified with a request that omits or forges the token (expect 401/403)
-- [ ] Database migrations are tested both forward (empty → latest) and idempotently (latest → latest, no-op)
+- [ ] The schema bootstrap is tested both from an empty database (empty → latest) and idempotently (latest → latest, no-op)
 - [ ] SSL/TLS certificate flow (self-signed, provided cert, and Let's Encrypt if enabled) was exercised at least once end-to-end when TLS is in scope
 - [ ] Server never refers to itself as an "API server" in code, docs, logs, or CLI output — it is "the server"
 - [ ] Optional server features (PARTs 28–29) are implemented ONLY when IDEA.md enables them — verified by requesting a disabled feature's routes (expect 404, not 401/403) and checking its tables do not exist
@@ -51904,6 +51904,17 @@ See **PART 8 → "Flag-to-Config Save Rules"** — flags only update `cli.yml` w
 - [ ] Per-system-user tokens: generated on first run, stored hash-only in `system_users`, rotation works via both web settings and `{project_name} token rotate`, and every socket operation is kernel peer-credential verified (PARTs 4, 8)
 - [ ] System service mode: the root-started service is the only TCP listener (single/dual port per PART 14); per-user instances bind no TCP ports in this mode and are reached only via their socket registries (PART 4 → "System Service Mode")
 - [ ] System service mode: a request with user A's `sys_` token can never reach user B's instances — verified with two system users and forged/blank tokens (expect 401/403, never cross-user routing)
+
+## Settled Rules Checklist
+
+- [ ] JavaScript is `static/js/app.js` plus declared scoped files only; a live-updating feature uses an EventSource, never a polling loop
+- [ ] Log files carry no decoration; a configured format keeps its own punctuation; `Server-Timing` is sent in debug mode only (never when `web.headers.server_timing_in_debug_only` is false)
+- [ ] `Auto-Submitted` is `auto-generated` on notifications and system email, `auto-replied` on a direct answer to a received email, never `auto-generated` on a DSN or MDN
+- [ ] A staged update carries the version selector `{project_name}.new.version`, deleted at the swap, on failure and before a new staging
+- [ ] The previous stable tag is found for every stable form (`1.2.3`, `v1.2.3`, `V1.2.3`), beta excluded; GitLab schedules carry `SCHEDULE_TARGET` (`binary` or `image`)
+- [ ] A client built without GUI support maps a detected GUI to the TUI and answers `gui_unavailable` for `display.mode: gui`
+- [ ] The Tor page edits exactly `tor.enabled` and `tor.use_network`; `security.mfa.methods` is a list of `totp` and `passkey`
+- [ ] On Tor and I2P hosts an external clearnet link in an operator body renders as plain text
 
 ## Quality Checklist
 
@@ -51982,7 +51993,7 @@ A compliant Go hybrid application+server project following this specification:
 - preserves this specification's governance/documentation discipline
 - models a single-binary, fully self-contained Go application built around GUI / TUI / CLI surfaces, and/or a full server (web frontend + API), per what IDEA.md declares in scope
 - ships exclusively Go source code (small Docker shell helpers excepted)
-- produces one statically linked binary per target with all assets — including the web frontend and database migrations — embedded
+- produces one statically linked binary per target with all assets — including the web frontend and the schema bootstrap — embedded
 - runs end-to-end from the binary alone on an air-gapped machine, including as a standalone server with its embedded database
 - supports both X11 and Wayland on Linux/BSD when GUI is in scope (via the chosen pure-Go GUI toolkit)
 - builds, tests, and runs only inside the project's Docker image — never on the host
