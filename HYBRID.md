@@ -3931,7 +3931,7 @@ Self-Healing Successful?                        │
 
 **Auto-cleaned:**
 - Logs older than retention policy
-- Temporary files older than 24 hours in `{cache_dir}/tmp/`, the application's own temporary directory (it creates every temporary file of its own there, named with the prefix `{internal_name}-`). The cleanup removes only a regular file in that directory, or below it, that has that prefix and a modification time more than 24 hours old; it never follows a symbolic link, never leaves that directory and never touches `/tmp`, another application's file or an operator's file
+- Temporary files older than 24 hours in `{cache_dir}/tmp/`, the application's own temporary directory (it creates every temporary file of its own there, named with the prefix `{internal_name}-`, except the staging item of an atomic replacement, which sits beside its final path so the rename stays on one filesystem: the writer deletes its own staging item on success and on failure, and the code that owns the data set removes a leftover staging item beside its own final path at the next start; this cleanup never reaches those items). The cleanup removes only a regular file in that directory, or below it, that has that prefix and a modification time more than 24 hours old; it never follows a symbolic link, never leaves that directory and never touches `/tmp`, another application's file or an operator's file
 - Old backup files beyond the configured retention (`backup.retention`, PART 20): the disk-pressure cleanup applies that policy, never a fixed count
 
 **Permission Denied:**
@@ -4292,7 +4292,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 
 ## Environment Variables
 
-**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files or the admin panel instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears read-only in the admin panel (when the project implements it) and in `--config` with the variable named as its source, except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key ("Debug Flag"), so neither is stored and neither `--config` nor the admin panel lists them. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--config` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
+**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files or the admin panel instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears read-only in the admin panel (when the project implements it) and in `--maintenance config show` with the variable named as its source (a variable that has no configuration key, such as `DATABASE_DIR`, is listed there in its own `environment` group with its name, effective value and source `environment`), except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key ("Debug Flag"), so neither is stored and neither `--maintenance config show` nor the admin panel lists them. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--maintenance config show` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
 
 ### Every-Start Variables
 
@@ -4783,8 +4783,8 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `url_detection.learning` | `true` | Enable smart domain learning |
-| `url_detection.min_samples` | `3` | Trusted-proxy requests before a learned host counts |
-| `url_detection.sample_window` | `5m` | Time window for pattern analysis (duration) |
+| `url_detection.min_samples` | `3` | Trusted-proxy requests before a learned host counts (an integer from 1 to 1000; anything else is rejected with `422`) |
+| `url_detection.sample_window` | `5m` | Time window for pattern analysis (a duration from `1m` to `24h`; anything else is rejected with `422`) |
 | `url_detection.log_changes` | `true` | Log domain changes to application log |
 | `url_detection.live_reload` | `true` | Allow live reload without restart |
 
@@ -5720,7 +5720,7 @@ ENTRYPOINT [ "tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh" ]
 | `--maintenance backup` | ❌ No | Can write to backup dir? (already owned) | N/A |
 | `--maintenance restore` | 🔐 Auth | Requires `server.token` OR root OR an empty database ("Empty database") | N/A |
 | `--maintenance update` | ⚠️ Check | Can write to binary path? | None (error) |
-| `--maintenance setup` | 🔐 Auth | First-run initialization; installed server requires root + typed recovery-scope confirmation; a one-time token only completes initiated password/API recovery | N/A |
+| `--maintenance setup` | 🔐 Auth | First-run initialization; installed server requires root + typed recovery-scope confirmation; the command never reads a recovery token (the token is entered only in the browser form or the API) | N/A |
 | `--maintenance setup-token` | 🔐 Root + interactive TTY | Rotate a pending first-run token: atomically replace its SHA-256 hash (invalidating the prior token immediately), then print the new plaintext token once to the TTY; refuse non-TTY output and refuse after setup completes | N/A |
 | `--maintenance mode` | 🔐 Auth | Requires `server.token` OR root | N/A |
 | `--maintenance pgp <action>` | 🔐 Auth | Requires `server.token` OR root | N/A |
@@ -5755,7 +5755,7 @@ ENTRYPOINT [ "tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh" ]
 
 **Empty database (the `--maintenance restore` exception):** the database counts as empty when it holds no account, token, organization or project resource rows, or does not exist yet. Rows the server creates by itself never count: the schema version record, bookkeeping of generated secrets, seeded roles and other reserved system rows, rate-limit counters and the `audit_log` mirror. A database with any other row is not empty, and `--maintenance restore` then needs the operator token, an administrator or root.
 
-**Setup authorization flow:** `--maintenance setup` initializes only missing first-run state. On an installed server, root must confirm the requested admin-recovery scope; only the selected primary-admin credential or, as a separate explicit recovery action, its MFA state may change, with an audit event. The command never resets existing `server.yml`, `server.d/`, `secrets.yml` or keys, database rows, resources, accounts, or unrelated tokens. Configuration re-setup requires a separately named command with its own destructive scope and confirmation; `setup` is not that command.
+**Setup authorization flow:** `--maintenance setup` initializes only missing first-run state. On an installed server, root must confirm the requested admin-recovery scope; only the selected primary-admin credential or, as a separate explicit recovery action, its MFA state may change, with an audit event. The MFA reset is a direct, root-only action of this command: it writes no marker and issues no token, clears only the primary admin's second-factor enrollments and recovery keys in one transaction, and then appends the audit event `admin.mfa_recovered` to `audit.log`; after a crash, running it again is safe (it clears nothing more and appends the event). The command never resets existing `server.yml`, `server.d/`, `secrets.yml` or keys, database rows, resources, accounts, or unrelated tokens. Configuration re-setup requires a separately named command with its own destructive scope and confirmation; `setup` is not that command.
 
 ```
 User runs: {project_name} --maintenance setup
@@ -5765,8 +5765,8 @@ Binary checks:
 │   └─ YES → Initialize only missing state; preserve existing config files
 ├─ Is the operator root?
 │   └─ YES → Start selected primary-admin recovery after typed confirmation
-├─ Is a valid one-time recovery token supplied?
-│   └─ YES → Complete only the initiated password/API recovery; the token is consumed only when the recovery completes (verifying it does not consume it)
+├─ Is a one-time recovery token supplied?
+│   └─ IGNORED → this command never reads a recovery token (not as an argument, environment variable, prompt or standard input); the token is entered only in the browser form or the API, which complete the recovery root initiated, and it is consumed only when that recovery completes (verifying it does not consume it)
 └─ Otherwise → Reject with:
    "Setup is for first-run initialization or privileged admin recovery, not configuration reset.
     Edit server.yml or the server.d/ drop-ins and restart to reconfigure."
@@ -11041,7 +11041,7 @@ security:
 
 **Health and freshness.** `cve_update` registers the check `cve_nvd` and, only when `data.trivy.enabled` is true, the check `trivy_db` (a disabled Trivy database is omitted from `checks`). Both use the same fixed `max_age` of 72 hours as the blocklists (three missed daily runs): past it the check is `degraded` and the last good copy stays in use. If no valid copy has ever loaded, the check is `error`; this noncritical dataset error leaves the service overall `degraded` and never causes startup failure or maintenance mode. Neither check is registered `critical`, and neither can cause server startup failure or maintenance mode.
 
-**Atomic update (every data set in this section):** download or extract into a temporary file or directory beside the final path, validate it (non-empty, parses, at least one valid entry or record), then rename it over the old one; a directory is swapped by renaming the old one aside and deleting it afterwards. Write the UTC RFC 3339 freshness marker only after the successful atomic replacement. A data set updated as one unit uses its own `.last_updated` marker. GeoIP databases update independently: after validating and atomically replacing one database file, write only its `{database}.last_updated` marker (the City IDs are `city_ipv4` and `city_ipv6`, matching health keys `geoip_city_ipv4` and `geoip_city_ipv6`); a failed source leaves its previous database and marker untouched and affects only that database’s freshness and health. Blocklists also update independently, with one `{id}.last_updated` marker per source, so a restart never lets one source’s success stand for another’s. On any failure, the previous data stays untouched and in use, a warning is logged, and only the affected data set’s health check reports it as stale (PART 12).
+**Atomic update (every data set in this section):** download or extract into a staging file or directory beside the final path (a leading-dot name ending in `.tmp` or `.new`, as the cluster configuration write and the update staging show; the one exception to the temporary-directory rule above, so the rename stays on one filesystem), validate it (non-empty, parses, at least one valid entry or record), then rename it over the old one; a directory is swapped by renaming the old one aside and deleting it afterwards. Write the UTC RFC 3339 freshness marker only after the successful atomic replacement. A data set updated as one unit uses its own `.last_updated` marker. GeoIP databases update independently: after validating and atomically replacing one database file, write only its `{database}.last_updated` marker (the City IDs are `city_ipv4` and `city_ipv6`, matching health keys `geoip_city_ipv4` and `geoip_city_ipv6`); a failed source leaves its previous database and marker untouched and affects only that database’s freshness and health. Blocklists also update independently, with one `{id}.last_updated` marker per source, so a restart never lets one source’s success stand for another’s. On any failure, the previous data stays untouched and in use, a warning is logged, and only the affected data set’s health check reports it as stale (PART 12).
 
 ## Display Rules
 
@@ -14363,7 +14363,7 @@ Example commands (project-dependent):
 - Environment variable: `{PROJECT_NAME}_TOKEN` (does NOT save to config)
 - **An issued token is kept (the CLI counterpart of the web owner cookie).** When a command runs with no token and the server issues one in its response (the `owner_token` of a creation made without a token), the CLI saves it to `auth.token` of the `cli.yml` in use (mode `0600`, created when missing) and says so ONCE on stderr (`Saved your owner token to {path}`); every later command sends it, so everything created from this machine belongs to ONE owner and a second creation never issues a second owner. It is not saved when `--token`, `--token-file` or `{PROJECT_NAME}_TOKEN` supplied this run's token (that token is used instead), and it never overwrites a non-empty `auth.token`. A command whose result shows a token (`Delete token: …`) shows the saved one, labelled as saved, never a new one per run. Test: two creations through the CLI with an empty `cli.yml` produce ONE owner and the same token
 
-**Priority (highest to lowest): the one list "Token sources (priority order)" under "API Token Authentication"** (`--token`, `--token-file`, `{PROJECT_NAME}_TOKEN`, `auth.token`, `auth.token_file`, the token file).
+**Priority (highest to lowest): the one list "Token sources (priority order)" under "API Token Authentication"** (`--token`, `--token-file`, `{PROJECT_NAME}_TOKEN` then `TOKEN`, `auth.token`, `auth.token_file`, the token file).
 - `--token` saves only if the config is empty or invalid (the token validity rule, "Authentication"); `--token-file` is read for that one run and is never saved; the environment variable never saves.
 - A token supplied by any of these sources means the server issues no `owner_token`, so there is nothing to save; an issued token is saved only when no source supplied one.
 
@@ -17470,7 +17470,7 @@ CREATE TABLE IF NOT EXISTS security_reports (
     status             VARCHAR(16) NOT NULL DEFAULT 'received',
     body_enc           BLOB NOT NULL,
     body_alg           VARCHAR(16) NOT NULL,
-    contact_enc        BLOB,
+    contact_enc        BLOB NOT NULL,
     researcher_language VARCHAR(255) NOT NULL DEFAULT 'en',
     credit_pref        VARCHAR(8) NOT NULL DEFAULT 'no',
     credit_name        VARCHAR(100),
@@ -17497,6 +17497,8 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 
 **Researcher-language schema upgrade:** If an existing `security_reports` table lacks `researcher_language`, add it as `VARCHAR(255) NOT NULL DEFAULT 'en'` in the idempotent schema transaction. Existing rows use `en` because their request language was not persisted; new rows store the canonical supported locale resolved at submission. This is additive and requires no table rebuild.
 
+**`contact_enc` is NOT NULL.** The researcher's email is a required field of the form, so every new row stores `contact_enc`. A table created by an earlier version with a nullable `contact_enc` is not altered by the schema step; a row of it whose `contact_enc` is NULL has no researcher address, so no acknowledgment or status email is sent for it and key rotation has no `contact_enc` to re-encrypt there (its `body_enc` is still re-encrypted).
+
 **Legacy `credit_name` constraint.** The canonical `credit_name` is nullable from the first release of a project built on this template, so the schema step never alters it. An installation that predates the template and holds a `NOT NULL` `credit_name` is converted ONLY by the one-time adoption step ("Canonical Column Renames" → "A primary key is never converted by the schema step"): in its transaction it rebuilds `security_reports` with a nullable `credit_name`, copies every row and swaps the table, so no legacy column remains. Until that step has run, the code reads an empty `credit_name` as NULL and writes an empty string where this specification says NULL.
 
 | Field | Rule |
@@ -17509,7 +17511,7 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 | `researcher_comment` | Plain text, at most 2000 characters, shown on the researcher status page. Never contains report content. Output-escaped when rendered |
 | `disclosure_date` | Optional expected disclosure date (ISO 8601 date), shown on the researcher status page |
 | `cve_id` | The assigned CVE identifier, NULL until a maintainer records it with `security update --cve` (format `CVE-YYYY-N{4,}`, checked before it is stored; a malformed value is a usage error, exit `2`). It is a public identifier, never report content. Setting it to a new value is the CVE assignment milestone: it sends the researcher the CVE notice (below) once per change |
-| `credit_pref`, `credit_name` | Set at submission from "Credit preference". `credit_pref` is `name` ("Yes (real name)": `credit_name` is the Name field), `handle` ("Yes (handle)": `credit_name` is the Credit handle), `anon` ("Anonymous") or `no` ("No"); `credit_name` is NULL for `anon` and `no`. `credit_name` is stored in plaintext, never encrypted: it is published on the thanks page, so the report's encrypted data stays `body_enc` and `contact_enc`. The Name field and the Credit handle are both limited to 100 characters (Unicode characters after trimming, one rule for the form, the API and the schema), and `VARCHAR(100)` counts characters, not bytes, on every driver, so every accepted value fits |
+| `credit_pref`, `credit_name` | Set at submission from "Credit preference". `credit_pref` is `name` ("Yes (real name)": `credit_name` is the Name field), `handle` ("Yes (handle)": `credit_name` is the Credit handle), `anon` ("Anonymous") or `no` ("No"); `credit_name` is NULL for `anon` and `no`. `credit_name` is stored in plaintext, never encrypted: it is published on the thanks page, so the report's encrypted data stays `body_enc` and `contact_enc`. The Name field and the Credit handle are both limited to 100 characters (Unicode characters after trimming, one rule for the form, the API and the schema), and the column holds every accepted value on every driver: `VARCHAR(100)` on PostgreSQL and MySQL/MariaDB, which count characters, and `NVARCHAR(200)` on MSSQL, whose `VARCHAR(n)` counts bytes (`NVARCHAR(n)` counts UTF-16 code units, two for a character outside the Basic Multilingual Plane); an MSSQL database that holds the narrower `VARCHAR(100)` of an earlier version is upgraded by the idempotent schema step with `ALTER COLUMN` to `NVARCHAR(200)`, keeping nullability and default and never rewriting or truncating a value |
 | Hall of fame (`security_thanks`) | When an operator sets the status to `disclosed` and `credit_pref` is not `no`, one `security_thanks` row is written in the same transaction (idempotent on `tracking_id`): `credit` is `credit_name`, or `Anonymous Researcher #n` for `anon` (n is the number of existing `anon` rows plus one, fixed once written), `severity` is the report's severity at that moment, `disclosed_on` is today (UTC). The row holds no contact data and is NOT removed by report retention, so the hall of fame outlives the report |
 | `token_hash`, `token_last_used` | SHA-256 of the status token, compared in constant time; `token_last_used` holds the UTC date of its last use and enforces one use per day |
 | Retention | The daily `security_cleanup` task (scheduler, Built-in Tasks) deletes a report row, including `body_enc` and `contact_enc`, `security.reports.retention_days` (default `365`) after `closed_at`. Open reports are never purged. Key rotation re-encrypts retained bodies (GPG Keypair Management → Rotate), so the retention period never outlives the ability to read them. The status link stops working 30 days after `closed_at` |
@@ -17569,7 +17571,7 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 | Action | CLI | Behavior |
 |--------|-----|----------|
 | **Generate** | `--maintenance pgp generate` | Generates an Ed25519 (signing) + Curve25519 (encryption) keypair. Identity is `{app_name} Security <{security_contact}>`. Expires 2 years from generation. Private key is encrypted with a 32-byte key derived from `installation_secret` using Argon2id v1.3 (RFC 9106 profile: 64 MiB, 3 passes, 4 lanes, 16-byte random salt) and AES-256-GCM; the file stores a versioned KDF profile, salt, nonce and ciphertext so parameters can be upgraded. The salt is fresh per encryption and is not secret. Private key stored in `{config_dir}/security/pgp.priv.asc.enc`. Public key stored at `{config_dir}/security/pgp.pub.asc` (also served at `/.well-known/pgp-key.asc`). |
-| **Rotate** | `--maintenance pgp rotate` | Runs under the same lock the submission step uses, in this order: (1) generates the new keypair, signs the new pubkey with the old key and writes both new files as STAGED files (`pgp.pub.asc.new`, `pgp.priv.asc.enc.new`) beside the active ones, so every file write happens before any transaction; (2) in ONE database `Write` transaction with no file I/O inside it, re-encrypts every stored `body_enc` whose `body_alg` is `pgp` to the new key (decrypt with the old private key, encrypt to the new public key) and, in the same transaction, stores the new key's `fingerprint`, `created_at`, `expires_at` and `last_rotated_at`: that stored fingerprint is the commit marker, and it exists even when no report is PGP-encrypted; if any row fails, the transaction rolls back, the staged files are deleted and the old key stays active, so no retained report is ever left readable only by a discarded key; (3) after the commit, renames the staged files over the active ones (the old private key moves to the `.old` file below first), sets `last_rotated_at` and publishes the new key to configured keyservers. The commit is the single point of no return. Crash recovery runs at every start, before submissions are accepted: when staged files exist, the fingerprint of the staged public key is compared with the stored `fingerprint`. Equal: the commit happened, so step 3 is finished. Different: the transaction never committed, so the staged files are deleted. A mixed state cannot exist, because the rows and the marker change in the one transaction. After a successful rotation every stored body is readable with the current key for its whole retention period. The old private key is kept encrypted at `{config_dir}/security/pgp.priv.old.asc.enc` for 30 days, only for items already in transit (notifications sent to the old key, researchers who fetched the old public key); the daily `security_cleanup` task then deletes it. A second rotation inside those 30 days replaces the `.old` file with the key being retired (the earlier retired key is deleted at once) and the 30 days start again. |
+| **Rotate** | `--maintenance pgp rotate` | Runs under the same lock the submission step uses, in this order: (1) generates the new keypair, signs the new pubkey with the old key and writes both new files as STAGED files (`pgp.pub.asc.new`, `pgp.priv.asc.enc.new`) beside the active ones, so every file write happens before any transaction; (2) in ONE database `Write` transaction with no file I/O inside it, re-encrypts every stored `body_enc` whose `body_alg` is `pgp` to the new key (decrypt with the old private key, encrypt to the new public key) and, in the same transaction, stores the new key's `fingerprint`, `created_at`, `expires_at` and `last_rotated_at` in the row of `security_pgp_key_metadata`: that stored fingerprint is the commit marker, and it exists even when no report is PGP-encrypted; if any row fails, the transaction rolls back, the staged files are deleted and the old key stays active, so no retained report is ever left readable only by a discarded key; (3) after the commit, renames the staged files over the active ones (the old private key moves to the `.old` file below first), sets `last_rotated_at` and publishes the new key to configured keyservers. The commit is the single point of no return. Crash recovery runs at every start, before submissions are accepted: when staged files exist, the fingerprint of the staged public key is compared with the stored `fingerprint`. Equal: the commit happened, so step 3 is finished. Different: the transaction never committed, so the staged files are deleted. A mixed state cannot exist, because the rows and the marker change in the one transaction. After a successful rotation every stored body is readable with the current key for its whole retention period. The old private key is kept encrypted at `{config_dir}/security/pgp.priv.old.asc.enc` for 30 days, only for items already in transit (notifications sent to the old key, researchers who fetched the old public key); the daily `security_cleanup` task then deletes it. A second rotation inside those 30 days replaces the `.old` file with the key being retired (the earlier retired key is deleted at once) and the 30 days start again. |
 | **Publish to keyservers** | `--maintenance pgp publish` | POST the public key to each entry in `web.security.keyservers`. Each entry is a keyserver host name and the host decides the submission form. `keys.openpgp.org` (VKS): `POST https://keys.openpgp.org/vks/v1/upload` with the JSON body `{"keytext": "<ASCII-armored public key>"}`; success is `200` with a JSON body holding `key_fpr` and `status`. Any other host, for example `keyserver.ubuntu.com` (HKP): `POST https://{host}/pks/add` with `Content-Type: application/x-www-form-urlencoded` and the field `keytext=<URL-encoded armored key>`; success is `200`. Triggered automatically on generate/rotate; manually via `--maintenance pgp publish`. A network error, `5xx` or `429` is logged and retried with exponential backoff: 1 minute, doubling each time up to 6 hours, at most 8 attempts per keyserver and key, durable across restarts (the attempt count and the next time are kept in `keyservers.state`, and the scheduler task `keyserver_retry` submits again whenever a stored time has passed). Any other `4xx` is final: logged once and never retried. When no public key exists or there is no pending publish state, automatic retries are skipped without treating that as a task failure. A keyserver already listed in `keyservers.state` for this fingerprint is skipped. |
 | **Export public key** | `--maintenance pgp export public [path]` | Use the public URL `/.well-known/pgp-key.asc`, copy `{config_dir}/security/pgp.pub.asc` directly, or write it to `[path]` (stdout if omitted) via the CLI. |
 | **Export private key** | `--maintenance pgp export private <path>` | **Full export, ASCII-armored, decrypted after operator token confirmation.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.private_key_exported`, write the key to `<path>` with mode 0600. **The export is rate-limited to 1 per hour per operator and the audit entry (`actor.type: operator`) includes the operator's OS user name and the reason text the operator must type, and has no `actor.ip`: a CLI run has no network peer, so no address is recorded or invented, and an environment variable such as `SSH_CONNECTION` is user-controlled and never trusted as evidence.** |
@@ -17586,6 +17588,22 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 | `last_rotated_at` | When most recently rotated (NULL if never) |
 | `keyservers_published` | List of keyservers the pubkey has been pushed to (with timestamps) |
 | `revoked` | Boolean — set if `Delete` was used (the key file may be gone but the fingerprint stays in audit history) |
+
+**Table `security_pgp_key_metadata`** lives in the same database as `security_reports` (the Server list; `srv_security_pgp_key_metadata` in a shared remote database), because the rotation commit changes its row and the re-encrypted `body_enc` rows in ONE transaction. It holds exactly one row (`id = 1`), created by the idempotent startup schema step:
+
+```sql
+CREATE TABLE IF NOT EXISTS security_pgp_key_metadata (
+    id                   INTEGER PRIMARY KEY CHECK (id = 1),
+    fingerprint          VARCHAR(40) NOT NULL,
+    created_at           TIMESTAMP NOT NULL,
+    expires_at           TIMESTAMP,
+    last_rotated_at      TIMESTAMP,
+    keyservers_published TEXT NOT NULL DEFAULT '[]',
+    revoked              BOOLEAN NOT NULL DEFAULT FALSE
+);
+```
+
+`keyservers_published` is JSON text. **Generate** and **Import** insert or replace the row in the same step that writes the key files; **Delete** sets `revoked` and keeps the row and its fingerprint. **Startup adoption:** when `pgp.pub.asc` exists and the table has no row (a crash between the file write and the insert, or an installation that kept the metadata elsewhere), the server reads the public key, inserts the row with its fingerprint, creation and expiry times and a NULL `last_rotated_at`, and then runs the rotation crash recovery above. With neither the key files nor the row there is no PGP key and no row. The row is restored with the other `security_reports` rows.
 
 ### Backup Integration (PART 20)
 
@@ -22839,13 +22857,13 @@ This is NOT optional. This is NOT about "adding compatibility." If you're buildi
 
 | Application Type | Required RFCs | Compliance Level |
 |------------------|---------------|------------------|
-| **DNS Server** | RFC 1034, 1035, 2181, 6891 (EDNS), etc. | FULL - ALL DNS RFCs |
-| **DHCP Server** | RFC 2131, 2132, 3046, etc. | FULL - ALL DHCP RFCs |
-| **SMTP Server** | RFC 5321, 5322, 6531, etc. | FULL - ALL SMTP RFCs |
+| **DNS Server** | RFC 1034, 1035, 2181, 6891 (EDNS), plus the RFCs IDEA.md lists | FULL - every MUST of the listed RFCs |
+| **DHCP Server** | RFC 2131, 2132, 3046, plus the RFCs IDEA.md lists | FULL - every MUST of the listed RFCs |
+| **SMTP Server** | RFC 5321, 5322, 6531, plus the RFCs IDEA.md lists | FULL - every MUST of the listed RFCs |
 | **HTTP Server** | RFC 9110 (semantics), 9111 (caching) and 9112 (HTTP/1.1), plus 9113 (HTTP/2) and 9114 (HTTP/3) for each version the product serves, and RFC 3986 (URIs); RFC 7230-7235 are obsolete and covered by 9110-9112 | FULL - every MUST of the listed RFCs |
-| **FTP Server** | RFC 959, 2428, 4217, etc. | FULL - ALL FTP RFCs |
-| **NTP Server** | RFC 5905, 5906, etc. | FULL - ALL NTP RFCs |
-| **WebDAV Server** | RFC 4918, etc. | FULL - ALL WebDAV RFCs |
+| **FTP Server** | RFC 959, 2428, 4217, plus the RFCs IDEA.md lists | FULL - every MUST of the listed RFCs |
+| **NTP Server** | RFC 5905, 5906, plus the RFCs IDEA.md lists | FULL - every MUST of the listed RFCs |
+| **WebDAV Server** | RFC 4918, plus the RFCs IDEA.md lists | FULL - every MUST of the listed RFCs; Class 1 is required, Class 2 (locking) only as IDEA.md lists it |
 
 **Why this is critical:**
 - DNS server that violates DNS RFCs = broken DNS, network failures
@@ -22858,7 +22876,7 @@ This is NOT optional. This is NOT about "adding compatibility." If you're buildi
 2. **Implement ALL required behavior** per specifications
 3. **Follow exact message formats, response codes, headers, etc.**
 4. **Handle edge cases and error conditions** as specified
-5. **Document which RFCs are implemented** in IDEA.md (`### Product scope & non-goals`)
+5. **Document which RFCs are implemented** in IDEA.md (`### Product scope & non-goals`) BEFORE implementing: the set is closed when, for every listed RFC, the RFCs it updates or obsoletes (from the RFC index entry) and the normative references it needs for the roles the product serves are listed too, and every optional extension or class (for example WebDAV Class 2) is listed individually as implemented or not implemented; "etc." and "all RFCs" are not a set
 6. **Verify it**: every MUST-level requirement of every listed RFC has either a conformance test (one per clause group, named after the RFC and section) or an IDEA.md non-goal row that names the requirement and why it is not met; the compliance check compares the listed RFCs with those tests and rows, and a listed RFC with neither fails it
 
 **Example:**
@@ -22912,11 +22930,11 @@ User: "Add WebDAV support"
 AI Response:
 "WebDAV is defined by RFC 4918 which requires specific HTTP methods
 and behavior. I'll implement:
-- PROPFIND, PROPPATCH (property management)
+- OPTIONS (advertises `DAV: 1`), PROPFIND, PROPPATCH (property management)
 - MKCOL (collection creation)
 - COPY, MOVE (resource operations)
-- LOCK, UNLOCK (locking mechanism)
-All endpoints required for RFC compliance."
+- GET, HEAD, PUT, DELETE with WebDAV semantics
+That is Class 1, the base of RFC 4918. LOCK and UNLOCK (locking) are Class 2: I add them, and advertise `DAV: 1, 2`, only when IDEA.md lists a locking client or the target needs it (for example macOS Finder write access)."
 ```
 
 **3. Simple service compatibility (pastebin, URL shortener, etc.):**
@@ -22944,7 +22962,7 @@ Need additional compatible endpoints?"
 **When in doubt, ASK the user:**
 - "This appears to be a full protocol. Do you need complete specification compliance?"
 - "I found 25 endpoints in their API. Do you need all of them, or just create/init compatibility?"
-- "RFC 4918 defines 9 required methods. Should I implement the full RFC?"
+- "RFC 4918 Class 1 is the base and Class 2 adds locking (LOCK, UNLOCK). Does a client you support need locking?"
 
 ## Root-Level Endpoints
 
@@ -32251,7 +32269,7 @@ func trackingScript(r *http.Request) template.HTML {
 
 **Polish standard (what "uniform and professional" means, all measurable):** spacing only from the `--space-*` tokens and corners from the `--radius-*` tokens; one type scale; prose lines at most `70ch`; the same card padding, border and radius everywhere; destructive actions visually separate from safe ones and always behind a confirmation popover; sentence-case labels without trailing punctuation; the same word for the same thing on every page ("token", "revoke", "sync"); no layout shift on load; visible focus rings; contrast from the token pairs only; phone, tablet and desktop layouts defined per page type (one column on phones, content never wider than its container modifier).
 
-**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page has exactly one breadcrumb link to its hub and a hub has none. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport. For a data page it also asserts the three side-column, label and command-block rules of the layout contract at 1024, 1200 and 1440 px. **The test works from the rendered page, never from a description or a screenshot:** it requests every registered page over HTTP (and in a headless browser for layout) and compares what comes back with the HTML example of the template section that defines the page, so a person never has to supply a screenshot for a defect to be found. For `/server/healthz` it asserts the "Health page rendering contract" (no `health.check.unknown` text, every finite key with its `health.check.{key}` and every dynamic kind with its `health.check_kind.{kind}`, no label without its emoji, every status cell with its icon and `status-*` class, the `dl.info-list` statistics, the `Refresh` link and, in the JavaScript run, the `auto-refresh` line with its `Pause` button, and no `<meta http-equiv="refresh">`); for every page it asserts the footer rows of "Default Application Footer" with their exact link labels (`About`, `Privacy`, `Terms`, `Help`, `API`, `Preferences`, the language name), and that an address row's icon link lies on the same line as its address, to its left in a left-to-right language, at 320, 768 and 1280 px.
+**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`, except the setup-token entry form `POST /server/{admin_path}/setup`, which carries the token the operator typed instead; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page has exactly one breadcrumb link to its hub and a hub has none. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport. For a data page it also asserts the three side-column, label and command-block rules of the layout contract at 1024, 1200 and 1440 px. **The test works from the rendered page, never from a description or a screenshot:** it requests every registered page over HTTP (and in a headless browser for layout) and compares what comes back with the HTML example of the template section that defines the page, so a person never has to supply a screenshot for a defect to be found. For `/server/healthz` it asserts the "Health page rendering contract" (no `health.check.unknown` text, every finite key with its `health.check.{key}` and every dynamic kind with its `health.check_kind.{kind}`, no label without its emoji, every status cell with its icon and `status-*` class, the `dl.info-list` statistics, the `Refresh` link and, in the JavaScript run, the `auto-refresh` line with its `Pause` button, and no `<meta http-equiv="refresh">`); for every page it asserts the footer rows of "Default Application Footer" with their exact link labels (`About`, `Privacy`, `Terms`, `Help`, `API`, `Preferences`, the language name), and that an address row's icon link lies on the same line as its address, to its left in a left-to-right language, at 320, 768 and 1280 px.
 
 ### Preferences and Help Hubs (page registry)
 
@@ -50993,8 +51011,8 @@ The paired API routes are inventoried in this table:
 | Setting | Control | Default | Restart | Description |
 |---------|---------|---------|---------|-------------|
 | `url_detection.learning` | Toggle | On | No | Learn domain patterns |
-| `url_detection.min_samples` | Number | `3` | No | Trusted-proxy requests a learned host needs before it counts toward a wildcard (explicit `DOMAIN` entries are not samples) |
-| `url_detection.sample_window` | Duration | `5 min` | No | Sample time window |
+| `url_detection.min_samples` | Number | `3` | No | Trusted-proxy requests a learned host needs before it counts toward a wildcard (explicit `DOMAIN` entries are not samples); an integer from 1 to 1000, anything else is rejected with `422` |
+| `url_detection.sample_window` | Duration | `5 min` | No | Sample time window; from `1m` to `24h`, anything else is rejected with `422` |
 | `url_detection.log_changes` | Toggle | On | No | Log domain changes |
 | `url_detection.live_reload` | Toggle | On | No | Live reload on detection |
 | Detected domains | Readonly | - | - | Currently detected FQDNs |
@@ -51820,7 +51838,7 @@ The client subsections below add ONLY what PART 8 does not cover.
 **Token sources (priority order):**
 1. `--token` flag (explicit)
 2. `--token-file` flag (file path)
-3. Environment variable: `{PROJECT_NAME}_TOKEN`
+3. Environment variable: `{PROJECT_NAME}_TOKEN`, or `TOKEN` when that is unset (one rank: `TOKEN` never outranks the prefixed name)
 4. Config file: `cli.yml` → `auth.token`
 5. Config file: `cli.yml` → `auth.token_file` (path of a file holding the token; a relative path resolves under `{config_dir}`)
 6. Token file: `{config_dir}/token` (Unix: `~/.config/{internal_org}/{internal_name}/token`, Windows: `%APPDATA%\{internal_org}\{internal_name}\token`)
@@ -51837,8 +51855,11 @@ func getToken(flags *Flags) (string, error) {
     if flags.TokenFile != "" {
         return readTokenFile(flags.TokenFile)
     }
-    // 3. Environment variable
+    // 3. Environment variable, then its generic fallback at the same rank
     if token := os.Getenv(strings.ToUpper(projectName) + "_TOKEN"); token != "" {
+        return token, nil
+    }
+    if token := os.Getenv("TOKEN"); token != "" {
         return token, nil
     }
     // 4. Config file
