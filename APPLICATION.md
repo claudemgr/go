@@ -1403,7 +1403,6 @@ GO_DOCKER := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
 	casjaysdev/go:latest
 
 PLATFORMS        ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 freebsd/amd64 freebsd/arm64
-DOCKER_PLATFORMS ?= linux/amd64,linux/arm64
 # {project_org}/{internal_name}, lowercased: an OCI repository component must be lowercase
 REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECTORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
@@ -1446,9 +1445,10 @@ release:
 	@echo "$(VERSION)" > $(RELDIR)/version.txt
 	@cd $(RELDIR) && FILES="$$(ls)" && sha256sum $$FILES > sha256.txt && sha512sum $$FILES > sha512.txt
 
+# Local platform only, loaded into the local image store; multi-arch publishing is CI/CD's job
 docker:
 	docker buildx build \
-		--platform $(DOCKER_PLATFORMS) \
+		--load \
 		--build-arg VERSION=$(VERSION) \
 		--build-arg COMMIT_ID=$(COMMIT_ID) \
 		--build-arg BUILD_DATE=$(BUILD_DATE) \
@@ -1464,7 +1464,7 @@ help:
 	@echo "  build    Debug binary to $(BINDIR)/"
 	@echo "  test     Unit tests with coverage"
 	@echo "  release  Production binaries for all platforms and checksums to $(RELDIR)/"
-	@echo "  docker   Container image (no push)"
+	@echo "  docker   Container image for the local platform (no push)"
 	@echo "  clean    Remove $(BINDIR)/ and $(RELDIR)/"
 	@echo "  help     This list"
 ```
