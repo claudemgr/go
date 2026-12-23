@@ -949,6 +949,8 @@ Bare `go …` invocations on the host are forbidden by PART 0 → "No Host Toolc
 
 Use the stable project root `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; do not add a random suffix to the root. The Makefile sets `PROJECT_TMP_DIR` to this path, reuses `$PROJECT_TMP_DIR/go/mod` for `GOMODCACHE` and `$PROJECT_TMP_DIR/go/build` for `GOCACHE`, and writes local binaries and release outputs to `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/`. Put disposable test data and coverage under `$PROJECT_TMP_DIR/runs/{run-id}/`, then remove that run directory when the command ends. At least weekly, prune only run directories older than 7 days after confirming no process or container uses them; at least monthly, inspect cache/output sizes. Use `go clean -cache` to clear the build cache; use `go clean -modcache` only when reclaiming space justifies downloading dependencies again. Never create per-run cache copies or generated output in the checkout. CI may use its ephemeral workspace for uploaded release artifacts.
 
+**Size cap:** the compile cache only grows, so `make build`, `make release` and `make test` empty it (`go clean -cache`, inside the run) once it reaches `GO_BUILD_MAX_MB` (20 GB). A script or ad-hoc run uses the same `GO_BUILD` directory, never `~/.cache/go-build`, `/root/.cache/go-build` or any other host cache, which nothing trims.
+
 - **Pure Go by default** — `CGO_ENABLED=0` always; every dependency is pure Go unless a specific exception is documented in `IDEA.md` (PART 0 → "Go-Only Application")
 - Release builds use `go build` with `-ldflags="-s -w"` to strip symbols, reducing binary size
 - Use `-ldflags="-X main.Version=…"` (and similar `-X` flags) to inject version, commit ID, and build epoch at compile time (`BuildDate` is derived from `BuildEpoch` at process start, never embedded)
@@ -1376,6 +1378,10 @@ TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
 PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECTORG)/$(INTERNAL_NAME)
 GO_CACHE  ?= $(PROJECT_TMP_DIR)/go/mod
 GO_BUILD  ?= $(PROJECT_TMP_DIR)/go/build
+# Size cap of the compile cache in MB (20 GB): a run that finds it at or over the cap empties it before building
+GO_BUILD_MAX_MB ?= 20480
+# Runs inside the toolchain container, in single-quoted `sh -c` scripts; a double-quoted script spells out the same test with `\$$`
+TRIM_GO_BUILD = { [ $$(du -sm $$GOCACHE | cut -f1) -lt $(GO_BUILD_MAX_MB) ] || go clean -cache; }
 
 # 8g, not 4g or 6g: a full test run is killed (exit 137) at 4g; `govulncheck` alone has peaked near 8.4 GiB with an unbounded heap, so the Go gate bounds it with GOMEMLIMIT (a soft heap limit, 4GiB) and 8g leaves room for the rest of the run
 DOCKER_MEM  ?= 8g
@@ -1412,7 +1418,7 @@ REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECTORG)/$(INTERNAL_NAME)'
 
 build:
 	@mkdir -p $(BINDIR) $(GO_CACHE) $(GO_BUILD)
-	$(GO_DOCKER) go build -buildvcs=false -gcflags "$(DEBUG_GCFLAGS)" -ldflags "$(DEBUG_LDFLAGS)" -o $(BINDIR)/$(PROJECTNAME) ./src
+	$(GO_DOCKER) sh -c "{ [ \$$(du -sm \$$GOCACHE | cut -f1) -lt $(GO_BUILD_MAX_MB) ] || go clean -cache; } && go build -buildvcs=false -gcflags \"$(DEBUG_GCFLAGS)\" -ldflags \"$(DEBUG_LDFLAGS)\" -o $(BINDIR)/$(PROJECTNAME) ./src"
 
 test:
 	@mkdir -p $(GO_CACHE) $(GO_BUILD)
@@ -1420,6 +1426,7 @@ test:
 		mkdir -p \"$(PROJECT_TMP_DIR)/runs\" && \
 		COVDIR=\$$(mktemp -d \"$(PROJECT_TMP_DIR)/runs/run-XXXXXX\") && \
 		trap 'rm -rf \"\$$COVDIR\"' EXIT && \
+		{ [ \$$(du -sm \$$GOCACHE | cut -f1) -lt $(GO_BUILD_MAX_MB) ] || go clean -cache; } && \
 		mkdir -p \$$COVDIR/data && \
 		go test -v -cover ./... -args -test.gocoverdir=\$$COVDIR/data && \
 		go tool covdata textfmt -i=\$$COVDIR/data -o=\$$COVDIR/coverage.out && \
@@ -1439,7 +1446,7 @@ release:
 		OUTPUT=$(RELDIR)/$(PROJECTNAME)-$$OS-$$ARCH; \
 		[ "$$OS" = "windows" ] && OUTPUT=$$OUTPUT.exe; \
 		echo "Building $$OS/$$ARCH..."; \
-		$(GO_DOCKER) sh -c "GOOS=$$OS GOARCH=$$ARCH \
+		$(GO_DOCKER) sh -c "{ [ \$$(du -sm \$$GOCACHE | cut -f1) -lt $(GO_BUILD_MAX_MB) ] || go clean -cache; } && GOOS=$$OS GOARCH=$$ARCH \
 			go build -buildvcs=false -trimpath -ldflags \"$(LDFLAGS)\" \
 			-o $$OUTPUT ./src" || exit 1; \
 	done
