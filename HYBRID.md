@@ -52223,7 +52223,7 @@ See **PART 8 → "Flag-to-Config Save Rules"** — flags only update `cli.yml` w
 - [ ] `go.mod` has the correct `module` path and `go` directive
 - [ ] Repo has `assets/` (build-time source) and a `//go:embed` directive wiring it into the binary
 - [ ] No source files in any language other than Go contribute to the binary (small Docker shell helpers excepted)
-- [ ] `Makefile` exists with at minimum `build`, `test`, `dev`, `clean` targets
+- [ ] `Makefile` exists with exactly the targets `build`, `release`, `docker`, `test`, `clean`, `help`
 - [ ] `go-licenses` produces the third-party attribution section; `LICENSE.md` is up to date
 - [ ] `govulncheck` passes clean
 - [ ] `cyclonedx-gomod` is pre-installed in the Docker image and produces a valid SBOM

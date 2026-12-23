@@ -1035,7 +1035,7 @@ deps/                       # optional: committed, project-specific support
                              # dependency) — never a cache or temp/output dir
 docker/                     # REQUIRED: Dockerfile, docker-compose.yml, rootfs/usr/local/bin/entrypoint.sh, README.md
 packaging/                  # installer/manifests/bundle metadata
-Makefile                    # build targets: build, release, docker, test, dev, clean
+Makefile                    # build targets: build, release, docker, test, clean, help
 scripts/                    # optional host-side Docker wrapper scripts; MUST NOT contain application logic
 tests/                      # integration tests
 ```
@@ -2665,7 +2665,7 @@ Drift between `go.sum` and the generated section of `LICENSE.md` is a CI failure
 - [ ] `go.mod` has the correct `module` path and `go` directive
 - [ ] Repo has `assets/` (build-time source) and a `//go:embed` directive wiring it into the binary
 - [ ] No source files in any language other than Go contribute to the binary (small Docker shell helpers excepted)
-- [ ] `Makefile` exists with at minimum `build`, `test`, `dev`, `clean` targets
+- [ ] `Makefile` exists with exactly the targets `build`, `release`, `docker`, `test`, `clean`, `help`
 - [ ] `go-licenses` produces the third-party attribution section; `LICENSE.md` is up to date
 - [ ] `govulncheck` passes clean
 - [ ] `cyclonedx-gomod` is pre-installed in the Docker image and produces a valid SBOM
