@@ -1982,7 +1982,7 @@ Set `contents: read` at the workflow level as the read-only baseline. Grant writ
 |------------|-------|-----|
 | `contents: read` | All jobs (baseline) | Checkout |
 | `contents: write` | Release job only | Create GitHub release, upload assets |
-| `packages: write` | Release job only | Push images to `ghcr.io` |
+| `packages: write` | Image publish job only | Push images to the registry ("Container Image Publishing") |
 | `id-token: write` | Release job only | OIDC token for Sigstore/cosign artifact signing |
 | `attestations: write` | Release job only | GitHub artifact attestation (SBOM, provenance) |
 
@@ -2054,16 +2054,16 @@ Every project ships workflow files for all five CI/CD providers. Same gates, dif
 
 **Workflow creation order — not all workflows carry the same risk:**
 1. **Security-only workflows** (secret scan, SHA/digest policy, dependency audit) — no build dependency; safe to add anytime
-2. **`ci.yml` and `release.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
+2. **`ci.yml`, `release.yml` and `docker.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
 
 Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maintained externally and needs no per-project rebuild workflow.
 
 | Provider | Workflow location | Syntax |
 |----------|------------------|--------|
-| GitHub | `.github/workflows/ci.yml` / `release.yml` | GitHub Actions |
+| GitHub | `.github/workflows/ci.yml` / `release.yml` / `docker.yml` | GitHub Actions |
 | GitLab | `.gitlab-ci.yml` (stages: build, test, security, release) | GitLab CI |
-| Gitea | `.gitea/workflows/ci.yml` / `release.yml` | GitHub Actions (act runner) |
-| Forgejo | `.forgejo/workflows/ci.yml` / `release.yml` | GitHub Actions (act runner) |
+| Gitea | `.gitea/workflows/ci.yml` / `release.yml` / `docker.yml` | GitHub Actions (act runner) |
+| Forgejo | `.forgejo/workflows/ci.yml` / `release.yml` / `docker.yml` | GitHub Actions (act runner) |
 | Jenkins | `Jenkinsfile` (parallel stages: Build / Test / Security / Release) | Declarative Pipeline |
 
 **Workflow purposes:**
@@ -2072,6 +2072,7 @@ Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maint
 |----------|---------|---------|
 | `ci.yml` | push + pull_request + weekly schedule (security jobs only on schedule) | `gofmt -l .`, `golangci-lint run`, `go test ./...`, coverage gate, `go build`, truffleHog secret scan, workflow-policy SHA check, `govulncheck ./...`, Trivy image scan |
 | `release.yml` | tag push (a stable tag, with or without a leading `v` or `V`) + workflow_dispatch | Build statically linked artifacts for the supported target matrix, sign, upload to GitHub Releases, publish SBOM and checksums |
+| `docker.yml` | non-documentation push to `main`, version tags, `*-beta` tags + workflow_dispatch | Publish the multi-architecture container image ("Container Image Publishing") |
 
 In addition to the workflows, every repository ships:
 
@@ -2096,6 +2097,126 @@ In addition to the workflows, every repository ships:
 **Jenkins**: `Security` stage uses `parallel {}`. `Release` stage uses `when { tag pattern: '^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+$', comparator: 'REGEXP' }`.
 
 CI MUST fail on all providers when tests, coverage gates, secret scans, dependency checks, or release validation fail. Never accept a weaker gate on one provider than another.
+
+### Container Image Publishing
+
+`make docker` builds the local platform only. CI publishes the multi-architecture image (`linux/amd64` and `linux/arm64`) built from `docker/Dockerfile`, on every provider the project ships workflows for. A push to `main` that changes more than documentation publishes `:{commit}`; a stable version tag adds `:{version}`, `:latest` and `:{YYMM}`; a `*-beta` tag adds `:beta`. When `docker/Dockerfile.dev` exists, a push to `main` also publishes `:devel` from it.
+
+| Provider | File and job | Registry | Credential | Permission |
+|----------|--------------|----------|------------|------------|
+| GitHub | `.github/workflows/docker.yml` | `ghcr.io` | `secrets.GITHUB_TOKEN` | `packages: write` on the publish job |
+| Gitea | `.gitea/workflows/docker.yml` | the server's own host | `secrets.PKG_REGISTRY_TOKEN`, a package-scoped token (the job token is not accepted by the registry) | the token's package write scope |
+| Forgejo | `.forgejo/workflows/docker.yml` | the server's own host | `secrets.PKG_REGISTRY_TOKEN`, as for Gitea | the token's package write scope |
+| GitLab | `docker` job of `.gitlab-ci.yml`, release stage | `$CI_REGISTRY_IMAGE` | `$CI_REGISTRY_USER` and `$CI_REGISTRY_PASSWORD` (set by GitLab) | none to declare |
+| Jenkins | `Docker` stage of the `Jenkinsfile` | the `REGISTRY` environment value | a registry token in the Jenkins credentials store, passed with `--password-stdin` | the token's package write scope |
+
+GitLab and Jenkins publish with `docker buildx build --platform linux/amd64,linux/arm64 --push` and the same tags. The GitHub, Gitea and Forgejo file is the same file:
+
+```yaml
+name: Docker
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+    tags:
+      - '[vV][0-9]*'
+      - '[0-9]*'
+      - '*-beta'
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - name: Set image name, tags and build info
+        run: |
+          case "$GITHUB_SERVER_URL" in
+            https://github.com) REGISTRY=ghcr.io ;;
+            *) REGISTRY="${GITHUB_SERVER_URL#*://}" ;;
+          esac
+          IMAGE="$REGISTRY/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          COMMIT_ID="$(git rev-parse --short=7 HEAD)"
+          VERSION="$COMMIT_ID"
+          TAGS="$IMAGE:$COMMIT_ID"
+          case "$GITHUB_REF" in
+            refs/tags/*-beta) VERSION="${GITHUB_REF#refs/tags/}"; VERSION="${VERSION#[vV]}"; TAGS="$TAGS,$IMAGE:beta" ;;
+            refs/tags/*) VERSION="${GITHUB_REF#refs/tags/}"; VERSION="${VERSION#[vV]}"; TAGS="$TAGS,$IMAGE:$VERSION,$IMAGE:latest,$IMAGE:$(date -u +%y%m)" ;;
+          esac
+          {
+            echo "REGISTRY=$REGISTRY"
+            echo "IMAGE=$IMAGE"
+            echo "COMMIT_ID=$COMMIT_ID"
+            echo "VERSION=$VERSION"
+            echo "TAGS=$TAGS"
+            BUILD_EPOCH="$(date -u +%s)"
+            echo "BUILD_EPOCH=$BUILD_EPOCH"
+            echo "BUILD_DATE=$(date -u -d "@$BUILD_EPOCH" +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_ENV"
+
+      - name: Log in to the registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ vars.PKG_REGISTRY_USER || github.actor }}
+          password: ${{ secrets.PKG_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ env.TAGS }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            COMMIT_ID=${{ env.COMMIT_ID }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+            BUILD_EPOCH=${{ env.BUILD_EPOCH }}
+          annotations: |
+            manifest:org.opencontainers.image.version=${{ env.VERSION }}
+            manifest:org.opencontainers.image.revision=${{ env.COMMIT_ID }}
+            manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            manifest:org.opencontainers.image.licenses=MIT
+
+      - name: Build and push devel
+        if: github.ref == 'refs/heads/main' && hashFiles('docker/Dockerfile.dev') != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile.dev
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ env.IMAGE }}:devel
+          build-args: |
+            COMMIT_ID=${{ env.COMMIT_ID }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+            BUILD_EPOCH=${{ env.BUILD_EPOCH }}
+```
 
 ### Security Jobs in `ci.yml` Example (GitHub / Gitea / Forgejo)
 
