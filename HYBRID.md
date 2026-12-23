@@ -697,7 +697,7 @@ When explicitly asked to audit: (1) Code Compliance vs. this spec; (2) File Sync
 | Docs describe a flag/route that no longer exists | Remove from docs or restore the behavior — ask which |
 | Code has a feature `IDEA.md` doesn't mention | Add to `IDEA.md` or remove the feature — ask |
 | Calling the server "the API" in new code/docs | Rename to "the server" |
-| `TODO.AI.md` item marked done but not verified | Re-run Self-Validation Loop before closing |
+| `TODO.AI.md` item removed but not verified | Re-run Self-Validation Loop before closing |
 
 ## Attribution (repeat, applies everywhere)
 
@@ -1051,7 +1051,7 @@ Structure (PART 3) · Core app + server features (PART 2, 4, 8, 9, 10, 12–21 a
 
 **Before:** read the AI.md PART(s) relevant to the first task (not the whole file); check TODO.AI.md and TODO.md; verify understanding — ask first if anything is unclear; never assume.
 
-**During:** read the relevant spec PART(s) before each implementation; follow spec exactly, no unrequested "improvements"; check yourself every 3-5 changes; update TODO.AI.md/TODO.md as tasks complete; test changes before moving on; keep changes focused (one feature/fix per task); if uncertain, stop, re-read, or ask.
+**During:** read the relevant spec PART(s) before each implementation; follow spec exactly, no unrequested "improvements"; check yourself every 3-5 changes; remove each completed item from TODO.AI.md and mark the matching item in TODO.md done in place, as tasks complete; test changes before moving on; keep changes focused (one feature/fix per task); if uncertain, stop, re-read, or ask.
 
 **After:** update IDEA.md if features changed; never modify AI.md; update TODO.AI.md with newly discovered tasks; verify against the PART 30 checklists; update COMMIT_MESS only if files changed.
 
