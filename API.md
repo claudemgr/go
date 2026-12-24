@@ -15702,7 +15702,7 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 | Rows are closed first | Rows from a query are fully read and closed before a write in the same flow: collect the ids, close, then write. A cursor held open across a write is a defect |
 | Batches | Cleanup, retention, audit purge and import work in batches of at most 500 rows per transaction, with a short yield between batches (the scheduler tasks of PART 19). `VACUUM` runs only from a maintenance task on the write handle, never inside a transaction and never during a request |
 | Hot counters | With the default SQLite `server.db` backend, rate-limit counters and request metrics are updated in memory and flushed in one transaction every 30 s and on shutdown; this bounds write load but may lose at most the unflushed interval on abrupt process loss. With configured Valkey/Redis, rate-limit counters use atomic per-request updates in that shared backend so concurrent workers enforce one window. On cache outage they fall back to process memory seeded from the latest SQLite flush and keep enforcing limits locally; that fallback is temporary and can lose only its unflushed interval on abrupt loss. Token/session `last_used` is coalesced to at most one database write per minute. |
-| Retry | `Write` retries a busy or locked error (`SQLITE_BUSY`, `SQLITE_LOCKED` and their extended codes) up to 5 times with exponential backoff (25 ms base, doubled each time) plus jitter, always inside the context deadline. A callback is never retried after its commit succeeded |
+| Retry | `Write` makes at most 5 attempts (the first one and 4 retries) on a busy or locked error (`SQLITE_BUSY`, `SQLITE_LOCKED` and their extended codes) with exponential backoff (25 ms base, doubled each time) plus jitter, always inside the context deadline. A callback is never retried after its commit succeeded |
 | One process | Only the server process writes the file. A CLI or `--maintenance` command that runs while the server is up uses the same store helper (same pragmas, same busy timeout, short transactions). A second server instance is refused by the PID check; `--maintenance restore` requires the server to be stopped. A CLI or `--maintenance` command started as root drops to `{internal_name}:{internal_name}` (after creating any missing directory and repairing ownership as start steps 8b-8d do) BEFORE it opens the database or writes any app file, so no `-wal`, `-shm`, database, backup, key or `secrets.yml` file is ever left owned by root (the ONE exception is the step that replaces the installed binary, `--update yes` and the install step of `--maintenance update`: it stays root because replacing the binary needs it, and it touches only the binary path and its temporary sibling; every other update command, `--update check` and `--update branch` included, drops to the service user like any other command before it writes update state or `server.yml`): such a file makes every write of the server fail with `attempt to write a readonly database` (or a permission error) until the next start repairs it |
 | Location | A local disk only, never NFS, SMB or a FUSE mount. The `-wal` and `-shm` files stay next to the database. In Docker the data volume is a local volume or bind mount |
 | Backups | The SQLite online backup API or `VACUUM INTO` through the write handle, never `cp` of a live file |
@@ -15955,9 +15955,11 @@ func ReserveTicket(ctx context.Context, db *sql.DB, eventID, userID int) error {
 
 ### Retry on Serialization Failure
 
+`maxAttempts` counts every attempt, the first one included.
+
 ```go
-func WithSerializableRetry(ctx context.Context, db *sql.DB, maxRetries int, fn func(*sql.Tx) error) error {
-    for attempt := 0; attempt < maxRetries; attempt++ {
+func WithSerializableRetry(ctx context.Context, db *sql.DB, maxAttempts int, fn func(*sql.Tx) error) error {
+    for attempt := 0; attempt < maxAttempts; attempt++ {
         tx, err := db.BeginTx(ctx, &sql.TxOptions{
             Isolation: sql.LevelSerializable
         })
@@ -15969,7 +15971,7 @@ func WithSerializableRetry(ctx context.Context, db *sql.DB, maxRetries int, fn f
         if err != nil {
             tx.Rollback()
             // Check if serialization failure (retry)
-            if isSerializationError(err) && attempt < maxRetries-1 {
+            if isSerializationError(err) && attempt < maxAttempts-1 {
                 time.Sleep(time.Duration(attempt*10) * time.Millisecond)
                 continue
             }
@@ -15977,7 +15979,7 @@ func WithSerializableRetry(ctx context.Context, db *sql.DB, maxRetries int, fn f
         }
 
         if err := tx.Commit(); err != nil {
-            if isSerializationError(err) && attempt < maxRetries-1 {
+            if isSerializationError(err) && attempt < maxAttempts-1 {
                 continue
             }
             return err
