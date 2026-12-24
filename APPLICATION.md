@@ -1129,7 +1129,7 @@ See `dockerfile_conventions.md` → "OCI Annotations" for the full required anno
 
 ### Build-Time Metadata Args
 
-`docker/Dockerfile` declares `ARG BUILD_EPOCH` in the builder stage and exports it as an environment variable for the `go build` step, so the `-ldflags` `-X 'main.BuildEpoch=…'` injection embeds it (PART 5 → "Build Metadata"). `ARG BUILD_DATE` is declared only where it feeds the `org.opencontainers.image.created` value — it is never passed to the go build. The caller captures `BUILD_EPOCH` once, derives `BUILD_DATE` from it, and passes both:
+`docker/Dockerfile` declares `ARG BUILD_EPOCH` in the builder stage and exports it as an environment variable for the `go build` step, so the `-ldflags` `-X 'main.BuildEpoch=…'` injection embeds it (PART 5 → "Build Metadata"). `ARG BUILD_DATE` is declared only where it feeds the `org.opencontainers.image.created` value — it is never passed to the go build. The caller captures `BUILD_EPOCH` once, derives `BUILD_DATE` from it, and passes both, together with `PROJECT_ORG` and `PROJECT_NAME` (declared as `ARG` by the Dockerfile, "Portability Rule", and passed by every build: this command, `make docker` and the publishing workflows):
 
 ```bash
 # Captured ONCE; BUILD_DATE is derived from it, never independently captured
@@ -1138,6 +1138,8 @@ BUILD_DATE="$(date -u -d "@${BUILD_EPOCH}" +%Y-%m-%dT%H:%M:%SZ)"
 docker build -f docker/Dockerfile \
   --build-arg BUILD_EPOCH="$BUILD_EPOCH" \
   --build-arg BUILD_DATE="$BUILD_DATE" \
+  --build-arg PROJECT_ORG="$PROJECT_ORG" \
+  --build-arg PROJECT_NAME="$PROJECT_NAME" \
   ...
 ```
 
@@ -1460,6 +1462,8 @@ docker:
 		--load \
 		--build-arg VERSION=$(VERSION) \
 		--build-arg COMMIT_ID=$(COMMIT_ID) \
+		--build-arg PROJECT_ORG=$(PROJECTORG) \
+		--build-arg PROJECT_NAME=$(PROJECTNAME) \
 		--build-arg BUILD_DATE=$(BUILD_DATE) \
 		--build-arg BUILD_EPOCH=$(BUILD_EPOCH) \
 		-t $(REGISTRY):$(VERSION) -t $(REGISTRY):latest \
@@ -2203,6 +2207,8 @@ jobs:
             COMMIT_ID=${{ env.COMMIT_ID }}
             BUILD_DATE=${{ env.BUILD_DATE }}
             BUILD_EPOCH=${{ env.BUILD_EPOCH }}
+            PROJECT_ORG=${{ github.repository_owner }}
+            PROJECT_NAME=${{ github.event.repository.name }}
           annotations: |
             manifest:org.opencontainers.image.version=${{ env.VERSION }}
             manifest:org.opencontainers.image.revision=${{ env.COMMIT_ID }}
@@ -2243,6 +2249,8 @@ jobs:
             COMMIT_ID=${{ env.COMMIT_ID }}
             BUILD_DATE=${{ env.BUILD_DATE }}
             BUILD_EPOCH=${{ env.BUILD_EPOCH }}
+            PROJECT_ORG=${{ github.repository_owner }}
+            PROJECT_NAME=${{ github.event.repository.name }}
 
       - name: Log in to third-party registry
         if: (github.ref == 'refs/heads/main' && hashFiles('docker/Dockerfile.dev') != '') && vars.DOCKER_USERNAME != ''
