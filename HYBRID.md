@@ -314,7 +314,7 @@ Every rule in this document is mandatory unless `SPEC.md` explicitly overrides i
 
 **Projects built on this spec are spec-driven and test-driven: the spec says how the project works, the tests prove it works that way, and the code is written to pass them.**
 
-- Order of work for every change: read the spec section, write or update the test that asserts what the spec says, see it fail, write the code, see it pass
+- Order of work: read the spec sections, make ALL the related changes together with the tests that assert what the spec says, then run the gate ONCE over the whole change set; never a test, build or lint run after each file or edit. A test asserts the new behavior, so it would fail on the old code
 - A test asserts the behavior the spec defines, never whatever the code currently does; a test copied from the code's current output freezes its bugs in place
 - When code and a test disagree, the spec decides: fix the code to match the spec; change a test only when the spec changed
 - Every ordered sequence, checklist item and MUST/NEVER rule in this spec with observable behavior has a test that fails when it is violated. Example: the startup sequence sets directory ownership and permissions before it drops privileges; a start that drops privileges first cannot write its own directories, and the test fails
@@ -6787,7 +6787,7 @@ help:
 | Command | Purpose | Output | When to Use |
 |---------|---------|--------|-------------|
 | `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/go/bin/` (all 8 platforms) | Active coding, debugging, cross-platform verification |
-| `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Before commits; after code changes |
+| `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Once, after all related changes are made, before the commit |
 | `make release` | **Production binaries** | `$PROJECT_TMP_DIR/go/release/` (all 8 platforms, source archive, checksums) | Checking the production artifacts locally |
 | `make docker` | **Container image** | Local image store | Container deployment |
 | `make clean` | **Housekeeping** | removes `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` | Fresh start |
