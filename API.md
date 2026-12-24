@@ -2713,12 +2713,12 @@ Before I proceed, can you confirm [specific question]?
 
 ### Verification Checklist (Run Every Time)
 
-**Before EVERY response that claims completion:**
+**Before the response that claims a task complete** (a mental check of work already done: nothing here runs a command again):
 
 ```
 □ I read the relevant files (not just claimed to)
 □ I searched for existing patterns
-□ I tested my changes (or explained why I couldn't)
+□ The gate ran once over the finished change set (or I explained why it couldn't)
 □ I verified the output matches expectations
 □ I am confident this is correct
 □ I did NOT guess or assume
@@ -3157,7 +3157,7 @@ Purpose: {inferred from code/config}
 2. **Follow spec EXACTLY** - no "improvements" without explicit permission
 3. **Check yourself every 3-5 changes** - am I drifting?
 4. **Update TODO.AI.md and TODO.md** as tasks are completed — remove each item from TODO.AI.md in the commit that resolves it ("TODO Hygiene"); mark items done in TODO.md in place (never delete from TODO.md)
-5. **Test your changes** - don't commit untested code
+5. **Test your changes** - once, after all of them are made; don't commit untested code
 6. **Keep changes focused** - one feature/fix per task
 7. **If uncertain** - STOP, re-read spec, or ASK
 
@@ -3166,7 +3166,7 @@ Purpose: {inferred from code/config}
 1. **Update IDEA.md** if features changed
 2. **Do NOT modify AI.md** — it is read-only spec
 3. **Update TODO.AI.md** with any new tasks discovered
-4. **Verify compliance** - check against the FINAL CHECKPOINT
+4. **Verify compliance** - once, for the task's own changes: the PARTs they touched and the matching FINAL CHECKPOINT items, never the whole checklist
 5. **Update COMMIT_MESS** - only if files were changed (skip if no changes)
 
 ## Self-Validation Loop
@@ -3184,7 +3184,7 @@ Getting code correct on the first try is much harder than iterating with feedbac
 | Backend logic / API endpoints | Run `make test`; hit the endpoint with curl/test; compare response body, status, and headers against expected |
 | CLI binary / command | Build with `make build`; run the binary; exercise relevant flags including `--help`/`--version`; check stdout, stderr, and exit code |
 | Behavior-preserving refactor | Diff outputs of old vs. new path on representative inputs (don't just trust the diff "looks right") |
-| Frontend / UI change | Start the dev server, open the page in a browser, exercise the feature; if a design was provided, visually compare and iterate |
+| Frontend / UI change | Run the built binary in a container, open the page in a browser, exercise the feature; if a design was provided, visually compare and iterate |
 | Performance change | Measure before AND after — don't assume parallelism, caching, or "lighter" code is faster |
 | Bug fix | Reproduce the bug FIRST so you have a failing signal, then verify the fix makes the signal disappear; add a regression test where feasible |
 | Schema / migration | Run forward and rollback against a real DB copy; check row counts and constraints; verify the app boots cleanly against the new schema |

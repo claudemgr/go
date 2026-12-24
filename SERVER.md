@@ -2830,12 +2830,12 @@ Before I proceed, can you confirm [specific question]?
 
 ### Verification Checklist (Run Every Time)
 
-**Before EVERY response that claims completion:**
+**Before the response that claims a task complete** (a mental check of work already done: nothing here runs a command again):
 
 ```
 □ I read the relevant files (not just claimed to)
 □ I searched for existing patterns
-□ I tested my changes (or explained why I couldn't)
+□ The gate ran once over the finished change set (or I explained why it couldn't)
 □ I verified the output matches expectations
 □ I am confident this is correct
 □ I did NOT guess or assume
@@ -2850,7 +2850,7 @@ Before I proceed, can you confirm [specific question]?
 | Rule | Description |
 |------|-------------|
 | **AI.md is source of truth** | ALWAYS read relevant PART before implementing. NEVER guess. |
-| **Read relevant parts before each task** | Spec drift is #1 cause of violations. Read only the PART(s) directly needed for the current task. |
+| **Read relevant parts before each task** | Spec drift is #1 cause of violations. Read only the PART(s) directly needed for the current task; a PART already read is read again only when its file changed or the context was compacted. |
 | **IDEA.md = WHAT** | Business logic, data models, features |
 | **AI.md (PARTS 0-36 = HOW; PART 37 = reference)** | Implementation patterns, standards |
 | **No report files** | Fix issues directly. No AUDIT.md, COMPLIANCE.md, SUMMARY.md, etc. Temporary `AUDIT.AI.md` is allowed only for explicit audits and must be deleted when resolved |
@@ -2858,7 +2858,7 @@ Before I proceed, can you confirm [specific question]?
 ### Mandatory Workflow
 
 ```
-1. Before each task: identify relevant PARTs
+1. Before each task: identify relevant PARTs (one already in context and unchanged is not read again)
 2. Read those PARTs completely (not snippets)
 3. Implement exactly as specified
 4. When you see "See PART X": jump, read, return to original location
@@ -3292,11 +3292,11 @@ See IDEA.md for the full project breakdown.
 
 ## During Work
 
-1. **Read the relevant spec section before each implementation** - the specific PART covering what you are about to write
+1. **Have the relevant spec section in context before implementing** - read it once; read it again only when its file changed or the context was compacted
 2. **Follow spec EXACTLY** - no "improvements" without explicit permission
 3. **Check yourself every 3-5 changes** - am I drifting?
 4. **Keep TODO.AI.md true at every commit** (see "TODO Hygiene"): remove an item in the SAME change that resolves it, before the commit is made; also mark matching items done in TODO.md in place if present
-5. **Test your changes** - don't commit untested code
+5. **Test your changes** - once, after all of them are made; don't commit untested code
 6. **Keep changes focused** - one feature/fix per task
 7. **If uncertain** - STOP, read the relevant spec section, or ASK
 
@@ -3305,7 +3305,7 @@ See IDEA.md for the full project breakdown.
 1. **Update IDEA.md** if features changed
 2. **Update SPEC.md** if activating optional PARTS 34-36 or adding project-specific rule overrides
 3. **Update TODO.AI.md** with any new tasks discovered
-4. **Verify compliance** - check against the FINAL CHECKPOINT
+4. **Verify compliance** - once, for the task's own changes: the PARTs they touched and the matching FINAL CHECKPOINT items, never the whole checklist
 
 ## Self-Validation Loop
 
@@ -3322,7 +3322,7 @@ Getting code correct on the first try is much harder than iterating with feedbac
 | Backend logic / API endpoints | Run `make test`; hit the endpoint with curl/test; compare response body, status, and headers against expected |
 | CLI binary / command | Build with `make build`; run the binary; exercise relevant flags including `--help`/`--version`; check stdout, stderr, and exit code |
 | Behavior-preserving refactor | Diff outputs of old vs. new path on representative inputs (don't just trust the diff "looks right") |
-| Frontend / UI change | Start the dev server, open the page in a browser, exercise the feature; if a design was provided, visually compare and iterate |
+| Frontend / UI change | Run the built binary in a container, open the page in a browser, exercise the feature; if a design was provided, visually compare and iterate |
 | Performance change | Measure before AND after — don't assume parallelism, caching, or "lighter" code is faster |
 | Bug fix | Reproduce the bug FIRST so you have a failing signal, then verify the fix makes the signal disappear; add a regression test where feasible |
 | Schema / migration | Run forward and rollback against a real DB copy; check row counts and constraints; verify the app boots cleanly against the new schema |
