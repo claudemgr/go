@@ -6501,7 +6501,7 @@ COMMIT_ID := $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo "N/A")
 #   2. Environment variable: OFFICIAL_SITE=<url>
 #   3. Empty (no public-site metadata configured)
 # NEVER infer from project name, domain, or any other source
-OFFICIAL_SITE := $(shell [ -f site.txt ] && cat site.txt || echo "${OFFICIAL_SITE:-}")
+OFFICIAL_SITE := $(shell [ -f site.txt ] && head -n 1 site.txt || echo "${OFFICIAL_SITE:-}")
 
 # Linker flags to embed build info (no BuildDate - the binary derives it from BuildEpoch)
 LDFLAGS := -s -w \
@@ -8189,7 +8189,7 @@ var (
     // BuildEpoch is the Unix build timestamp (seconds, UTC); "0" when unset
     // overridden by: -ldflags="-X main.BuildEpoch=$(date -u +%s)"
     BuildEpoch   = "0"
-    // overridden by: -ldflags="-X main.OfficialSite=$(cat site.txt)" — public-site metadata only; CLI server URL is configured separately
+    // overridden by: -ldflags="-X main.OfficialSite=$(head -n 1 site.txt)" — public-site metadata only; CLI server URL is configured separately
     OfficialSite = ""
 )
 
@@ -8220,7 +8220,7 @@ go build \
     -X main.Version=${VERSION} \
     -X main.CommitID=$(git rev-parse --short=7 HEAD) \
     -X main.BuildEpoch=$(date -u +%s) \
-    -X main.OfficialSite=$(cat site.txt 2>/dev/null || true)" \
+    -X main.OfficialSite=$(head -n 1 site.txt 2>/dev/null || true)" \
   -o $PROJECT_TMP_DIR/go/bin/{project_name}-linux-amd64 ./src
 ```
 
@@ -37808,8 +37808,6 @@ This allows any port configuration without service file changes.
 ```ini
 [Unit]
 Description={project_name} service
-# Canonical docs URL (PART 25 item 7): written only when a docs host is configured and answers, otherwise omitted
-Documentation=https://{project_org}.github.io/{project_name}
 After=network-online.target
 Wants=network-online.target
 
@@ -37845,6 +37843,8 @@ ReadWritePaths=-/usr/local/bin
 [Install]
 WantedBy=multi-user.target
 ```
+
+**`Documentation=` line:** only when a docs host is configured and answers (PART 25 item 7), the generated unit adds `Documentation={docs_url}` (the canonical URL: Read the Docs, else GitHub Pages) after `Description=`. With no such host the unit has no `Documentation=` line.
 
 ### OpenRC (Alpine, Gentoo, Devuan)
 

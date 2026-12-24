@@ -975,7 +975,7 @@ var (
     BuildDate    = "N/A"
     // overridden by: -ldflags="-X 'main.BuildEpoch=${BUILD_EPOCH}'" - Unix build timestamp (seconds, UTC)
     BuildEpoch   = "0"
-    // overridden by: -ldflags="-X main.OfficialSite=$(cat site.txt)"
+    // overridden by: -ldflags="-X main.OfficialSite=$(head -n 1 site.txt)"
     OfficialSite = ""
 )
 
@@ -1010,7 +1010,7 @@ go build \
     -X main.Version=${VERSION} \
     -X main.CommitID=$(git rev-parse --short=7 HEAD) \
     -X 'main.BuildEpoch=${BUILD_EPOCH}' \
-    -X main.OfficialSite=$(cat site.txt 2>/dev/null || true)" \
+    -X main.OfficialSite=$(head -n 1 site.txt 2>/dev/null || true)" \
   -o "$PROJECT_TMP_DIR/go/release/{project_name}-linux-amd64" ./src
 ```
 
@@ -1357,7 +1357,7 @@ COMMIT_ID   := $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo "N/A")
 BUILD_EPOCH := $(shell date -u +%s)
 # Derived from BUILD_EPOCH - used only for the Docker OCI created annotation; not an ldflag
 BUILD_DATE  := $(shell date -u -d @$(BUILD_EPOCH) +"%Y-%m-%dT%H:%M:%SZ")
-SITE        := $(shell cat site.txt 2>/dev/null || true)
+SITE        := $(shell head -n 1 site.txt 2>/dev/null || true)
 
 # BuildDate is NOT embedded - it is derived from BuildEpoch at process start
 LDFLAGS := -s -w \
