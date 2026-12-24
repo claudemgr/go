@@ -66059,11 +66059,11 @@ Both write the audit events `agent.signing_key_rotated` and `agent.signing_key_r
 
 | Pattern | Risk Level | Key Concerns |
 |---------|------------|--------------|
-| **Send Only** | Low | Data exfiltration, DoS via flood |
-| **Receive Only** | Medium | Malicious config, unauthorized updates |
-| **Bidirectional** | High | Unauthorized changes on the agent's machine, abuse of its workloads, lateral movement |
+| `send` | Low | Data exfiltration, DoS via flood |
+| `receive` | Medium | Malicious config, unauthorized updates |
+| `both` | High | Unauthorized changes on the agent's machine, abuse of its workloads, lateral movement |
 
-**Bidirectional agents require:**
+**`both` agents require:**
 - Strong authentication (mTLS, tokens)
 - Authorization (what commands can execute)
 - Audit logging (who did what)
@@ -74367,9 +74367,9 @@ make docker
 - [ ] Same flags as the server; `--port` and `--address` exist only for a declared listener ("Agent listeners")
 - [ ] No remote shell, no task queue, no command strings from the server
 - [ ] Shape and direction documented in IDEA.md `### Agent`:
-  - [ ] **Send Only**: Agent pushes data to server (metrics, logs)
-  - [ ] **Receive Only**: Agent receives config/commands from server
-  - [ ] **Bidirectional**: Agent both sends data AND receives commands
+  - [ ] `send`: reports only
+  - [ ] `receive`: applies signed settings, minimal outcome back
+  - [ ] `both`: reports up and signed instructions down
 - [ ] Cluster failover support:
   - [ ] `server.primary` and `server.cluster` in agent.yml
   - [ ] Read the cluster node list from the health response (`cluster.primary`, `cluster.nodes`), not from autodiscover
