@@ -5038,7 +5038,7 @@ Detect platform by checking for workflow files in this order:
 [![Build](https://jenkins.example.com/buildStatus/icon?job={project_org}/{project_name})](https://jenkins.example.com/job/{project_org}/job/{project_name}/)
 ```
 
-**Release/License/Docs badges also adapt to platform (the Docs row is included only when the documentation is deployed, see the docs-badge rule below; otherwise omit it):**
+**Release/License/Docs badges also adapt to platform (the Docs row links to the canonical docs URL, see the docs-badge rule below):**
 
 ```markdown
 # GitHub
@@ -5097,12 +5097,13 @@ Detect platform by checking for workflow files in this order:
 | GitHub Pages | `[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://{project_org}.github.io/{project_name})` | `docs.yml` deployed the site and the URL answers |
 | GitBook | `[![Docs](https://img.shields.io/badge/docs-GitBook-blue)](https://{project_org}.gitbook.io/{project_name})` | GitBook project exists |
 | Self-hosted | `[![Docs](https://img.shields.io/badge/docs-online-blue)]({docs_url})` | Docs site is live |
-| None | **Do not add docs badge** | No docs deployed |
+| Repository | `[![Docs](https://img.shields.io/badge/docs-repository-blue)]({repo_docs_url})` | No docs host answers and the repository is public |
+| None | **Do not add docs badge** | No docs host answers and the repository is private |
 
 **Rules:**
-- Do NOT add a docs badge if documentation is not deployed
+- With no docs host, the badge says `repository` and links to `docs/`; never a badge for a URL that does not answer
 - Do NOT use `https://img.shields.io/badge/docs-unknown-lightgrey` or similar
-- If docs are planned but not ready, omit the badge entirely
+- A planned but not yet live docs host does not change the badge: it links to the repository until the host answers
 
 #### ReadTheDocs URL Formats
 
@@ -37914,7 +37915,7 @@ ReadWritePaths=-/usr/local/bin
 WantedBy=multi-user.target
 ```
 
-**`Documentation=` line:** only when a docs host is configured and answers (PART 29 item 7), the generated unit adds `Documentation={docs_url}` (the canonical URL: Read the Docs, else GitHub Pages) after `Description=`. With no such host the unit has no `Documentation=` line.
+**`Documentation=` line:** the generated unit adds `Documentation={docs_url}` after `Description=` (PART 29 item 7: Read the Docs, else GitHub Pages, else the repository's `docs/`). Only when none of them answers, the unit has no `Documentation=` line.
 
 ### OpenRC (Alpine, Gentoo, Devuan)
 
@@ -46818,8 +46819,8 @@ Documentation uses MkDocs Material theme with dark/light/auto switching.
 3. Standalone projects may use just `{project_name}`
 4. Custom domains require RTD paid plan or manual DNS setup
 5. **Before the RTD project exists:** set `site_url` to the predictable default `https://{project_org}-{project_name}.readthedocs.io` and create the RTD project under the name `{project_org}-{project_name}` so the two match. When the dashboard later shows a different URL (name taken, custom domain), correct `site_url`, the README badge and the links in ONE commit. Never commit an empty `site_url` or a placeholder such as `{RTD_URL}`
-6. **No docs host configured:** the RTD project with its webhook or API token, and GitHub Pages (Settings → Pages → Source `GitHub Actions`, plus the repository variable `DOCS_PAGES` set to `true`), are owner actions; never create, invent or require them, and no workflow, build or test needs an RTD token or a live docs site. A host counts as configured only while its URL answers. With no host configured: `docs/`, `mkdocs.yml`, `.readthedocs.yaml` and `docs/requirements.txt` are still written in full; the local MkDocs build (`mkdocs build`) is the documentation gate; `site_url` keeps the predictable default of item 5; the README docs badge, the admin footer Docs link and every other link to a docs URL are omitted (never a placeholder, never `docs-unknown`, never an unanswered URL); report it once as an owner follow-up (`docs host not configured`), never as a failed gate. **A Read the Docs token is never part of the project:** it is never written to the repository, `.readthedocs.yaml`, `mkdocs.yml`, `docs/`, `secrets.yml`, a workflow file, a log, a report or the commit message. If the owner has put one in their own environment (a shell variable or the CI secret store), the only use is ONE optional read-only validity check against the Read the Docs API, reported as `valid`, `invalid` or `unreachable` and never with the value; with no token set the check is skipped and reported as `docs host not configured`. The check is never a gate. When a host exists and answers, add its badge and links in ONE commit.
-7. **Canonical host:** with both hosts configured the RTD URL is canonical (`site_url`, the admin footer link); with only GitHub Pages configured, `site_url` and the footer link are `https://{project_org}.github.io/{project_name}`. GitHub Pages is published by `.github/workflows/docs.yml` (below) and exists only on GitHub; on GitLab, Gitea and Forgejo the host is Read the Docs.
+6. **No docs host configured:** the RTD project with its webhook or API token, and GitHub Pages (Settings → Pages → Source `GitHub Actions`, plus the repository variable `DOCS_PAGES` set to `true`), are owner actions; never create, invent or require them, and no workflow, build or test needs an RTD token or a live docs site. A host counts as configured only while its URL answers. With no host configured: `docs/`, `mkdocs.yml`, `.readthedocs.yaml` and `docs/requirements.txt` are still written in full; the local MkDocs build (`mkdocs build`) is the documentation gate; `site_url` keeps the predictable default of item 5; the repository is the documentation source: the README docs badge, the admin footer Docs link and every other docs link point to `{repo_docs_url}` (item 7), and are omitted only when that URL does not answer without a login (a private repository); report it once as an owner follow-up (`docs host not configured`), never as a failed gate. **A Read the Docs token is never part of the project:** it is never written to the repository, `.readthedocs.yaml`, `mkdocs.yml`, `docs/`, `secrets.yml`, a workflow file, a log, a report or the commit message. If the owner has put one in their own environment (a shell variable or the CI secret store), the only use is ONE optional read-only validity check against the Read the Docs API, reported as `valid`, `invalid` or `unreachable` and never with the value; with no token set the check is skipped and reported as `docs host not configured`. The check is never a gate. When a host exists and answers, add its badge and links in ONE commit.
+7. **Canonical docs URL (`{docs_url}`), first that applies:** (1) Read the Docs when its URL answers; (2) GitHub Pages when its URL answers (GitHub only, published by `.github/workflows/docs.yml` below); (3) the repository's `docs/` on the default branch, `{repo_docs_url}`: `{repo_url}/tree/{default_branch}/docs` on GitHub, `{repo_url}/-/tree/{default_branch}/docs` on GitLab, `{repo_url}/src/branch/{default_branch}/docs` on Gitea and Forgejo. With both hosts configured Read the Docs is canonical. `site_url` in `mkdocs.yml` follows 1 and 2 and otherwise keeps the predictable default of item 5: the repository is never a `site_url`
 
 ## Required Files
 
