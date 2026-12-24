@@ -8901,7 +8901,7 @@ func RemovePIDFile(pidPath string) error {
 ```
 1. Receive SIGTERM/SIGINT
 2. Graceful shutdown, in this order:
-   a. Stop accepting new connections; readiness reports not-ready
+   a. Set the shutdown flag (readiness reports not-ready), then stop accepting new connections
    b. Close long-lived connections (SSE, WebSocket, long-poll) with a clean close
       (SSE: send `event: shutdown` then end the stream); clients reconnect with
       backoff + jitter (SSE sends `retry: 3000`), they never wait on a dead socket
@@ -9692,8 +9692,8 @@ Use --service --install for Windows Service (it also enables and starts it)
 
 ```
 1. Signal received (SIGTERM/SIGINT/SIGQUIT/SIGRTMIN+3)
-2. Stop accepting new connections
-3. Set shutdown flag (health checks return 503)
+2. Set shutdown flag (health checks return 503)
+3. Stop accepting new connections
 4. Wait for in-flight requests (with timeout)
 5. Stop child processes (Tor, I2P) with SIGTERM, so their exit diagnostics are still logged
 6. Wait for children (with timeout)
@@ -23813,7 +23813,7 @@ func (l Line) fancy() string {
 }
 
 // Banner is the startup banner of ANY binary: Groups in order (the lines of all groups are drawn in ONE box with no divider between groups; the server passes one group),
-// Micro for the small layout; nothing is printed after the banner
+// Micro for the small layout; this package prints nothing after the banner
 type Banner struct {
     Groups [][]Line
     Micro  string
@@ -23924,9 +23924,9 @@ func Print(b Banner) {
 | 9 | `token: {admin_token} (shown once)` | Only when THIS start generated `server.token` ("First-start disclosure"); in the small layout the value alone, without the `token: ` label and the note; inside the box, which is sized to its widest line, so the token is never wrapped or truncated; in the layouts without a box the renderer still never inserts a line break inside the token value (a terminal narrower than the line applies its own soft wrap, which does not change the copied text) |
 | 10 | `started on {startup_datetime}` | Always, in the one user-facing timestamp format (`%B %d, %Y at %H:%M:%S %Z`, `December 04, 2026 at 18:19:15 EST`), never another layout |
 
-The banner is the LAST startup output: it prints after every initialization step (directories, files, permissions, the privilege drop, listeners, overlays), as one write. It is one box with no inner dividers; with color enabled each line carries its emoji and the box is colored, and under a non-empty `NO_COLOR` (or any Plain condition below) it is raw text, the same lines without emoji, color or box.
+The banner prints after every initialization step (directories, files, permissions, the privilege drop, listeners, overlays), as one write; on the console only the step 21 lines and work that finishes later follow it ("Banner order"). It is one box with no inner dividers; with color enabled each line carries its emoji and the box is colored, and under a non-empty `NO_COLOR` (or any Plain condition below) it is raw text, the same lines without emoji, color or box.
 
-Nothing follows the banner. Labels come from the i18n keys `cli.running_in_mode_label`, `cli.banner_running_as_label`, `cli.banner_listening_label`, `cli.banner_smtp_label`, `cli.banner_admin_token_label`, `cli.banner_shown_once`, `cli.banner_started_label`; the strings above are the `en` values, lowercase, each followed by `: ` where the table shows a colon.
+Labels come from the i18n keys `cli.running_in_mode_label`, `cli.banner_running_as_label`, `cli.banner_listening_label`, `cli.banner_smtp_label`, `cli.banner_admin_token_label`, `cli.banner_shown_once`, `cli.banner_started_label`; the strings above are the `en` values, lowercase, each followed by `: ` where the table shows a colon.
 
 **Layouts: the four console widths (the same boundaries as the `SizeMode` of "Terminal Size Detection": small = Micro, medium = Minimal, large = Compact, x-large = Standard and wider), checked in this order:**
 
