@@ -45507,14 +45507,15 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 ```
 
-**Docs badge — only add when documentation is actually deployed:**
+**Docs badge — Read the Docs or GitHub Pages when one answers, else the repository's `docs/`:**
 
 | Docs Platform | Badge |
 |---------------|-------|
 | ReadTheDocs | `[![Docs](https://readthedocs.org/projects/{project_org}-{project_name}/badge/?version=latest)](https://{project_org}-{project_name}.readthedocs.io)` |
 | GitHub Pages | `[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://{project_org}.github.io/{project_name})` |
 | Self-hosted | `[![Docs](https://img.shields.io/badge/docs-online-blue)]({docs_url})` |
-| None | **Do not add docs badge** |
+| Repository | `[![Docs](https://img.shields.io/badge/docs-repository-blue)]({repo_url}/tree/{default_branch}/docs)` (the provider's own tree URL form) |
+| None | **Do not add docs badge** (private repository and no docs host) |
 
 ## LICENSE.md Requirements
 
