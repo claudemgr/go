@@ -2659,13 +2659,9 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 #   Custom project name / {custom_rtd_address}
 ```
 
-**License badge — use the GitHub API endpoint, not a static badge:**
+**License badge:** `LICENSE.md` holds two licenses and the attributions ("Licensing Policy"), so GitHub shows "View license" rather than one name; that is expected. The badge states both:
 
 ```markdown
-# ✅ CORRECT - GitHub can detect license
-[![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
-
-# ❌ WRONG - Static badge, GitHub cannot detect
 [![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
 ```
 
@@ -2683,13 +2679,13 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 
 `LICENSE.md` is the canonical attribution document. It MUST contain:
 
-1. **Project license text** — verbatim copy of the MIT license (or whatever IDEA.md declares), with the project's copyright line
-2. **Third-party dependency attributions** — for every direct and transitive module in `go.sum` whose license requires attribution (MIT, BSD-2/3-Clause, Apache-2.0, ISC, MPL-2.0, Zlib, BSL-1.0, OpenSSL, Unicode-DFS-2016, etc. — i.e., everything except true public domain). Public-domain / CC0-1.0 packages SHOULD still be listed for transparency
+1. **The source and binary licenses**: the `# 1. Source Code` (MIT, with the project's copyright line) and `# 2. Built Binaries` (GPL-3.0-or-later) parts of "Licensing Policy"
+2. **Third-party dependency attributions** — for every direct and transitive module in `go.sum` whose license requires attribution (MIT, BSD-2/3-Clause, Apache-2.0, ISC, MPL-2.0, Zlib, BSL-1.0, LGPL, GPL, Unicode-DFS-2016, etc. — i.e., everything except true public domain). Public-domain / CC0-1.0 packages SHOULD still be listed for transparency
 3. **Verbatim NOTICE / COPYING / LICENSE preservation** — preserve upstream notice files verbatim whenever the upstream license requires it. Common triggers: (a) packages that vendor C code — preserve the upstream C project's NOTICE / COPYING / LICENSE alongside the package's own license; (b) Apache-2.0 dependencies that ship a NOTICE file — preserve verbatim
 4. **Embedded asset notices** — fonts, icons, theme data, sample data, locale catalogs etc. that are embedded in the binary; each shipped asset's license/attribution as required by its source
 5. **Generation banner** — a header comment recording which tool generated the third-party section and from which `go.sum` revision, so reviewers can tell at a glance whether the file is current
 
-**Rule:** `LICENSE.md` is generated, not hand-written, for the third-party section (see "License Compliance" below). The project license text and upstream NOTICE preservation pieces are hand-written and MUST be merged with the generated section, not overwritten by it.
+**Rule:** `LICENSE.md` is generated, not hand-written, for the third-party section (see "License Compliance" below). The source and binary license parts and the upstream NOTICE preservation pieces are hand-written and MUST be merged with the generated section, not overwritten by it.
 
 ## Embedded Datasets and Content (Provenance Before Embedding)
 
@@ -2797,7 +2793,7 @@ go 1.23
 ```
 
 And `README.md` / `LICENSE.md` MUST include:
-- project license (SPDX expression or full text)
+- the source and binary licenses (SPDX expression or full text)
 - module path
 - maintainer info
 
