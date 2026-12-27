@@ -605,6 +605,7 @@ Choose GUI when **all** are true:
 - the process is **not** running in SSH/MOSH/remote-shell style contexts
 - a desktop/session display stack is available
 - the invocation is interactive enough for windowed UX
+- `TERM` is not `dumb`: a dumb terminal gets no automatic GUI (an explicit GUI request still forces it)
 
 **Treat these as remote-shell / non-local GUI blockers:**
 - `SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`
@@ -637,7 +638,7 @@ Choose TUI when GUI is not selected and **all** are true:
 - `TERM=dumb`
 - stdout or stdin is not a TTY
 - `CI=true` or similar automation context
-- `NO_COLOR=1` or another plain-output requirement **when the TUI depends on color/alternate-screen/cursor control**
+- a non-empty `NO_COLOR` or another plain-output requirement **when the TUI depends on color/alternate-screen/cursor control**
 - explicit `--plain`, `--json`, `--quiet`, or script-oriented modes
 
 ### CLI
@@ -671,13 +672,13 @@ func DetectUIMode(env Env, caps Capabilities) UIMode {
     displayAvail := env.Has("WAYLAND_DISPLAY") || env.Has("DISPLAY") ||
         caps.LocalWindowsSession || caps.LocalMacOSSession
 
-    if caps.GUISupported && !remoteShell && displayAvail && caps.InteractiveLaunch {
+    if caps.GUISupported && !env.Is("TERM", "dumb") && !remoteShell && displayAvail && caps.InteractiveLaunch {
         return UIModeGUI
     }
 
     plainOrNoninteractive := !caps.StdinTTY || !caps.StdoutTTY ||
         env.Is("TERM", "dumb") || env.Truthy("CI") ||
-        (env.Truthy("NO_COLOR") && caps.TUIRequiresFormatting) ||
+        (env.NonEmpty("NO_COLOR") && caps.TUIRequiresFormatting) ||
         caps.MachineOutputRequested
 
     if caps.TUISupported && !plainOrNoninteractive {
@@ -1705,7 +1706,7 @@ When `NO_COLOR` is set and non-empty, disable all ANSI color and emoji output: p
 | local desktop with display | allowed | fallback | fallback |
 | SSH with TTY | no auto-GUI | allowed if terminal capable | fallback |
 | `TERM=dumb` | no auto-GUI | avoid | use CLI |
-| `NO_COLOR=1` | GUI unaffected unless project says otherwise | avoid color-dependent TUI | prefer CLI/plain |
+| `NO_COLOR` non-empty | GUI unaffected unless project says otherwise | avoid color-dependent TUI | prefer CLI/plain |
 | stdout piped | avoid GUI | avoid TUI | use CLI |
 
 ### Color Enablement Precedence
@@ -3509,7 +3510,7 @@ daemon:
 - [ ] All wire behavior traces to the declared RFCs; no invented commands, replies, or framing
 - [ ] `serve` runs foreground in CLI mode; no self-daemonization
 - [ ] SIGTERM drains gracefully within `shutdown_timeout`; SIGHUP reloads config/certs without dropping sessions; an invalid reload keeps the old config running
-- [ ] `--config-test` validates the config and exits 0/1
+- [ ] `--config-test` validates the config and exits 0 (valid) or 78 (invalid)
 - [ ] Privileged ports use bind-then-drop; the daemon never runs steady-state as root
 - [ ] IPv4+IPv6 listeners with IANA defaults, all configurable
 - [ ] Sidecar is OFF by default; when enabled it binds loopback and matches the server specs' healthz and `prometheus`, `grafana`, and `loki` metrics contracts
