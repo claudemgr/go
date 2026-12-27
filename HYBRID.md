@@ -13843,8 +13843,6 @@ func RemovePIDFile(pidPath string) error {
 
 ---
 
----
-
 # PART 9: ERROR HANDLING & CACHING
 
 ## Error Handling
