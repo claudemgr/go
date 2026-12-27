@@ -14340,7 +14340,7 @@ func warmCache(ctx context.Context) error {
 | Schema changes | Idempotent `ALTER TABLE` on startup |
 | No migrations table | Keep it simple |
 
-See **Database Schema for Configuration** section in PART 5 for full table definitions.
+Table names and their stores are listed in **Full Database Schema Summary** (PART 5); each table is defined in the PART that owns it.
 
 ### Feature-Gated Tables
 
@@ -14348,7 +14348,7 @@ See **Database Schema for Configuration** section in PART 5 for full table defin
 
 | Table group | Created when | Defined in |
 |-------------|--------------|------------|
-| Core: cache, `rate_limits`, `audit_log`, `app_secrets`, `learned_origins` | Always | PART 5 |
+| Core: `rate_limits`, `audit_log`, `app_secrets`, `learned_origins` | Always | PART 8 |
 | Core: `system_users` (per-system-user tokens) | Always | PART 8 |
 | Admin panel tables (admin sessions, panel state) | Project implements the admin panel | PART 28 |
 
