@@ -10384,6 +10384,24 @@ Restore accepts only an active primary token (an owner's `own_` primary, or `ser
 | Per-user records | Every project table that holds a system user's records carries `username TEXT NOT NULL REFERENCES system_users(username) ON DELETE CASCADE` and an index on it (the database connection enforces foreign keys). The rule is mechanical: `data export --user` and `data delete --user` find those tables from the schema's foreign keys, so no table is ever listed, in IDEA.md or anywhere else. The one exception is a table that must be kept for a legal or contractual reason: IDEA.md declares it (name and reason), it carries `username` without the foreign key, and `data delete` replaces the value with the anonymized id |
 | Relation to accounts | There is no application-level account system in HYBRID (PART 2) — system user accounts ARE the accounts, and `sys_` tokens are the only per-user credential. In System Service Mode the shared listener resolves every request's `sys_` token to its system user before touching any socket (PART 4 → "System Service Mode") |
 
+The table (created at every start, "Feature-Gated Tables"):
+
+```sql
+CREATE TABLE IF NOT EXISTS system_users (
+    -- the OS account name; per-user records reference it
+    username     TEXT PRIMARY KEY,
+    -- the numeric UID, or the SID on Windows
+    uid          TEXT NOT NULL,
+    -- SHA-256 of the sys_ token; NULL once the token is revoked
+    token_hash   TEXT UNIQUE,
+    created_at   INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
+    rotated_at   INTEGER,
+    last_used_at INTEGER,
+    -- active or disabled
+    status       TEXT NOT NULL DEFAULT 'active'
+);
+```
+
 **Config Priority :**
 
 ```
@@ -14330,7 +14348,7 @@ See **Database Schema for Configuration** section in PART 5 for full table defin
 
 | Table group | Created when | Defined in |
 |-------------|--------------|------------|
-| Core: settings/config, cache, `rate_limits`, `audit_log`, `app_secrets`, `learned_origins` | Always | PART 5 |
+| Core: cache, `rate_limits`, `audit_log`, `app_secrets`, `learned_origins` | Always | PART 5 |
 | Core: `system_users` (per-system-user tokens) | Always | PART 8 |
 | Admin panel tables (admin sessions, panel state) | Project implements the admin panel | PART 28 |
 
