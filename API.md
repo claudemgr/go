@@ -305,7 +305,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 - **ALL sections are NON-NEGOTIABLE** (unless marked OPTIONAL)
 - If the spec says X, you do X - not Y, not "improved X", not "X but slightly different"
 
-**If something seems wrong or suboptimal in this spec, follow it anyway and flag it for review. Do NOT silently "fix" it.**
+**If a requirement is clear but seems suboptimal, follow it and flag the concern for review. If it remains ambiguous or contradictory after reading its owning PART and applicable IDEA.md/SPEC.md sections, follow "If Spec Seems Wrong": stop the affected work, tell the user what conflicts and ask how to proceed. Never invent an interpretation or silently deviate.**
 
 ## ⚠️ CRITICAL: Align the Form, Keep the Function ⚠️
 
@@ -24516,7 +24516,7 @@ fi
 |------|--------|
 | **Written literally** | A media query cannot read a custom property, so the four widths are written literally, always as `min-width` in `px`, in this order inside a file (`sm` before `md` before `lg` before `xl`). The name appears in a comment on the line above each query (`/* md */`), never on the same line, and in the tests |
 | **Container queries first for components** | A component adapts to the width of its container, not of the viewport: the card or section that holds it declares `container-type: inline-size` and the component answers with `@container`. Named container widths: `cq-sm` 20 rem, `cq-md` 30 rem, `cq-lg` 40 rem, `cq-xl` 60 rem. A tile grid in a narrow card and in a wide card therefore both look right without a page rule |
-| **Page layout uses viewport queries** | Only page-level layout (the header drawer, the number of columns of the page grid, the container width) answers to `sm`, `md`, `lg` and `xl`; everything inside a card answers to its container |
+| **Page layout uses viewport queries** | Page-level layout (the header drawer, page-grid columns and container width) answers to `sm`, `md`, `lg` and `xl`; components inside a card answer to their container. The one viewport-size exception is the `-sm` interactive-control rule in "Size Scale": it stays at the 44 px `md` touch target below `md` and uses `--size-sm` from `md` up |
 | **Tested at the edges** | The layout tests run at 320 px and at both sides of every name (639 and 640, 767 and 768, 1023 and 1024, 1279 and 1280) plus 1920 px, in both themes |
 
 ### Size Scale (sm, md, lg, xl)
@@ -25452,6 +25452,7 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 | `<dialog>` open, backdrop click, confirm | "Modals" |
 | Service worker registration and the update banner | "Update and Restart Behavior (Frontend)" |
 | Install prompt and offline indicator | Progressive enhancement |
+| Client watchdog | Boot timer, one service-worker/cache recovery attempt and the translated recovery panel ("Client watchdog") |
 | Navigation overflow (`.nav-collapsed`) | The drawer itself is CSS |
 | Consent banner enhancement | Optional: submits the banner and preferences forms in the background (the same POST, CSRF field included) and opens the preferences `<dialog>`; every form works without it, and the server alone sets `cookie_consent` ("Cookie Consent") |
 | Theme switch without a reload | An optional enhancement of the theme form: it sends the SAME form POST in the background and sets the class from the server's answer ("Theme Toggle"); the no-JS path is the form itself |
@@ -37461,6 +37462,8 @@ ON --service --disable:
 ```
 
 ## Service Help Output
+
+The output blocks in this section are the English default-locale renderings. At runtime, every human-readable heading, description, status label and explanatory phrase in service, maintenance, shell and update help is resolved through the `cli.*` translation keys in PART 31. Command syntax, flags, subcommands, paths, configuration keys and exit codes stay literal.
 
 ```bash
 $ {project_name} --service --help
