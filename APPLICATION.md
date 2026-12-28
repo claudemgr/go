@@ -208,7 +208,7 @@ This specification defines **one Go application** with shared core logic and up 
 - TUI (fallback for interactive terminals)
 - CLI (fallback for non-interactive/plain execution)
 
-One product uses one shared core and runs as one process. Its default static binary contains the declared CLI/TUI surfaces. When IDEA.md declares a GUI, the GUI is a separate optional artifact built from the same application; it is not a separate client/server product. The app may make outbound network calls to remote services it consumes; it does not host any.
+The primary application program uses one shared core and runs as one process per invocation. Its default static binary contains the declared CLI/TUI surfaces. When IDEA.md declares GUI, a GUI-enabled build of the same application provides GUI/TUI/CLI; this is an artifact of the same product, not a separate client/server product. A declared `{project_name}-agent` is a separate optional process. The app may make outbound network calls to remote services it consumes; it does not host any.
 
 ## ⚠️ CRITICAL: No Host Toolchain or Binary Execution
 
@@ -429,9 +429,9 @@ Getting code correct on the first try is much harder than iterating with feedbac
 
 **Definition of done:** a unit of work is done only when it is committed and pushed, never when files are merely edited. In a project directory with no Git metadata (no `.git`), nothing can be committed or pushed: the work is done when the same review, gates and `TODO.AI.md` update pass, and the report says nothing was committed because the directory is not a Git checkout. No git command, `git init` included, is run there. The main instance (an instance started as an agent included) reviews the full diff, runs all project-defined local test and lint/quality gates for every unit of work before any commit, regardless of task type or files changed (CI filters and `[skip ci]` only affect provider workflows and never waive local gates), makes `TODO.AI.md` true, writes and re-reads `COMMIT_MESS`, runs `gitcommit` after the branch gate passes, and checks that the push succeeded and, if CI ran, that it is green (a filtered or skipped workflow never replaces the local gates). A subagent's report is a hand-back: the main instance runs these steps right after it, without waiting for the user. It stops earlier ONLY for a failed branch gate, a gate or hook it cannot fix (reported with the check, its output and what was tried; a hook block is never bypassed automatically), a decision only the user can make (one specific question), an explicit wait or approval rule, or a destructive action needing confirmation, and it names the reason. It never ends at "edits finished" or with a message telling the user to commit.
 
-**Who commits:**A project built from this template is incomplete until every applicable requirement in this AI.md is implemented, every specified test and validation gate passes, and every applicable final checklist item is complete. A failed test or gate blocks commit. Never delete, skip, weaken, or bypass a test or gate just to make it pass; fix the implementation or a demonstrated defect in the test/spec while preserving the intended coverage. Commit only after all required checks and checklist items pass.
+**Definition of done:** A project built from this template is incomplete until every applicable requirement in this AI.md is implemented, every specified test and validation gate passes, and every applicable final checklist item is complete. A failed test or gate blocks commit. Never delete, skip, weaken, or bypass a test or gate just to make it pass; fix the implementation or a demonstrated defect in the test/spec while preserving the intended coverage. Commit only after all required checks and checklist items pass.
 
- only the main session runs `gitcommit` or writes `COMMIT_MESS`. Agents and subagents never commit or push, never write `COMMIT_MESS`, and never run `make`, tests, lint or any gate — they edit their scoped files and report back; the main session reviews the full diff, runs the gates once and commits.
+**Who commits:** only the main session runs `gitcommit` or writes `COMMIT_MESS`. Agents and subagents never commit or push, never write `COMMIT_MESS`, and never run `make`, tests, lint or any gate — they edit their scoped files and report back; the main session reviews the full diff, runs the gates once and commits.
 
 **Push behavior:** push is immediate and irreversible, and `gitcommit` creates the remote repository when it does not exist yet. To skip pushing, `touch .no_push` (confirm with the user first). If the push fails offline, run `gitcommit --dir {dir} push` later — do not recreate `COMMIT_MESS`.
 
@@ -515,6 +515,7 @@ internal/
 | Binary | Status | Purpose |
 |--------|--------|---------|
 | `{project_name}` | REQUIRED | Default primary application binary — single statically linked artifact |
+| `{project_name}-agent` | OPTIONAL | Separate agent process, built and shipped only when IDEA.md declares it |
 | `cmd/*` helpers | DISCOURAGED | Permitted only when IDEA.md justifies a real auxiliary tool; each helper is itself a single static binary |
 
 **Binary naming rules:**
@@ -547,16 +548,18 @@ Distribution artifact names use Go's native GOOS/GOARCH terms directly — no ma
 **Other rules:**
 - Local (in-tree) primary binary name: `{project_name}` (no platform/arch suffix during local development inside the Docker image)
 - If optional helper binaries exist, use `{project_name}-{tool}` for the in-tree name and `{project_name}-{tool}-{GOOS}-{GOARCH}{.ext}` for distribution
+- When IDEA.md declares a separate agent, its in-tree and distribution names are `{project_name}-agent` and `{project_name}-agent-{GOOS}-{GOARCH}{.ext}`; it is not a separate CLI binary, and its runtime name in help/version output follows the actual executable name if renamed
 - Release checksums are aggregate: `sha256.txt` and `sha512.txt` in the artifact directory cover every other published asset; neither manifest includes itself or the other manifest, and both use the same pre-captured asset list after all other assets are staged (standard `sha256sum` / `sha512sum` `{hash}  {filename}` lines) — no per-artifact sidecar checksum files
 
 **Single-binary rule:** the default user experience is "download one file, run it." The primary binary MUST be self-sufficient (PART 0 → "Self-Contained Assets"). Helper binaries are not a substitute for putting features into the primary binary; if a feature can live behind a CLI subcommand of the primary binary, it MUST.
 
 ## GUI/TUI/CLI Capability Rule
 
-- A project may implement one, two, or all three surfaces
+- When IDEA.md declares GUI, the application provides all three GUI, TUI and CLI surfaces through the same application program; the GUI build artifact includes all three surfaces
+- Without GUI, IDEA.md declares which of TUI and CLI the primary application binary provides
 - If GUI exists, it is the preferred interactive experience on capable local desktops
 - If TUI exists, it is the preferred interactive fallback for capable terminals
-- CLI is the universal fallback and the default for automation/non-interactive use
+- CLI is the universal fallback and the default for automation/non-interactive use; it is a surface of `{project_name}`, never a `{project_name}-cli` artifact
 - IDEA.md MUST declare which surfaces are actually in scope
 
 ## Submit Actions (GUI / TUI)
@@ -1017,6 +1020,8 @@ Bare `go …` invocations on the host are forbidden by PART 0 → "No Host Toolc
 
 ## Build Rules
 
+When IDEA.md declares a separate agent, build it as `{project_name}-agent` for each supported target with the same version and source-path metadata as the primary application. Keep it as a distinct process artifact; do not rename or split the primary CLI surface into `{project_name}-cli`.
+
 ### Local caches and outputs
 
 Use the stable project root `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; do not add a random suffix to the root. The Makefile sets `PROJECT_TMP_DIR` to this path, reuses `$PROJECT_TMP_DIR/go/mod` for `GOMODCACHE` and `$PROJECT_TMP_DIR/go/build` for `GOCACHE`, and writes local binaries and release outputs to `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/`. Put disposable test data and coverage under `$PROJECT_TMP_DIR/runs/{run-id}/`, then remove that run directory when the command ends. At least weekly, prune only run directories older than 7 days after confirming no process or container uses them; at least monthly, inspect cache/output sizes. Use `go clean -cache` to clear the build cache; use `go clean -modcache` only when reclaiming space justifies downloading dependencies again. Never create per-run cache copies or generated output in the checkout. CI may use its ephemeral workspace for uploaded release artifacts.
@@ -1027,6 +1032,7 @@ Use the stable project root `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal
 - Release builds use `go build` with `-ldflags="-s -w"` to strip symbols, reducing binary size
 - Use `-ldflags="-X main.Version=…"` (and similar `-X` flags) to inject version, commit ID, and build epoch at compile time (`BuildDate` is derived from `BuildEpoch` at process start, never embedded)
 - The default release artifact MUST be a single statically linked binary per target (PART 0 → "Single Static Binary"); a declared GUI also produces the separate artifact defined by "GUI Build Separation"
+- When IDEA.md declares an agent, every supported release target also builds the separate `{project_name}-agent` artifact using the same target and version metadata rules; otherwise no agent artifact is built
 - Set `GOOS`, `GOARCH`, and `CGO_ENABLED=0` as environment variables when cross-compiling inside the Docker image
 - All runtime assets are embedded at compile time via `//go:embed`; the repo's `assets/` directory is build-time input only (PART 0 → "Self-Contained Assets")
 - A static-binary self-check runs as part of CI for every default artifact (`ldd` on Linux artifacts must show "not a dynamic executable" or only kernel-vDSO; `otool -L` on macOS must show only Apple-provided frameworks; `dumpbin /dependents` on Windows must show no unexpected DLLs). When a GUI artifact exists, a separate check permits only the platform runtime libraries documented by "GUI Build Separation".
@@ -1137,7 +1143,8 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 | Artifact | Contents |
 |----------|----------|
 | `{project_name}-{os}-{arch}` | Built without the `gui` build tag: static, CLI and TUI; a forced GUI mode reports `gui_unavailable` and never degrades |
-| `{project_name}-gui-{os}-{arch}` | The same program with the GUI, built with `-tags gui` and `CGO_ENABLED=0` for Linux, macOS and Windows only, never BSD; it may load platform graphics libraries at runtime and its package documents the required platform libraries |
+| `{project_name}-gui-{os}-{arch}` | The same program with GUI, TUI and CLI, built with `-tags gui` and `CGO_ENABLED=0` for Linux, macOS and Windows only, never BSD; it may load platform graphics libraries at runtime and its package documents the required platform libraries |
+| `{project_name}-agent-{GOOS}-{GOARCH}{.ext}` | Separate agent process, only when IDEA.md declares an agent; it is not built from the GUI-tagged entry point |
 
 - Every release job and every release target of the Makefile that builds the default artifact also builds the GUI artifact when GUI code exists, and uploads it beside the default one with the same checksums
 - A project whose IDEA.md declares the GUI as its only surface ships the GUI artifact as its deliverable
@@ -1147,8 +1154,10 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 ## Release Artifacts
 
 - The default primary binary follows the naming schema `{project_name}-{GOOS}-{GOARCH}{.ext}` (Go's native GOOS/GOARCH terms: `linux/darwin/windows/freebsd`, `amd64/arm64`; `.exe` for windows) — one statically linked file, no platform-alias translations. A declared GUI also publishes the separately named GUI artifact below.
+- When IDEA.md declares an agent, publish `{project_name}-agent-{GOOS}-{GOARCH}{.ext}` for each supported agent target; the default application binary remains `{project_name}-{GOOS}-{GOARCH}{.ext}` and does not gain a `-cli` suffix.
 - Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-windows-arm64.exe`, `{project_name}-freebsd-amd64`, `{project_name}-freebsd-arm64` (subset acceptable only when IDEA.md narrows platform scope)
 - A static-linkage verification step checks every default artifact: `ldd` / `otool -L` / `dumpbin /dependents` output is captured and checked against the platform allowlist (kernel vDSO, Apple system frameworks, Windows system DLLs). A GUI artifact is checked separately against its documented platform runtime libraries; undeclared or third-party dynamic dependencies fail the release.
+- If an agent is declared, verify its artifact for every supported target, including its renamed-executable help/version output and its declared runtime dependencies.
 - No companion files (no `.so`, `.dylib`, `.dll`, no asset bundles, no font directories) ship next to the binary
 - Include aggregate `sha256.txt` and `sha512.txt` manifests covering every other published asset, uploaded as release assets alongside the binaries; neither manifest is included in either list, and both use the same pre-captured asset list
 - Include release notes that describe actual changes
@@ -2740,11 +2749,14 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
 
 # License enumeration and attribution-drift check:
 # Regenerate the GENERATED region and compare to committed.
+mkdir -p "${PROJECT_TMP_DIR:?set to the stable project temp root}/runs"
+LICENSE_CHECK_DIR="$(mktemp -d "$PROJECT_TMP_DIR/runs/license-check-XXXXXX")"
+trap 'rm -rf "$LICENSE_CHECK_DIR"' EXIT
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v "$PWD":/app -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest go-licenses report ./... > LICENSE.generated.md
-sed -n '/<!-- GENERATED:/,$p' LICENSE.md > LICENSE.committed-generated.md
-diff LICENSE.committed-generated.md LICENSE.generated.md
+  casjaysdev/go:latest go-licenses report ./... > "$LICENSE_CHECK_DIR/LICENSE.generated.md"
+sed -n '/<!-- GENERATED:/,$p' LICENSE.md > "$LICENSE_CHECK_DIR/LICENSE.committed-generated.md"
+diff "$LICENSE_CHECK_DIR/LICENSE.committed-generated.md" "$LICENSE_CHECK_DIR/LICENSE.generated.md"
 
 # VERSION comes from the CI version rule (release = pushed tag with a leading v or V stripped); never from release.txt
 # Build statically linked release binaries (one per supported target).
@@ -3142,8 +3154,7 @@ Drift between `go.sum` and the generated section of `LICENSE.md` is a CI failure
 - [ ] `.dockerignore` exists and excludes `binaries/`, `releases/`, and other build noise — but never `docker/`, `src/`, `go.mod`, `go.sum`, or `release.txt`
 - [ ] `docker/Dockerfile.build` does not exist — Go projects always use `casjaysdev/go:latest` directly; no custom toolchain image is ever needed
 - [ ] `CGO_ENABLED=0` is set as default in the Docker image environment
-- [ ] X11 forwarding sample command is documented and works against a real Xorg/XWayland session
-- [ ] Wayland forwarding sample command is documented and works against a real Wayland compositor
+- [ ] If GUI is in scope, X11 and Wayland forwarding sample commands are documented and work against real Xorg/XWayland and Wayland sessions
 - [ ] `.go-version` pins the Go version; `go.mod` declares the same version
 - [ ] `go.mod` has the correct `module` path and `go` directive
 - [ ] Repo has `assets/` (build-time source) and a `//go:embed` directive wiring it into the binary
@@ -3214,6 +3225,8 @@ rerun the lint gate until it passes.
 - [ ] `govulncheck` and license checks remain enabled in CI
 
 ## Release Checklist
+
+- [ ] When IDEA.md declares an agent, every supported target has a `{project_name}-agent-{GOOS}-{GOARCH}{.ext}` artifact and its actual renamed executable name appears in help/version output
 
 - [ ] CI version comes from the pushed tag (a leading `v` or `V` stripped); only the Makefile reads `release.txt`
 - [ ] Official site comes from `site.txt` when present
