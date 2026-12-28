@@ -429,7 +429,9 @@ Getting code correct on the first try is much harder than iterating with feedbac
 
 **Definition of done:** a unit of work is done only when it is committed and pushed, never when files are merely edited. In a project directory with no Git metadata (no `.git`), nothing can be committed or pushed: the work is done when the same review, gates and `TODO.AI.md` update pass, and the report says nothing was committed because the directory is not a Git checkout. No git command, `git init` included, is run there. The main instance (an instance started as an agent included) reviews the full diff, runs all project-defined local test and lint/quality gates for every unit of work before any commit, regardless of task type or files changed (CI filters and `[skip ci]` only affect provider workflows and never waive local gates), makes `TODO.AI.md` true, writes and re-reads `COMMIT_MESS`, runs `gitcommit` after the branch gate passes, and checks that the push succeeded and, if CI ran, that it is green (a filtered or skipped workflow never replaces the local gates). A subagent's report is a hand-back: the main instance runs these steps right after it, without waiting for the user. It stops earlier ONLY for a failed branch gate, a gate or hook it cannot fix (reported with the check, its output and what was tried; a hook block is never bypassed automatically), a decision only the user can make (one specific question), an explicit wait or approval rule, or a destructive action needing confirmation, and it names the reason. It never ends at "edits finished" or with a message telling the user to commit.
 
-**Who commits:** only the main session runs `gitcommit` or writes `COMMIT_MESS`. Agents and subagents never commit or push, never write `COMMIT_MESS`, and never run `make`, tests, lint or any gate — they edit their scoped files and report back; the main session reviews the full diff, runs the gates once and commits.
+**Who commits:**A project built from this template is incomplete until every applicable requirement in this AI.md is implemented, every specified test and validation gate passes, and every applicable final checklist item is complete. A failed test or gate blocks commit. Never delete, skip, weaken, or bypass a test or gate just to make it pass; fix the implementation or a demonstrated defect in the test/spec while preserving the intended coverage. Commit only after all required checks and checklist items pass.
+
+ only the main session runs `gitcommit` or writes `COMMIT_MESS`. Agents and subagents never commit or push, never write `COMMIT_MESS`, and never run `make`, tests, lint or any gate — they edit their scoped files and report back; the main session reviews the full diff, runs the gates once and commits.
 
 **Push behavior:** push is immediate and irreversible, and `gitcommit` creates the remote repository when it does not exist yet. To skip pushing, `touch .no_push` (confirm with the user first). If the push fails offline, run `gitcommit --dir {dir} push` later — do not recreate `COMMIT_MESS`.
 
@@ -2509,6 +2511,8 @@ jobs:
           python3 - <<'PY'
           import pathlib
           import re
+          import json
+          import subprocess
           import sys
 
           roots = [pathlib.Path(path) for path in (
@@ -2522,7 +2526,25 @@ jobs:
               if file.is_file()
           })
           refs = []
+          compose_files = {
+              file for file in files
+              if re.fullmatch(r"(?:docker-)?compose(?:[-.][^/]+)?\.ya?ml", file.name)
+          }
+          for file in compose_files:
+              result = subprocess.run(
+                  ["docker", "compose", "--file", str(file), "config", "--format", "json"],
+                  capture_output=True, text=True, check=False,
+              )
+              if result.returncode != 0:
+                  print(f"::error::Cannot normalize Compose file {file}: {result.stderr}")
+                  sys.exit(1)
+              config = json.loads(result.stdout)
+              for service in config.get("services", {}).values():
+                  if "build" not in service and service.get("image"):
+                      refs.append((file, 1, service["image"]))
           for file in files:
+              if file in compose_files:
+                  continue
               stage_names = set()
               for number, line in enumerate(file.read_text(errors="replace").splitlines(), 1):
                   stripped = line.strip()
@@ -2596,7 +2618,11 @@ jobs:
 ```
 
 The workflow-policy example checks both action revisions and pulled container
-images. It covers provider workflow files under `.github/workflows/`,
+images. It normalizes Compose files with `docker compose config --format json`:
+services with `build:` are local build outputs and are skipped, while every
+service without `build:` is checked as a pulled image, including external
+services in a mixed file. A Compose normalization failure fails the check. It
+covers provider workflow files under `.github/workflows/`,
 `.gitea/workflows/`, `.forgejo/workflows/`, `.gitlab-ci.yml`, and `Jenkinsfile`.
 Every external action uses a full 40-character commit SHA; every pulled image
 in `container.image`, job or service `image`, Jenkins `docker.image(...)`, a
