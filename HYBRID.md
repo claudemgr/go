@@ -4819,7 +4819,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 
 ### Key Layout and Examples
 
-**One rule for every key: `{section}.{key}`, `{section}.{group}.{key}` or, when a group has members worth naming of its own, `{section}.{group}.{subgroup}.{key}`: at most FOUR levels, and every level names what it holds.** A section is a top-level YAML key with a short, singular name (`server`, `web`, `config`, `data`, `cache`, `log`, `db`, `ssl`, `metrics`, `limit`, `user`, `org`, `notify`, `proxy`, ...). `server` holds only the process identity and address (`server.fqdn`, `server.port`, `server.address`, `server.mode`, `server.baseurl`, `server.api_version`, `server.admin_path`, `server.daemonize`, `server.pid`, `server.token`); every other setting is its own section (`web.enabled`, never `server.web.enabled`).
+**One rule for every key: `{section}.{key}`, `{section}.{group}.{key}` or, when a group has members worth naming of its own, `{section}.{group}.{subgroup}.{key}`: at most FOUR levels, and every level names what it holds.** A section is a top-level YAML key with a short, singular name (`server`, `web`, `config`, `data`, `cache`, `log`, `db`, `ssl`, `metrics`, `limit`, `user`, `org`, `notify`, `proxy`, ...). `server` holds only the process identity and address (`server.fqdn`, `server.port`, `server.address`, `server.mode`, `server.baseurl`, `server.api_version`, `server.daemonize` (and `server.admin_path` only when PART 28 is enabled), `server.pid`, `server.token`); every other setting is its own section (`web.enabled`, never `server.web.enabled`).
 
 | Name | Meaning |
 |------|---------|
@@ -4894,7 +4894,7 @@ metrics:
 | `web.enabled` | `true` | Run the web UI and its TCP listener; falsey opens no TCP listener, and everything else uses the sockets |
 | `server.mode` | `production` | `production`, `development` or `debug` (explicit opt-in) |
 | `server.fqdn` | `{hostname}` | Host name detected at first run, informational: `DOMAIN` fixes the public host |
-| `server.admin_path` | `administration` | URL path of the admin panel |
+| `server.admin_path` | `administration` | URL path of the admin panel; this key exists only when PART 28 is enabled and is absent when the admin panel is absent |
 | `server.api_version` | `v1` | API version prefix of `/api/{api_version}/` routes |
 | `server.pid` | `true` | Create and check the PID file at start (false: none outside containers) |
 | `server.daemonize` | `false` | Detach from the terminal at start (a service manager is the normal way) |
@@ -5599,7 +5599,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `web.favicon_url`, `web.ui.favicon`, `web.ui.logo` | `branding.favicon`, `branding.favicon`, `branding.logo` |
 | `web.footer.custom_html` | `branding.content.footer` (format `html`, body: the old value) |
 | `server.pages.about.content`, `.privacy.content`, `.terms.content` | `branding.content.about`, `.privacy`, `.terms` (format `md`, body: the old value) |
-| `server.admin.email`, `server.admin.path` (legacy keys; `server.admin_path` is the only canonical key) | `contact.admin.email`, `server.admin_path` |
+| `server.admin.email`, `server.admin.path` (legacy keys; only when PART 28 is enabled; `server.admin_path` is the only canonical key) | `contact.admin.email`, `server.admin_path` |
 | `server.https_port` | when `server.port` is a single number and `https_port` is greater than 0, folded into `server.port` as the quoted string `"{port},{https_port}"` ("Dual Port Support"); otherwise removed. An already-dual `server.port` is kept as written, and `ssl.enabled` is never changed by the migration |
 | `server.ssl.dns01.provider`, `server.ssl.letsencrypt.provider` | `ssl.letsencrypt.dns_provider` (canonical provider ID); if both aliases are present and differ while the canonical key is absent, preserve both and skip their migration with degraded configuration health; equal aliases migrate once. An existing canonical value wins and both aliases are removed. |
 | `server.ssl.dns01.credentials_encrypted`, `server.ssl.letsencrypt.credentials_encrypted` | decrypt `enc:v1:` using the existing `security.encryption_key`, parse a JSON object whose keys are lego environment-variable names and values are strings, then merge them into the single flat `ssl.letsencrypt.dns_credentials` map. Store the provider separately in `dns_provider`; never nest credentials under a provider key. Reject collisions with existing credential names. Never write plaintext to disk or logs. If provider, decryption, JSON validation, or merge validation fails, preserve the legacy value in the original source file and its `.bak`, leave that path unmigrated, log an error, and mark configuration health degraded with the reason `config_migration_failed`; never write plaintext or silently delete the value. |
