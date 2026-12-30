@@ -831,8 +831,7 @@ In doubt, do not delete: report the wrong type. The reverse never applies: a dir
 
 | Rule | Description |
 |------|-------------|
-| Go version | Use the current stable Go version declared in `go.mod` and pinned in `.go-version` |
-| Version pin | Single-line `.go-version` file at project root (e.g., `go1.23.0`) — used by toolchain managers and CI |
+| Go version | The current stable Go version declared in `go.mod`; no `.go-version` file and no version pin anywhere else |
 | Targets | Build targets set via `GOOS`/`GOARCH` env vars inside the Docker image; no toolchain installation beyond the base `casjaysdev/go:latest` image is required |
 | Formatting | `gofmt` (or `goimports`) is required; no enforced line length — `gofmt` does not wrap lines |
 | Line width | No hard limit; `golangci-lint` `lll` soft guide at 120, hard fail over 180 |
@@ -1096,7 +1095,6 @@ go build \
 ```text
 go.mod
 go.sum
-.go-version                 # single-line Go version pin, e.g. "go1.23.0"
 src/
 ├── main.go                 # entry point — auto-detects GUI/TUI/CLI mode
 ├── app/                    # shared domain/application logic
@@ -3113,7 +3111,7 @@ Drift between `go.sum` and the generated section of `LICENSE.md` is a CI failure
 - [ ] `docker/Dockerfile.build` does not exist — Go projects always use `casjaysdev/go:latest` directly; no custom toolchain image is ever needed
 - [ ] `CGO_ENABLED=0` is set as default in the Docker image environment
 - [ ] If GUI is in scope, X11 and Wayland forwarding sample commands are documented and work against real Xorg/XWayland and Wayland sessions
-- [ ] `.go-version` pins the Go version; `go.mod` declares the same version
+- [ ] `go.mod` declares the current stable Go version; no `.go-version` or other version pin
 - [ ] `go.mod` has the correct `module` path and `go` directive
 - [ ] Repo has `assets/` (build-time source) and a `//go:embed` directive wiring it into the binary
 - [ ] No source files in any language other than Go contribute to the binary (small Docker shell helpers excepted)
