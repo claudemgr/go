@@ -7530,7 +7530,9 @@ ARG LICENSE=GPL-3.0-or-later
 # See dockerfile_conventions.md → OCI Annotations.
 
 # Install required packages
-RUN apk add --no-cache \
+# apk upgrade takes security fixes published after the base image was built (the image scan fails on them);
+# BUILD_EPOCH above changes every build, so this layer is never served stale from the cache
+RUN apk upgrade --no-cache && apk add --no-cache \
     git \
     curl \
     bash \
