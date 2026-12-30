@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612301200
 
 **Name**: {project_name}
 
