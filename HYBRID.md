@@ -10130,9 +10130,9 @@ See **PART 10: DATABASE** for full database configuration.
 | Upsert | `ON CONFLICT DO UPDATE` | `ON CONFLICT DO UPDATE` |
 | Boolean | `INTEGER (0/1)` | `INTEGER (0/1)` |
 
-**Year 2038 regression coverage.** Numeric Unix-seconds values use signed 64-bit representations; SQL date/time columns use the driver-specific type in the schema mapping. A schema may explicitly declare an RFC 3339 UTC text timestamp, written with a `Z` suffix and parsed by the shared timestamp parser; no timestamp column, variable, API value or wire field narrows epoch seconds to 32 bits. The ordinary unit-test suite checks conversion, parsing and serialization at Unix seconds `2147483647` (`2038-01-19T03:14:07Z`), `2147483648` (one second later), `2208988800` (`2040-01-01T00:00:00Z`) and `253402300799` (`9999-12-31T23:59:59Z`), including round-trips through every schema-declared text timestamp. These cases run with the normal unit-test gate and need no database.
+**Year 2038 regression coverage.** Numeric Unix-seconds values use signed 64-bit representations; SQL date/time columns use the driver-specific type in the schema mapping. A schema may explicitly declare an RFC 3339 UTC text timestamp, written with a `Z` suffix and parsed by the shared timestamp parser; no timestamp column, variable, API value or wire field narrows epoch seconds to 32 bits. The far boundary is `253402207200` (`9999-12-30T22:00:00Z`), the largest instant every supported timestamp type holds (Rust's `jiff` ends there), not the last second of year 9999. The ordinary unit-test suite checks conversion, parsing and serialization at Unix seconds `2147483647` (`2038-01-19T03:14:07Z`), `2147483648` (one second later), `2208988800` (`2040-01-01T00:00:00Z`) and `253402207200` (`9999-12-30T22:00:00Z`), including round-trips through every schema-declared text timestamp. These cases run with the normal unit-test gate and need no database.
 
-The standalone `./tests/database_compatibility.sh` script runs directly from a quarterly scheduled CI job where supported and after a database driver, schema, or date/time mapping changes. It is never part of `make test` or exposed as a Makefile target; the fixed Makefile target set stays unchanged. HYBRID supports only SQLite and libSQL, so the script covers those two: SQLite as a temporary file, and a libSQL server without authentication that the script starts as a disposable container named for the run and removes on exit. Its CI job therefore runs on the host runner, like `image-scan`, with no secrets configured. It uses only disposable local database instances in an isolated test environment, never production or managed services, and needs no CI secret and never requires, stores, logs, or commits a user, project, production, or managed-service credential. It exercises every SQL driver supported by this template: bind and read back the signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402300799`, and round-trip the matching UTC date/time values `2038-01-19T03:14:07Z`, `2038-01-19T03:14:08Z`, `2040-01-01T00:00:00Z`, and `9999-12-31T23:59:59Z` using each driver's mapped types. For each schema-declared text timestamp, assert the column remains textual and round-trip the same RFC 3339 UTC values through the application parser. It asserts that schema types match the mapping table and fails on truncation, overflow, mapping mismatch, or changed values. MySQL and MariaDB must use `DATETIME`, never `TIMESTAMP`, so range behavior does not depend on server version or platform. The test binds values directly and does not depend on database-side Unix-time conversion functions. See [MySQL date and time types](https://dev.mysql.com/doc/refman/8.4/en/datetime.html) and [MariaDB `TIMESTAMP`](https://mariadb.com/docs/server/reference/data-types/date-and-time-data-types/timestamp).
+The standalone `./tests/database_compatibility.sh` script runs directly from a quarterly scheduled CI job where supported and after a database driver, schema, or date/time mapping changes. It is never part of `make test` or exposed as a Makefile target; the fixed Makefile target set stays unchanged. HYBRID supports only SQLite and libSQL, so the script covers those two: SQLite as a temporary file, and a libSQL server without authentication that the script starts as a disposable container named for the run and removes on exit. Its CI job therefore runs on the host runner, like `image-scan`, with no secrets configured. It uses only disposable local database instances in an isolated test environment, never production or managed services, and needs no CI secret and never requires, stores, logs, or commits a user, project, production, or managed-service credential. It exercises every SQL driver supported by this template: bind and read back the signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402207200`, and round-trip the matching UTC date/time values `2038-01-19T03:14:07Z`, `2038-01-19T03:14:08Z`, `2040-01-01T00:00:00Z`, and `9999-12-30T22:00:00Z` using each driver's mapped types. For each schema-declared text timestamp, assert the column remains textual and round-trip the same RFC 3339 UTC values through the application parser. It asserts that schema types match the mapping table and fails on truncation, overflow, mapping mismatch, or changed values. MySQL and MariaDB must use `DATETIME`, never `TIMESTAMP`, so range behavior does not depend on server version or platform. The test binds values directly and does not depend on database-side Unix-time conversion functions. See [MySQL date and time types](https://dev.mysql.com/doc/refman/8.4/en/datetime.html) and [MariaDB `TIMESTAMP`](https://mariadb.com/docs/server/reference/data-types/date-and-time-data-types/timestamp).
 
 **Automatic Detection:**
 
@@ -38762,6 +38762,8 @@ The release job MUST NOT publish the Docker image (server-mode artifact) unless 
 | Rule | Description |
 |------|-------------|
 | Run history cleanup | After a successful run, the AI has standing permission to delete every older completed failed run and its logs for the same workflow and ref, without asking. If no successful run exists for that workflow/ref, retain failures for diagnosis. Preserve running and successful runs, tags, releases and published artifacts. The provider is the one `git remote get-url origin` names (GitHub, Gitea, Forgejo, GitLab and so on); use existing authenticated access to it only; never add credentials, secrets or permissions. Artifact retention remains separate. |
+| **Container-written files** | A CI step or script that mounts a host directory into a container leaves it removable by the user that cleans it: the container runs as that user (`--user "$(id -u):$(id -g)"`), or, when it must run as root or the service account, it removes or `chown`s the files back from inside a container before it exits (in the cleanup trap). A cleanup that cannot delete is a defect, never hidden with `\|\| true`. |
+| **Scripts CI calls** | A script that both a developer and CI run starts a toolchain container only when it is not already in one: inside a container (`/.dockerenv`, `/run/.containerenv` or `$container`) that has the tool on `PATH` it runs the tool directly, because a job container has no Docker client or daemon. A tool found on a bare host or runner never counts. A job that must start containers (image build, image scan, database compatibility) runs on the host runner with no `container:`. |
 | **Shell context values** | In GitHub Actions, Gitea Actions and Forgejo Actions, pass every `github.*` value used by a `run:` script through that step's `env:` map and use the shell variable. Never interpolate a context expression directly into shell text. This rule covers `run:` scripts; provider expressions in YAML fields such as `if:`, `with:` and `env:` remain valid. |
 | Explicit commands | CI must run explicit `go` / `make` commands, not hide core release logic behind undocumented wrappers |
 | Least privilege | CI tokens/permissions default to read-only |
@@ -38993,7 +38995,7 @@ jobs:
       - name: Build local image for scanning
         if: hashFiles('docker/Dockerfile') != ''
         run: |
-          docker build -f docker/Dockerfile -t scan-target:ci .
+          docker build --pull --no-cache -f docker/Dockerfile -t scan-target:ci .
       - name: Trivy image scan
         if: hashFiles('docker/Dockerfile') != ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
@@ -39145,7 +39147,7 @@ For GUI smoke tests in CI, use a virtual X server (e.g., `Xvfb`) and a headless 
 
 - **X11:** `Xvfb`; resize with `xdotool windowsize`, read the result with `xdotool getwindowgeometry`, capture with ImageMagick `import -window root`.
 - **Wayland:** `sway` with `WLR_BACKENDS=headless`, `WLR_RENDERER=pixman` and `WLR_LIBINPUT_NO_DEVICES=1`; resize with `swaymsg resize set`, read the result from `swaymsg -t get_tree`, capture with `grim`. The packaged `sway` binary carries a file capability, so this container runs with `--cap-add SYS_NICE`.
-- **Rendering** is software (Mesa: `mesa-dri-gallium`, `mesa-vulkan-swrast`). A tool the toolchain image lacks is installed in the disposable test container.
+- **Rendering** is software (Mesa: `mesa-dri-gallium`, `mesa-vulkan-swrast`). The toolchain image carries these tools; one it lacks is installed in the disposable test container.
 
 Assert the window geometry after each resize and look at the screenshots. Real GPU drivers and the macOS and Windows window systems are outside this: the report says so, and no task stays open for them.
 
@@ -39240,7 +39242,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 **CI/CD workflows MUST:**
 - Use explicit `go build` commands with all flags visible
 - Never use a host path for caches other than the canonical project-scoped root `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}` (bind-mounted into the containers the build starts itself, which is local development and Jenkins; in a provider job container the same paths exist inside the container and are not host mounts; no checkout, home-directory or provider-specific tree); a provider-native cache (`actions/cache` on GitHub, Gitea and Forgejo, `cache:` on GitLab) is optional, and no template workflow is required to define one
-- Set VERSION, COMMIT_ID, BUILD_EPOCH explicitly in every workflow that builds an artifact or an image (release, beta, devel, docker); the `ci.yml` compile gate builds nothing that ships and needs none of them (BUILD_DATE is derived from BUILD_EPOCH for Docker OCI labels only — it is not an ldflag)
+- Set VERSION, COMMIT_ID, BUILD_EPOCH explicitly in every workflow that builds an artifact or an image (release, beta, devel, docker); the `ci.yml` compile gate builds nothing that ships and needs none of them (BUILD_DATE is derived from BUILD_EPOCH for Docker OCI labels only — it is not an ldflag). An image-scan build ships nothing: it needs none of them and builds with `--pull --no-cache`, so it scans current packages.
 - Read `OFFICIAL_SITE` the same way in every provider: the first line of `site.txt` wins, otherwise the provider's secret or variable, otherwise empty. A non-empty value must be a one-line `http://` or `https://` URL made only of URL characters, checked BEFORE it reaches an env file, a `--build-arg` or the linker flags, and a failed check stops the job; the GitHub, Gitea, Forgejo, GitLab and Jenkins examples all carry these same checks
 - Build all platforms in matrix: the Release, Beta and Devel workflows build every target; the CI workflow's `build` job is a compile gate for the container's own platform
 - Auto-cancel older in-progress runs for the same ref on push workflows targeting `main`
@@ -39475,7 +39477,7 @@ jobs:
       - name: Build local image for scanning
         if: hashFiles('docker/Dockerfile') != ''
         run: |
-          docker build -f docker/Dockerfile -t scan-target:ci .
+          docker build --pull --no-cache -f docker/Dockerfile -t scan-target:ci .
       - name: Trivy image scan
         if: hashFiles('docker/Dockerfile') != ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
@@ -40755,7 +40757,7 @@ jobs:
       - name: Build local image for scanning
         if: hashFiles('docker/Dockerfile') != ''
         run: |
-          docker build -f docker/Dockerfile -t scan-target:ci .
+          docker build --pull --no-cache -f docker/Dockerfile -t scan-target:ci .
       - name: Trivy image scan
         if: hashFiles('docker/Dockerfile') != ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
@@ -41956,7 +41958,7 @@ image-build:
   services:
     - docker:dind
   script:
-    - docker build -t local/scan-target:ci -f docker/Dockerfile .
+    - docker build --pull --no-cache -t local/scan-target:ci -f docker/Dockerfile .
     - mkdir -p binaries
     - docker save local/scan-target:ci -o binaries/image.tar
   artifacts:
@@ -43297,7 +43299,7 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker build -t local/scan-target:ci -f docker/Dockerfile .
+                            docker build --pull --no-cache -t local/scan-target:ci -f docker/Dockerfile .
                             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest \
                                 image --exit-code 1 --severity CRITICAL,HIGH local/scan-target:ci
                         '''
@@ -48486,7 +48488,7 @@ All gates run inside the project Docker image — never on the host.
 - [ ] i18n validation tests (`TestKeyConsistency`, `TestLocalesFS`) pass as part of `make test` — every language file has the same key set as `en.json` (there is no `make i18n-validate` target)
 - [ ] Health/status endpoint returns correct component states with the database, scheduler, and (if enabled) SSL components stopped or degraded, not just in the fully-healthy case
 - [ ] The WebUI is another client surface of the same product; project-defined web/API routes expose only IDEA.md features through the matching API and page/action inventories, while template examples add no product routes. Tests cover inventory parity, browser HTML/JSON, text-browser no-JS HTML, HTTP-tool text, CLI JSON, and explicit Accept/.txt negotiation.
-- [ ] The ordinary unit-test suite covers signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402300799`, including schema-declared text timestamp round-trips; these checks need no database and run with the normal test gate
+- [ ] The ordinary unit-test suite covers signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402207200`, including schema-declared text timestamp round-trips; these checks need no database and run with the normal test gate
 - [ ] `./tests/database_compatibility.sh` uses only disposable local databases and needs no CI secret and never requires, stores, logs, or commits a user, project, production, or managed-service credential; it verifies each supported SQL driver against the schema mapping table runs directly from quarterly scheduled CI where supported and after driver/schema/date-time mapping changes, and is excluded from `make test` and from the fixed Makefile target set
 - [ ] Declared protocol services use conventional filenames and applicable RFC/ecosystem record formats (for example, HTTP access/error, DNS query/error/transfer, and mail service logs), with configurable format selection where multiple formats exist; routine protocol outcomes and failures are logged and follow their response/retry contract without per-request webhooks or operator alerts
 - [ ] Keep project work inside `{project_dir}`; paths outside it are not governed by this template, and must not be inspected or changed as a workaround
