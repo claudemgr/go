@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202612311018
+# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202612311053
 
 **Name**: {project_name}
 
@@ -1188,7 +1188,7 @@ docker/
 
 ### Toolchain Image
 
-**All Go projects use `casjaysdev/go:latest` — never create `docker/Dockerfile.build` or `build-toolchain.yml` for Go.** The maintained image includes everything any Go project needs:
+**All Go projects use `casjaysdev/go:latest` by default, with no `docker/Dockerfile.build` and no `build-toolchain.yml`.** A genuine custom need the image cannot satisfy allows a `docker/Dockerfile.build` that is `FROM casjaysdev/go:latest` (extend, never replace) and states the need in a comment at its top; `build-toolchain.yml` then builds it as `{project_org}/{project_name}:build`, and CI pulls that image and never builds it. The maintained image includes everything an ordinary Go project needs:
 
 - Latest stable Go toolchain (`go`, `gofmt`, `go vet`); image defaults: `CGO_ENABLED=0`, `GOFLAGS=-buildvcs=false`, `GOTOOLCHAIN=auto`, `GOTELEMETRY=off`
 - `golangci-lint`, `staticcheck`, `gofumpt`, `goimports` — linting and formatting
@@ -1211,7 +1211,7 @@ docker/
 
 **Never pin the Go toolchain in a build step.** No workflow, Makefile, Dockerfile or script sets `GOTOOLCHAIN` to a version (such as `go1.26.4`), for the build or for one tool: the image default `auto` and `go.mod` decide which Go runs. A pinned step downloads a second toolchain, checks the code with a different Go than the one that builds it, and fails once `go.mod` passes the pin. A tool that fails on the current Go is fixed by updating the tool (the image), and the failure is recorded in `TODO.AI.md` until then.
 
-CI workflows reference this image directly: `container: image: casjaysdev/go:latest`. No `apk add`, no `go install`, no `ensure-build-image` job, no `build-toolchain.yml`.
+CI workflows reference this image directly: `container: image: casjaysdev/go:latest`. No `apk add`, no `go install`, no `ensure-build-image` job, no `build-toolchain.yml` by default.
 
 ### OCI Annotations (No LABEL Policy)
 
@@ -1309,7 +1309,7 @@ This rule ensures every workflow, Dockerfile, and Makefile keeps working after a
 
 ### CI/CD Workflow Pattern
 
-All Go CI jobs run inside `casjaysdev/go:latest`. Never `apk add` or `go install` in a workflow `run:` step — every tool is already in the image. No `ensure-build-image` pre-flight, no `build-toolchain.yml`.
+All Go CI jobs run inside `casjaysdev/go:latest`. Never `apk add` or `go install` in a workflow `run:` step — every tool is already in the image. No `ensure-build-image` pre-flight, no `build-toolchain.yml` by default.
 
 Canonical job pattern for `ci.yml` / `release.yml`:
 
@@ -2282,7 +2282,7 @@ Every project ships workflow files for all five CI/CD providers. Same gates, dif
 1. **Security-only workflows** (secret scan, SHA/digest policy, dependency audit) — no build dependency; safe to add anytime
 2. **`ci.yml`, `release.yml` and `docker.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
 
-Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maintained externally and needs no per-project rebuild workflow.
+Go projects have no `build-toolchain.yml` by default — `casjaysdev/go:latest` is maintained externally and needs no per-project rebuild workflow; the workflow exists only beside a justified `docker/Dockerfile.build`.
 
 | Provider | Workflow location | Syntax |
 |----------|------------------|--------|
@@ -3180,7 +3180,7 @@ Drift between `go.sum` and the generated section of `LICENSE.md` is a CI failure
 - [ ] `site.txt` exists only if there is a real official site URL
 - [ ] `docker/Dockerfile`, `docker/docker-compose.yml`, `docker/docker-compose.dev.yml`, `docker/docker-compose.test.yml`, and `docker/rootfs/usr/local/bin/entrypoint.sh` exist; `Dockerfile` is the runtime image
 - [ ] `.dockerignore` exists and excludes `binaries/`, `releases/`, and other build noise — but never `docker/`, `src/`, `go.mod`, `go.sum`, or `release.txt`
-- [ ] `docker/Dockerfile.build` does not exist — Go projects always use `casjaysdev/go:latest` directly; no custom toolchain image is ever needed
+- [ ] `docker/Dockerfile.build` does not exist unless a genuine custom need justifies it (then `FROM casjaysdev/go:latest`, the reason in a comment at its top) — Go projects use `casjaysdev/go:latest` by default
 - [ ] `CGO_ENABLED=0` is set as default in the Docker image environment
 - [ ] If GUI is in scope, X11 and Wayland forwarding sample commands are documented and work against real Xorg/XWayland and Wayland sessions
 - [ ] `go.mod` declares the current stable Go version; no `.go-version` or other version pin
@@ -3194,7 +3194,7 @@ Drift between `go.sum` and the generated section of `LICENSE.md` is a CI failure
 
 ## Implementation Checklist
 
-- [ ] `ci.yml` and `release.yml` use `container: image: casjaysdev/go:latest` — no `ensure-build-image` pre-flight, no `build-toolchain.yml`
+- [ ] `ci.yml` and `release.yml` use `container: image: casjaysdev/go:latest` — no `ensure-build-image` pre-flight, no `build-toolchain.yml` (a justified `docker/Dockerfile.build` replaces this with its pulled `:build` image)
 - [ ] Core logic is shared across the GUI, TUI and CLI surfaces declared in IDEA.md
 - [ ] Runtime mode auto-detect follows GUI → TUI → CLI priority among the surfaces declared in IDEA.md
 - [ ] If GUI is declared, it is not auto-selected in SSH/MOSH/remote-shell contexts
