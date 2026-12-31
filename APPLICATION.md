@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202612311450
+# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202612311520
 
 **Name**: {project_name}
 
@@ -232,7 +232,7 @@ If this project ships a GUI surface, it MUST support **both** X11 and Wayland as
 - Display detection at runtime must consider `WAYLAND_DISPLAY` AND `DISPLAY` and pick the appropriate backend
 - GUI smoke testing inside Docker MUST be runnable against both an X11 socket and a Wayland socket: virtual ones inside the container (no desktop needed, "GUI verification") or, where the host has a desktop, forwarded from it (see PART 5 → "Docker Rule")
 - IDEA.md may declare GUI out of scope, but it may NOT declare "X11 only" or "Wayland only"
-- Reconciling X11/Wayland with the static-binary rule (see "Single Static Binary" below): use display packages that avoid **link-time** C dependencies. With `CGO_ENABLED=0` this is automatic — for a bare display client, use a pure-Go X11 client (`github.com/jezek/xgb`, talks to the X server's Unix socket directly with no `libX11` involvement) or a pure-Go Wayland client (`github.com/rajveermalviya/go-wayland`, speaks the wire protocol directly with no `libwayland-client` involvement). For a full GUI toolkit, use `github.com/gogpu/ui` (+ `github.com/gogpu/gogpu` for windowing) — see "Pure-Go Library Stack" below. **`gioui.org` (Gio) and `fyne.io/fyne/v2` are NOT compliant and MUST NOT be used**: Gio's own install docs require `gcc` plus `libX11`/`libwayland`/`libEGL`/`libGLES`/Vulkan dev headers on Linux (real link-time cgo), and Fyne is built on `go-gl`/`glfw`, which likewise requires cgo — both directly violate `CGO_ENABLED=0 ALWAYS, no exceptions`. `gogpu/ui`'s windowing layer (`gogpu/gogpu`) instead uses `goffi`, a purego-style `dlopen`/`dlsym` FFI, to reach `libX11`/`libwayland-client`/Vulkan/Metal/DX12 at runtime only — the same "no link-time C dependency, load lazily instead" pattern the Rust template already uses via `x11-dl` / `wayland-client`'s `dlopen` feature. That path is compliant.
+- Reconciling X11/Wayland with the static-binary rule (see "Single Static Binary" below): use display packages that avoid **link-time** C dependencies. With `CGO_ENABLED=0` this is automatic — for a bare display client, use a pure-Go X11 client (`github.com/jezek/xgb`, talks to the X server's Unix socket directly with no `libX11` involvement) or a pure-Go Wayland client (`github.com/rajveermalviya/go-wayland`, speaks the wire protocol directly with no `libwayland-client` involvement). For a full GUI toolkit, use `github.com/gogpu/ui` (with the `gogpu/gogpu` window layer on macOS and Windows only, "Built-in GUI") — see "Pure-Go Library Stack" below. **`gioui.org` (Gio) and `fyne.io/fyne/v2` are NOT compliant and MUST NOT be used**: Gio's own install docs require `gcc` plus `libX11`/`libwayland`/`libEGL`/`libGLES`/Vulkan dev headers on Linux (real link-time cgo), and Fyne is built on `go-gl`/`glfw`, which likewise requires cgo — both directly violate `CGO_ENABLED=0 ALWAYS, no exceptions`. `gogpu/gogpu` reaches the OS through `goffi`, which needs the system loader, so it is used on macOS and Windows only; the Linux window backend is pure Go and the binary stays static ("Built-in GUI").
 
 ## ⚠️ CRITICAL: Go-Only Application
 
@@ -249,7 +249,7 @@ This project's source code is **exclusively Go**.
 
 ## ⚠️ CRITICAL: Single Static Binary
 
-The required deliverable for each supported target is **one statically linked default binary** that runs without external runtime dependencies on the user's system beyond the kernel. It contains the declared CLI/TUI surfaces. When IDEA.md declares a GUI, the separate GUI artifact in "GUI Build Separation" is an additional deliverable and may use the platform's required runtime graphics libraries.
+The required deliverable for each supported target is **one statically linked default binary** that runs without external runtime dependencies on the user's system beyond the kernel. It contains the declared CLI/TUI surfaces. When IDEA.md declares a GUI, it is built into the same binary ("Built-in GUI").
 
 **Required build outputs per target:**
 
@@ -265,12 +265,12 @@ The required deliverable for each supported target is **one statically linked de
 | `GOOS=freebsd GOARCH=arm64 CGO_ENABLED=0` | fully static | Default ARM64 FreeBSD release target |
 
 **Rules:**
-- No `glibc` runtime dependency on the default static Linux release artifact — `CGO_ENABLED=0` produces a fully static binary without needing musl. A separately named GUI artifact follows "GUI Build Separation" and documents its platform runtime requirements.
+- No `glibc` runtime dependency on the default static Linux release artifact — `CGO_ENABLED=0` produces a fully static binary without needing musl. A declared GUI keeps the Linux binary static ("Built-in GUI").
 - No third-party `.so` / `.dylib` / `.dll` shipped alongside the binary
 - No `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, or wrapper-script tricks to find runtime libs
 - `go build` inside the Docker image MUST produce a binary that passes a "no unexpected dynamic deps" check (`ldd`, `otool -L`, `dumpbin /dependents`) appropriate to the target
 - X11 and Wayland are runtime-discovered display sockets, not link-time dependencies — see "X11 AND Wayland Are Both Required"
-- The GUI is not part of the default static artifact: when IDEA.md declares a GUI, it is the separate `gui` artifact ("GUI Build Separation")
+- A declared GUI is part of that binary ("Built-in GUI")
 - Plugin systems, `dlopen` of arbitrary user code, and runtime extension loading from disk are forbidden unless IDEA.md explicitly defines a hardened plugin contract
 
 ## ⚠️ CRITICAL: Self-Contained Assets
@@ -456,7 +456,7 @@ The application may make outbound network calls to consume remote services it de
 
 **Network listening sockets (TCP/UDP) are allowed only in daemon mode** — a project that accepts inbound network connections MUST satisfy PART 14; otherwise the application opens no network listening sockets. Unix domain sockets and named pipes are local IPC, not network listening — they are governed by "Local Client/Server (IPC) Mode" below, not by PART 14.
 
-**Distribution model:** one default statically linked binary per supported target; when IDEA.md declares a GUI, the separately named GUI artifact is an additional deliverable under PART 5 → "GUI Build Separation." Everything the default artifact needs at runtime — UI assets, fonts, icons, default config, schemas, templates, locales — is embedded inside that binary. See PART 0 → "Single Static Binary" and "Self-Contained Assets."
+**Distribution model:** one default statically linked binary per supported target; a declared GUI is built into it (PART 5 → "Built-in GUI"). Everything the default artifact needs at runtime — UI assets, fonts, icons, default config, schemas, templates, locales — is embedded inside that binary. See PART 0 → "Single Static Binary" and "Self-Contained Assets."
 
 ## Local Client/Server (IPC) Mode
 
@@ -555,7 +555,7 @@ Distribution artifact names use Go's native GOOS/GOARCH terms directly — no ma
 
 ## GUI/TUI/CLI Capability Rule
 
-- When IDEA.md declares GUI, the application provides all three GUI, TUI and CLI surfaces through the same application program; the GUI build artifact includes all three surfaces
+- When IDEA.md declares GUI, the application provides all three GUI, TUI and CLI surfaces through the same application program; that one program includes all three surfaces
 - Without GUI, IDEA.md declares which of TUI and CLI the primary application binary provides
 - If GUI exists, it is the preferred interactive experience on capable local desktops
 - If TUI exists, it is the preferred interactive fallback for capable terminals
@@ -861,7 +861,7 @@ This is the recommended starting point for satisfying common application needs w
 | Error handling | `fmt.Errorf` + `%w` wrapping; `errors.Is` / `errors.As` (stdlib) |
 | Date / time | `time` (standard library) |
 | Config files | `github.com/spf13/viper`; or plain TOML/YAML |
-| GUI (cross-platform) | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` (pure Go, zero CGO via `goffi` dlopen — Linux X11+Wayland, macOS, Windows; BSD not yet supported) |
+| GUI (cross-platform) | `github.com/gogpu/ui` widgets; Linux: CPU rendering over `jezek/xgb` and `go-wayland`; macOS, Windows: `gogpu/gogpu`; BSD not yet supported |
 | TUI | `charm.land/bubbletea/v2` + `charm.land/lipgloss/v2` |
 | Font rendering | handled by GUI toolkit |
 | Image decoding | `image/*` (standard library) |
@@ -883,6 +883,8 @@ This list is not exhaustive; treat it as the starting point. When introducing a 
 3. If the only viable option has a C dependency, document the exception in `IDEA.md`, confirm it can be statically compiled into the final binary with `CGO_ENABLED=0`, and add attribution to `LICENSE.md`
 
 ### GUI Toolkit — `gogpu/ui` Minimal Example
+
+This example is the macOS and Windows window layer (`//go:build windows || darwin`); the Linux file draws the same widget tree with the offscreen renderer and presents it over X11 or Wayland ("Built-in GUI").
 
 `gogpu/ui` builds three parts: a `gogpu.App` (windowing + GPU context via `goffi`, no cgo), a `ui.App` (widget tree), and a draw callback bridging `gg` rendering into it:
 
@@ -1032,11 +1034,11 @@ Use the stable project root `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal
 - **Pure Go by default** — `CGO_ENABLED=0` always; every dependency is pure Go unless a specific exception is documented in `IDEA.md` (PART 0 → "Go-Only Application")
 - Release builds use `go build` with `-ldflags="-s -w"` to strip symbols, reducing binary size
 - Use `-ldflags="-X main.Version=…"` (and similar `-X` flags) to inject version, commit ID, and build epoch at compile time (`BuildDate` is derived from `BuildEpoch` at process start, never embedded)
-- The default release artifact MUST be a single statically linked binary per target (PART 0 → "Single Static Binary"); a declared GUI also produces the separate artifact defined by "GUI Build Separation"
+- The default release artifact MUST be a single statically linked binary per target (PART 0 → "Single Static Binary"); a declared GUI is built into it ("Built-in GUI")
 - When IDEA.md declares an agent, every supported release target also builds the separate `{project_name}-agent` artifact using the same target and version metadata rules; otherwise no agent artifact is built
 - Set `GOOS`, `GOARCH`, and `CGO_ENABLED=0` as environment variables when cross-compiling inside the Docker image
 - All runtime assets are embedded at compile time via `//go:embed`; the repo's `assets/` directory is build-time input only (PART 0 → "Self-Contained Assets")
-- A static-binary self-check runs as part of CI for every default artifact (`ldd` on Linux artifacts must show "not a dynamic executable" or only kernel-vDSO; `otool -L` on macOS must show only Apple-provided frameworks; `dumpbin /dependents` on Windows must show no unexpected DLLs). When a GUI artifact exists, a separate check permits only the platform runtime libraries documented by "GUI Build Separation".
+- A static-binary self-check runs as part of CI for every default artifact (`ldd` on Linux artifacts must show "not a dynamic executable" or only kernel-vDSO; `otool -L` on macOS must show only Apple-provided frameworks; `dumpbin /dependents` on Windows must show no unexpected DLLs). On Windows and macOS the check permits the OS graphics libraries a declared GUI uses.
 
 ## Build Metadata
 
@@ -1136,33 +1138,26 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 
 **Operator-side install (the fourth exception).** `--service --install` (PART 4) and the packages and installers (PART 5) place the binary at the service path (`/usr/local/bin/{project_name}`) on the machine that will run it. That is the operator's action on their own system: AI sessions and development workflows never run it on the development machine, and the rules above stay in force there.
 
-## GUI Build Separation
+## Built-in GUI
 
-**A GUI loads the platform's graphics libraries at run time, which a static binary cannot do on Linux, so the GUI is compiled out of every default build.** This is the one exception to "Single Static Binary".
+**Built-in GUI (REQUIRED).** When IDEA.md declares a GUI it is compiled into `{project_name}`: one binary per target, no separate GUI file, and the display auto-detect rule picks GUI, TUI or CLI at run time. No GUI build tag exists. On Linux the binary stays fully static with `CGO_ENABLED=0`: the GUI speaks X11 (`github.com/jezek/xgb`) and Wayland (`github.com/rajveermalviya/go-wayland`) from Go, draws the `gogpu/ui` widgets on the CPU (its offscreen renderer on `gogpu/gg`) and loads no shared library; the Linux files never import `gogpu/gogpu` or `goffi`, and a check fails when `go list -deps` for Linux names `goffi`. Windows and macOS use the `gogpu/gogpu` window layer over the OS libraries, behind `//go:build windows || darwin`. BSD has no GUI backend yet. A static X11 window with `gogpu/ui` widgets was verified on 2026-12-31.
 
-| Artifact | Contents |
-|----------|----------|
-| `{project_name}-{os}-{arch}` | Built without the `gui` build tag: static, CLI and TUI; a forced GUI mode reports `gui_unavailable` and never degrades |
-| `{project_name}-gui-{os}-{arch}` | The same program with GUI, TUI and CLI, built with `-tags gui` and `CGO_ENABLED=0` for Linux, macOS and Windows only, never BSD; it may load platform graphics libraries at runtime and its package documents the required platform libraries |
-| `{project_name}-agent-{GOOS}-{GOARCH}{.ext}` | Separate agent process, only when IDEA.md declares an agent; it is not built from the GUI-tagged entry point |
-
-- Every release job and every release target of the Makefile that builds the default artifact also builds the GUI artifact when GUI code exists, and uploads it beside the default one with the same checksums
-- A project whose IDEA.md declares the GUI as its only surface ships the GUI artifact as its deliverable
-- GUI packaging (MSI, DMG, AppImage, deb, rpm) wraps the GUI artifact
-- An update never replaces one artifact with the other
+- A project whose IDEA.md declares the GUI as its only surface ships the same single binary
+- GUI packaging (MSI, DMG, AppImage, deb, rpm) wraps that binary
+- A forced GUI mode with no display or no backend reports `gui_unavailable` and never degrades
 
 ## Release Artifacts
 
-- The default primary binary follows the naming schema `{project_name}-{GOOS}-{GOARCH}{.ext}` (Go's native GOOS/GOARCH terms: `linux/darwin/windows/freebsd`, `amd64/arm64`; `.exe` for windows) — one statically linked file, no platform-alias translations. A declared GUI also publishes the separately named GUI artifact below.
+- The default primary binary follows the naming schema `{project_name}-{GOOS}-{GOARCH}{.ext}` (Go's native GOOS/GOARCH terms: `linux/darwin/windows/freebsd`, `amd64/arm64`; `.exe` for windows) — one statically linked file, no platform-alias translations.
 - When IDEA.md declares an agent, publish `{project_name}-agent-{GOOS}-{GOARCH}{.ext}` for each supported agent target; the default application binary remains `{project_name}-{GOOS}-{GOARCH}{.ext}` and does not gain a `-cli` suffix.
 - Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-windows-arm64.exe`, `{project_name}-freebsd-amd64`, `{project_name}-freebsd-arm64` (subset acceptable only when IDEA.md narrows platform scope)
-- A static-linkage verification step checks every default artifact: `ldd` / `otool -L` / `dumpbin /dependents` output is captured and checked against the platform allowlist (kernel vDSO, Apple system frameworks, Windows system DLLs). A GUI artifact is checked separately against its documented platform runtime libraries; undeclared or third-party dynamic dependencies fail the release.
+- A static-linkage verification step checks every default artifact: `ldd` / `otool -L` / `dumpbin /dependents` output is captured and checked against the platform allowlist (kernel vDSO, Apple system frameworks, Windows system DLLs). A declared GUI adds only OS libraries on Windows and macOS and nothing on Linux; any other dynamic dependency fails the release.
 - If an agent is declared, verify its artifact for every supported target, including its renamed-executable help/version output and its declared runtime dependencies.
 - No companion files (no `.so`, `.dylib`, `.dll`, no asset bundles, no font directories) ship next to the binary
 - Include aggregate `sha256.txt` and `sha512.txt` manifests covering every other published asset, uploaded as release assets alongside the binaries; neither manifest is included in either list, and both use the same pre-captured asset list
 - Include release notes that describe actual changes
 - Include an SBOM (always — generated via `cyclonedx-gomod`; see PART 10 → "Suggested CI Steps" for the invocation). Include provenance/attestation via `actions/attest-build-provenance` when the release platform supports it; always set `provenance: false` on `docker/build-push-action` steps
-- If GUI packaging exists (MSI, DMG, AppImage, deb, rpm, etc.), the package wraps the GUI artifact ("GUI Build Separation"), or the static binary for a package without a GUI, plus desktop integration metadata; package metadata lives in `packaging/`
+- Packages (MSI, DMG, AppImage, deb, rpm, etc.) wrap the one binary, plus desktop integration metadata; package metadata lives in `packaging/`
 
 ## Docker Rule
 
@@ -1300,12 +1295,12 @@ This rule ensures every workflow, Dockerfile, and Makefile keeps working after a
 
 ### Build-Time vs Runtime Linkage of Display Libraries
 
-`CGO_ENABLED=0` is the default for Go builds (PART 5 → "Toolchain Image"), so the produced binary is a pure static Go binary with no C link-time dependency of any kind — including on GUI-stack libraries. Display-related C libraries, when needed at all, reach the binary only via runtime `dlopen`/`cgo` opt-in, on demand, when a real GUI session is started; the default build MUST NOT introduce a link-time dependency on them.
+`CGO_ENABLED=0` is the default for Go builds (PART 5 → "Toolchain Image"), so the produced binary is a pure static Go binary with no C link-time dependency of any kind — including on GUI-stack libraries. The Linux GUI loads no display library at link time or at run time ("Built-in GUI").
 
 - **X11**: prefer a pure-Go X11 client (e.g. `github.com/jezek/xgb` / `github.com/jezek/xgbutil`) — no `libX11` involvement at any stage, and no CGO required. If a CGO-based binding is unavoidable, it MUST be gated behind a build tag that is off by default, and the default release build MUST stay `CGO_ENABLED=0`.
 - **Wayland**: prefer a pure-Go Wayland client (e.g. `github.com/rajveermalviya/go-wayland`) that talks the wire protocol directly rather than linking `libwayland-client`.
 - **OpenGL / EGL / Vulkan**: when in scope, use Go loaders that resolve symbols at runtime (e.g. `github.com/go-gl/glow`-style dynamic loading) so the binary stays portable across hosts with different GPU stacks; do not statically link `libGL`/`libEGL`/`libVulkan`.
-- After every default release build, the static-linkage check (`ldd` / `otool -L` / `dumpbin /dependents`, PART 5 → "Release Artifacts") MUST confirm there is no link-time dependency on `libX11` / `libwayland-client` / `libGL` / `libEGL` / `libVulkan`. A separate GUI artifact may load these platform libraries at runtime; its check still rejects undeclared or third-party dynamic dependencies. With `CGO_ENABLED=0` the default check is automatic.
+- After every default release build, the static-linkage check (`ldd` / `otool -L` / `dumpbin /dependents`, PART 5 → "Release Artifacts") MUST confirm there is no link-time dependency on `libX11` / `libwayland-client` / `libGL` / `libEGL` / `libVulkan`. The built-in GUI loads none of them on Linux ("Built-in GUI"). With `CGO_ENABLED=0` the default check is automatic.
 
 ### CI/CD Workflow Pattern
 
@@ -3296,8 +3291,8 @@ rerun the lint gate until it passes.
 - [ ] Official site comes from `site.txt` when present
 - [ ] Release notes match actual changes
 - [ ] Aggregate `sha256.txt` and `sha512.txt` manifests are published, covering every other artifact and excluding both manifests from their lists
-- [ ] Each default release artifact is a single statically linked binary with no companion `.so` / `.dylib` / `.dll` / asset bundle; GUI artifacts follow "GUI Build Separation"
-- [ ] Static-linkage check (`ldd` / `otool -L` / `dumpbin /dependents`) was run and recorded for every default artifact; any GUI artifact has its separate platform-runtime check
+- [ ] Each default release artifact is a single statically linked binary with no companion `.so` / `.dylib` / `.dll` / asset bundle
+- [ ] Static-linkage check (`ldd` / `otool -L` / `dumpbin /dependents`) was run and recorded for every default artifact
 - [ ] `LICENSE.md` regenerated and committed if `go.sum` changed; CI license-drift check is green
 - [ ] Release materials accurately identify the project license and separately licensed components; required copyleft, source, relinking, replacement, and notice obligations are met
 - [ ] Artifact filenames follow `{project_name}-{platform}-{arch}{.ext}` with no OS suffix tokens
@@ -3326,7 +3321,7 @@ A compliant Go project following this specification:
 - preserves the governance/documentation discipline of this specification
 - models a single-binary, fully self-contained Go application built around GUI / TUI / CLI surfaces (plus the conditional RFC protocol daemon mode of PART 14 and the conditional local client/server IPC mode of PART 2)
 - ships exclusively Go source code (small Docker shell helpers excepted)
-- produces one default statically linked binary per target with all assets embedded, plus the separate GUI artifact when IDEA.md declares a GUI
+- produces one default statically linked binary per target with all assets embedded
 - runs end-to-end from the binary alone on an air-gapped machine
 - supports both X11 and Wayland on Linux when GUI is in scope (via `gogpu/ui`; BSD has no GUI backend yet and falls back to TUI/CLI)
 - builds, tests, and runs only inside the project's Docker image — never on the host
@@ -3491,7 +3486,7 @@ maintainer_email: jane@example.com
 - Title can be empty; body cannot
 
 **Platform constraints:**
-- GUI requires X11 or Wayland on Linux (handled by `gogpu/ui` — native dlopen-based backend for both, zero CGO); BSD has no GUI backend yet and falls back to TUI/CLI automatically (PART 3 → Smart Detect Rules)
+- GUI requires X11 or Wayland on Linux (spoken from Go, "Built-in GUI"); BSD has no GUI backend yet and falls back to TUI/CLI automatically (PART 3 → Smart Detect Rules)
 - No internet access required; works fully offline (PART 0 → "Self-Contained Assets")
 
 **Trust boundaries & abuse cases:**

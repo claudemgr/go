@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612311450
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612311520
 
 **Name**: {project_name}
 
@@ -379,7 +379,7 @@ This specification defines **one Go application** with a single set of shared co
 - Native **CLI/TUI** surfaces in the default static binary and a separate optional **GUI** artifact when IDEA.md declares GUI (per PART 2's Application Model and PART 4's Runtime Mode Selection), and
 - A **full server** — frontend (web UI) and backend (JSON API) together, never referred to as an "API server" or "API-only service" — that both artifacts can run.
 
-One product uses one shared core and runs as one process; the only second program is the optional agent, `{project_name}-agent`, built when IDEA.md declares `Component: agent` (PART 4 → "Agent"). The default static binary contains the CLI/TUI surfaces declared in IDEA.md and the full server. When IDEA.md declares a GUI, the optional GUI artifact is a separate build of the same product and also contains the full server; it is not a split client/server product. Both artifacts use the same CI pipeline.
+One product uses one shared core and runs as one process; the only second program is the optional agent, `{project_name}-agent`, built when IDEA.md declares `Component: agent` (PART 4 → "Agent"). The default static binary contains the CLI/TUI surfaces declared in IDEA.md and the full server. When IDEA.md declares a GUI, it is built into the same binary ("Built-in GUI"), together with the full server; it is not a split client/server product. Both artifacts use the same CI pipeline.
 
 ### CRITICAL: No Host Toolchain or Binary Execution
 
@@ -402,7 +402,7 @@ If this project's GUI surface is in scope, it MUST support **both** X11 and Wayl
 
 ### CRITICAL: Single Static Binary
 
-One required statically linked default binary per supported target embeds the declared CLI/TUI surfaces and the full server. When IDEA.md declares a GUI, the separate GUI artifact in PART 8 is an additional build of the same product and also contains the full server. Cross-compiled for:
+One required statically linked default binary per supported target embeds the declared CLI/TUI surfaces and the full server. When IDEA.md declares a GUI, it is built into the same binary ("Built-in GUI"), together with the full server. Cross-compiled for:
 
 | GOOS | GOARCH | Linkage |
 |---|---|---|
@@ -417,11 +417,11 @@ One required statically linked default binary per supported target embeds the de
 
 No dynamic runtime dependencies (no libc requirement beyond what static linking provides, no JVM, no Node, no Python).
 
-The one exception is the optional `gui` build (PART 8 "GUI build separation"): an additional artifact for Linux, macOS and Windows that depends on the system loader. It is never one of the required static binaries, and a release is complete without it.
+A declared GUI is part of that binary (PART 8 "Built-in GUI").
 
 ### CRITICAL: Self-Contained Assets (with a Scoped Runtime-Data Exception)
 
-Core application assets — UI templates, static web assets, fonts, icons, themes, JSON schemas, i18n locale files, default config — are embedded via `//go:embed` at build time. A new install on an air-gapped machine MUST work end-to-end (native UI AND server mode) with the default static binary present, plus the separate GUI artifact when IDEA.md declares GUI: no CDN or network fetch is required to render a page, start the server, or use the CLI/TUI/GUI.
+Core application assets — UI templates, static web assets, fonts, icons, themes, JSON schemas, i18n locale files, default config — are embedded via `//go:embed` at build time. A new install on an air-gapped machine MUST work end-to-end (native UI AND server mode) with the default binary present: no CDN or network fetch is required to render a page, start the server, or use the CLI/TUI/GUI.
 
 **Scoped exception — operational security/threat-intelligence data:** GeoIP databases, IP/domain blocklists, CVE feeds, and vulnerability-scanner databases (e.g., Trivy DB) are explicitly NOT embedded and NOT required for first-run functionality. They are externally sourced, frequently changing datasets downloaded on first run and kept current by the built-in scheduler (see PART 17 and PART 18). This is not a violation of the self-contained-assets rule: GeoIP remains always active, but country lookup is unavailable until its dataset is fetched; other threat-intelligence checks report unavailable or degraded until their data is available. The air-gapped guarantee applies to *core product function*, not to live threat intelligence. Document any such exception in `IDEA.md` under a "Runtime Data Sources" note.
 
@@ -1411,9 +1411,9 @@ This is the most important reconciliation in the HYBRID specification: the proje
 
 ## Product Model
 
-`{project_name}` ships with a default statically linked Go binary that contains the declared CLI/TUI surfaces and can run the full server. When IDEA.md declares a GUI, a separate GUI artifact built from the same code can run the same full server:
+`{project_name}` ships with a default statically linked Go binary that contains the declared CLI/TUI surfaces and can run the full server. When IDEA.md declares a GUI, the same binary also offers it over the same full server:
 
-1. **A native application** — the declared CLI/TUI presentation layers in the default static binary, plus the GUI in the separate optional GUI artifact when IDEA.md declares it; all use the project's shared core logic and PART 4's Runtime Mode Selection rules; and
+1. **A native application** — the declared CLI/TUI presentation layers in the default static binary, and the GUI when IDEA.md declares it; all use the project's shared core logic and PART 4's Runtime Mode Selection rules; and
 2. **A full server** — frontend (web UI) and backend (JSON API under `/api/{api_version}/...`) together, sharing the same config, auth, database, and business logic as the native application. Both artifacts can run this server. Never call this persona "an API server" or "an API" in isolation — it is "the server," and it always includes both the web frontend and the API backend (PART 0 § Full Web Application Architecture).
 
 Both personas may make outbound network calls to remote services they consume (as an application would); the server persona additionally *hosts* — it accepts inbound connections and serves both browsers and API clients.
@@ -1426,7 +1426,7 @@ Both personas may make outbound network calls to remote services they consume (a
 
 ## How the Two Personas Coexist
 
-They use the same compiled `internal`/`src` package tree — not separate client and server products. The default static artifact contains CLI/TUI plus the full server; the optional GUI artifact contains the GUI plus that same server. Runtime mode selection (fully specified in PART 4) decides, per-invocation, which persona is active:
+They use the same compiled `internal`/`src` package tree — not separate client and server products. That one binary contains CLI, TUI, the GUI when declared and the full server. Runtime mode selection (fully specified in PART 4) decides, per-invocation, which persona is active:
 
 - **Interactive start** (a terminal or desktop session is attached) → the binary behaves as the native application: it auto-detects GUI vs. TUI vs. CLI per PART 4's detection rules. A long-running instance also holds `{internal_name}_server.sock` when no instance does, and the holder runs the web UI while `web.enabled` is truthy.
 - **Headless start** (a service manager, or no TTY, no display and no command) → the binary presents no GUI/TUI/CLI session: it holds `{internal_name}_server.sock`, runs the web UI while `web.enabled` is truthy, and shows the status banner/log stream of a long-running service (see Binary-Specific Behavior below). There is no `serve` command; `--server {user|system}` chooses the server (PART 4 → "`--server {user|system}`").
@@ -1814,7 +1814,7 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 └── site.txt                # Official site URL (optional)
 ```
 
-**One shared `src/` tree:** the declared CLI/TUI entrypoints under `src/ui/` and the server package under `src/server/` are compiled into the default static binary. When IDEA.md declares GUI, the separate GUI artifact uses the same tree and shared `src/app/` logic; neither artifact is a separate client/server product (see PART 2).
+**One shared `src/` tree:** the declared CLI/TUI entrypoints under `src/ui/` and the server package under `src/server/` are compiled into the default static binary. The GUI uses the same tree and shared `src/app/` logic; it is not a separate client/server product (see PART 2).
 
 **`assets/` (repo, build-time only):** holds source files — fonts, icons, default themes, schemas, locales, default config — embedded into the binary at compile time via `//go:embed`. This directory is **never** shipped or installed alongside the binary on a user's machine. Do not confuse it with `src/server/static/` (also embedded, but served over HTTP by the web frontend) or the runtime `{data_dir}`/`{config_dir}` (written at runtime, never committed).
 
@@ -6461,7 +6461,7 @@ This is the recommended starting point for satisfying common HYBRID needs — GU
 | Error handling | `fmt.Errorf` + `%w` wrapping; `errors.Is` / `errors.As` (stdlib) |
 | Date / time | `time` (standard library) |
 | Config files | `github.com/spf13/viper`; or plain TOML/YAML |
-| GUI (cross-platform) | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` (pure Go, zero CGO via `goffi` dlopen — Linux X11+Wayland, macOS, Windows; BSD not yet supported) |
+| GUI (cross-platform) | `github.com/gogpu/ui` widgets; Linux: CPU rendering over `jezek/xgb` and `go-wayland`; macOS, Windows: `gogpu/gogpu`; BSD not yet supported |
 | TUI | `charm.land/bubbletea/v2` + `charm.land/lipgloss/v2` |
 | Font rendering | handled by GUI toolkit |
 | Image decoding | `image/*` (standard library) |
@@ -6530,7 +6530,7 @@ Bare `go …` invocations on the host are forbidden by PART 0 → "No Host Toolc
 - **Pure Go by default** — `CGO_ENABLED=0` always; every dependency is pure Go unless a specific exception is documented in `IDEA.md` (PART 0 → "Go-Only Application")
 - Release builds use `go build` with `-ldflags="-s -w"` to strip symbols, reducing binary size
 - Use `-ldflags="-X main.Version=…"` (and similar `-X` flags) to inject version, commit ID, build date, and official site at compile time — see PART 7 for the full metadata contract
-- The default artifact MUST be a single statically linked binary per target (PART 0 → "Single Static Binary"); it embeds the declared TUI/CLI surfaces and the server — there is no separate "server build". When IDEA.md declares a GUI, it is compiled into the optional `gui` artifact.
+- The default artifact MUST be a single statically linked binary per target (PART 0 → "Single Static Binary"); it embeds the declared TUI/CLI surfaces and the server — there is no separate "server build". When IDEA.md declares a GUI, it is compiled into that binary.
 - Set `GOOS`, `GOARCH`, and `CGO_ENABLED=0` as environment variables when cross-compiling inside the Docker image
 - All runtime assets (fonts, icons, default themes, schemas, locales, default config, embedded web frontend) are embedded at compile time via `//go:embed`; the repo's `assets/` (and web frontend source) directory is build-time input only (PART 0 → "Self-Contained Assets")
 - A static-binary self-check runs as part of CI (`ldd` on Linux artifacts must show "not a dynamic executable" or only kernel-vDSO; `otool -L` on macOS must show only Apple-provided frameworks; `dumpbin /dependents` on Windows must show no unexpected DLLs)
@@ -7055,7 +7055,7 @@ make release
 - Include two aggregate checksum manifests covering every release asset except the two manifests themselves — `sha256.txt` (SHA-256) and `sha512.txt` (SHA-512), standard `{hash}  {filename}` format — uploaded as release assets, never per-artifact sidecar files; computed LAST, after `version.txt`/source archive/SBOM are added to the binaries directory, over the same pre-captured file list for both manifests
 - Include release notes that describe actual changes
 - Include an SBOM (always — generated via `cyclonedx-gomod`; see PART 24 for the invocation). Include provenance/attestation via `actions/attest-build-provenance` when the release platform supports it; always set `provenance: false` on `docker/build-push-action` steps
-- If GUI packaging exists (MSI, DMG, AppImage, deb, rpm, etc.), the package wraps the separate GUI artifact; without GUI, packages wrap the default static binary. Desktop integration metadata lives in `packaging/`
+- If GUI packaging exists (MSI, DMG, AppImage, deb, rpm, etc.), packages wrap the one binary. Desktop integration metadata lives in `packaging/`
 
 ### Server Binaries (Always)
 
@@ -11568,7 +11568,7 @@ func RequestIDMiddleware(next http.Handler) http.Handler {
 
 ## CLI, TUI and GUI
 
-**CLI/TUI run in the default static `{project_name}` binary; GUI runs in the separate optional GUI artifact when IDEA.md declares it.** There is no separate client/server product, no `src/client/`, and no connection to a server URL. They always run as the invoking user and reach other instances only over the local sockets (PART 4 → "Instance Registry & Sockets"): no HTTP, no token, no web API. The web UI is their extension in a browser.
+**CLI, TUI and a declared GUI all run in the one `{project_name}` binary.** There is no separate client/server product, no `src/client/`, and no connection to a server URL. They always run as the invoking user and reach other instances only over the local sockets (PART 4 → "Instance Registry & Sockets"): no HTTP, no token, no web API. The web UI is their extension in a browser.
 
 | Surface | Starts when |
 |---|---|
@@ -12059,13 +12059,13 @@ if env.IsAutoDetectDisplayModeGUI() {
 }
 ```
 
-**Detection reports the environment; the binary applies what it was built with.** `DetectDisplayEnv()` returns `DisplayModeGUI` whenever a local display exists, whatever the binary can do. A client built without GUI support (the default: no `gui` build tag, `caps.GUISupported == false`) maps that result before it acts: to `DisplayModeTUI` when an interactive terminal exists and `TERM` is not `dumb`, to `DisplayModeCLI` when an interactive terminal exists and `TERM=dumb`, and otherwise to `DisplayModeHeadless` (a command given still runs as CLI). `display.mode: gui` in such a binary reports `gui_unavailable` and exits, like a missing display, and never degrades to TUI. Only the separate GUI build opens a window ("GUI build separation"). The server and the agent have no GUI mode and never map.
+**Detection reports the environment; the binary applies what it was built with.** `DetectDisplayEnv()` returns `DisplayModeGUI` whenever a local display exists, whatever the binary can do. A binary whose target has no GUI backend (`caps.GUISupported == false`, "Built-in GUI") maps that result before it acts: to `DisplayModeTUI` when an interactive terminal exists and `TERM` is not `dumb`, to `DisplayModeCLI` when an interactive terminal exists and `TERM=dumb`, and otherwise to `DisplayModeHeadless` (a command given still runs as CLI). `display.mode: gui` in such a binary reports `gui_unavailable` and exits, like a missing display, and never degrades to TUI. Only a binary whose IDEA.md declares a GUI and whose target has a GUI backend opens a window ("Built-in GUI"). The server and the agent have no GUI mode and never map.
 
 #### CLI Display Mode Hierarchy
 
 | DisplayMode | Priority | When Auto-Detected | CLI Binary Behavior |
 |-------------|----------|-------------------|---------------------|
-| **DisplayModeGUI** | 1 | Native display, no remote | Launch native GUI (`gogpu/ui`) in the separate `gui` build; the default static client uses the TUI ("GUI build separation") |
+| **DisplayModeGUI** | 1 | Native display, no remote | Launch the built-in GUI; a target without a GUI backend uses the TUI ("Built-in GUI") |
 | **DisplayModeTUI** | 2 | Interactive terminal | Launch bubbletea TUI |
 | **DisplayModeCLI** | 3 | Command provided or piped, or interactive terminal with `TERM=dumb` | Text output; ANSI and emojis only when stdout is a TTY and policy allows them |
 | **DisplayModeHeadless** | 4 | No display, no TTY and no command given | Runs headless (PART 4 → "Headless") |
@@ -12076,14 +12076,14 @@ if env.IsAutoDetectDisplayModeGUI() {
 
 | Platform | Toolkit | Notes |
 |----------|---------|-------|
-| **Linux** | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` | Pure Go, zero CGO — `goffi` `dlopen`s `libX11`/`libwayland-client` at runtime, no link-time C dependency; native Wayland, not XWayland compat. The binary still needs the system loader, so it is the separate `gui` build only |
+| **Linux** | `github.com/gogpu/ui`, rendered on the CPU | Fully static: X11 through `jezek/xgb`, Wayland through `go-wayland`; no `gogpu/gogpu`, no `goffi` |
 | **macOS** | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` | Pure Go, no cgo — Metal access via the Objective-C runtime through `goffi` |
 | **Windows** | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` | Pure Go, no cgo — DX12 via `goffi` |
 | **BSD** | none | `gogpu/gogpu`'s windowing layer does not implement BSD yet (stubbed via build tags). Compile GUI support out on `freebsd`/`netbsd`/`openbsd` (`caps.GUISupported == false`); automatic mode falls back to TUI, or CLI if no TTY; a forced `gui` mode fails with `gui_unavailable` |
 
-**GUI build separation (REQUIRED).** `gogpu` loads the platform's graphics libraries through `goffi`, so a binary that contains it depends on the system dynamic loader even with `CGO_ENABLED=0` (built in the Alpine toolchain on Linux, that is the musl loader): it is NOT a static, cross-distribution binary and it would not even start in a Debian test container. The GUI is therefore compiled out of every default build. The default client `{project_name}-{os}-{arch}` (and the server and the TUI) is built WITHOUT the `gui` build tag: fully static, runs on every distribution, and `caps.GUISupported` is `false`, so automatic mode resolves to the TUI; an explicitly forced `display.mode: gui` still fails with `gui_unavailable` and never degrades. The GUI is a separate, OPTIONAL artifact `{project_name}-gui-{os}-{arch}`, built with `-tags gui` for Linux, macOS and Windows only; it is documented as dynamically linked (on Linux it needs the loader of the toolchain that built it) and desktop-only, and the update flow of the static client never replaces it.
+**Built-in GUI (REQUIRED).** When IDEA.md declares a GUI it is compiled into `{project_name}`: one binary per target, no separate GUI file, and the display auto-detect rule picks GUI, TUI or CLI at run time. No GUI build tag exists. On Linux the binary stays fully static with `CGO_ENABLED=0`: the GUI speaks X11 (`github.com/jezek/xgb`) and Wayland (`github.com/rajveermalviya/go-wayland`) from Go, draws the `gogpu/ui` widgets on the CPU (its offscreen renderer on `gogpu/gg`) and loads no shared library; the Linux files never import `gogpu/gogpu` or `goffi`, and a check fails when `go list -deps` for Linux names `goffi`. Windows and macOS use the `gogpu/gogpu` window layer over the OS libraries, behind `//go:build windows || darwin`. BSD has no GUI backend yet. A static X11 window with `gogpu/ui` widgets was verified on 2026-12-31.
 
-**One toolkit, one implementation, every platform GUI is supported on.** `gogpu/ui` (+ `gogpu/gogpu` for windowing) is cross-platform in a single codebase for Linux/macOS/Windows — there is no per-OS launcher file and no `runtime.GOOS` dispatch. `gioui.org` (Gio) and `fyne.io/fyne/v2` are **NOT compliant** — both require cgo on Linux (Gio's own install docs list `libwayland-dev`/`libx11-dev`/`libxkbcommon-x11-dev`/etc.; Fyne is built on `go-gl`/`glfw`) and are therefore banned project-wide, not just discouraged.
+**One toolkit and one widget tree on every supported platform.** `gogpu/ui` is written once; only the window backend differs, chosen by build constraint: the pure backend on Linux, `gogpu/gogpu` on macOS and Windows. `gioui.org` (Gio) and `fyne.io/fyne/v2` are **NOT compliant** — both require cgo on Linux (Gio's own install docs list `libwayland-dev`/`libx11-dev`/`libxkbcommon-x11-dev`/etc.; Fyne is built on `go-gl`/`glfw`) and are therefore banned project-wide, not just discouraged.
 
 ```go
 // src/ui/gui/gui.go
@@ -12106,18 +12106,16 @@ import (
 )
 
 // GUI is conditionally compiled
-// Build with: go build -tags gui
+//go:build windows || darwin
 
 func IsGUIAvailable() bool {
     env := display.DetectDisplayEnv()
     return env.HasDisplay && !env.IsSSH && !env.IsMosh
 }
 
-// LaunchGUI opens the gogpu/ui window. gogpu/ui is pure Go, zero CGO (via
-// goffi's runtime dlopen) and cross-platform — the same code runs
-// unmodified on Linux (X11/Wayland), macOS, and Windows. BSD has no
-// backend yet, so IsGUIAvailable/caps.GUISupported must already be false
-// there and this function must never be reached on freebsd/netbsd/openbsd.
+//go:build windows || darwin
+
+// LaunchGUI opens the gogpu/ui window through gogpu/gogpu; the Linux file presents the same widget tree through its own backend ("Built-in GUI")
 func LaunchGUI(config *Config) error {
     gogpuApp := gogpu.NewApp(gogpu.DefaultConfig().
         WithTitle("{PROJECT_NAME} CLI").
@@ -22130,7 +22128,7 @@ Startup (for configured FQDN)
 
 ## Single-Binary Embedding
 
-**This is not an optional add-on frontend bolted onto an API — the frontend below is embedded into the default static server binary and the separate GUI artifact when IDEA.md declares GUI.** There is no separate frontend deployment or web server: every template, stylesheet, script, image, font, and manifest file described in this PART is embedded into the same binary as the server (via `go:embed`, see "Embedding Templates" below) and served by the same process that answers `/api/*`. One binary, one process, one deployment — frontend and server are inseparable at build and runtime.
+**This is not an optional add-on frontend bolted onto an API — the frontend below is embedded into the one binary.** There is no separate frontend deployment or web server: every template, stylesheet, script, image, font, and manifest file described in this PART is embedded into the same binary as the server (via `go:embed`, see "Embedding Templates" below) and served by the same process that answers `/api/*`. One binary, one process, one deployment — frontend and server are inseparable at build and runtime.
 
 ## Optional-Feature Gating
 
@@ -37810,20 +37808,19 @@ Before running any `rm -rf`:
 
 # PART 24: CI/CD, RELEASES & AUTOMATION
 
-> This PART defines the combined application's CI/CD policy, workflow permissions, action pinning, required provider workflows, post-push verification, Docker-wrapped steps, and release integrity. The merged pipeline builds the default static application/server binaries, optional GUI binaries when IDEA.md declares GUI, and the server-mode Docker image from the default binary in the SAME workflow run — there is no separate server-only CI pipeline versus application-only CI.
+> This PART defines the combined application's CI/CD policy, workflow permissions, action pinning, required provider workflows, post-push verification, Docker-wrapped steps, and release integrity. The merged pipeline builds the application/server binaries and the server-mode Docker image from the default binary in the SAME workflow run — there is no separate server-only CI pipeline versus application-only CI.
 
 ## Single Pipeline, Dual Artifact Class
 
-This product has a default static application/server binary and, when IDEA.md declares a GUI, a separate GUI artifact; both use the same core and the same server persona (PART 2 → "Application & Server Model"). The server-mode Docker image is built from the default static artifact. All artifacts are produced, tested, and released from the **same** CI pipeline — there is no separate "server CI" and "app CI". Every stable, beta and devel binary workflow has a test job that runs the complete language test suite; its artifact-build job depends on that test job, and the release job depends on the successful artifact build. Docker image workflows also run the full test suite before either image build. Concretely:
+This product has one application/server binary per target, with a declared GUI built in; it uses the same core and the same server persona (PART 2 → "Application & Server Model"). The server-mode Docker image is built from the default static artifact. All artifacts are produced, tested, and released from the **same** CI pipeline — there is no separate "server CI" and "app CI". Every stable, beta and devel binary workflow has a test job that runs the complete language test suite; its artifact-build job depends on that test job, and the release job depends on the successful artifact build. Docker image workflows also run the full test suite before either image build. Concretely:
 
 | Artifact class | Produced by | Where |
 |---|---|---|
 | Default static binaries (8-target matrix: linux/darwin/windows/freebsd × amd64/arm64) | `go build` with `CGO_ENABLED=0` + `GOOS`/`GOARCH` (see "Suggested CI Steps" below) | `release.yml` / `beta.yml` / `devel.yml` build job |
-| Optional GUI binaries (when IDEA.md declares GUI; Linux, macOS and Windows) | `go build -tags gui` with `CGO_ENABLED=0`; dynamically linked to the platform graphics loader | The same release build job |
 | Server-mode Docker image | `docker buildx build` against `docker/Dockerfile` | `docker.yml` |
 | Database schema check | Run the startup schema step against a throwaway DB container, on an empty database and again on the result, before the image is tagged/pushed; fail the job on a schema error (PART 10 → "Database") | `docker.yml` or a dedicated `schema-check` job gating `build-standard` |
 
-The release job MUST NOT publish the Docker image (server-mode artifact) unless the default static binaries from the same commit/tag have passed `test` and `build`; when IDEA.md declares GUI, the GUI artifacts must pass those same gates. A commit that breaks server-mode startup or migrations is exactly as release-blocking as one that breaks the CLI/TUI or declared GUI build.
+The release job MUST NOT publish the Docker image (server-mode artifact) unless the default static binaries from the same commit/tag have passed `test` and `build`. A commit that breaks server-mode startup or migrations is exactly as release-blocking as one that breaks the CLI/TUI or the declared GUI.
 
 ## CI/CD Rules
 
@@ -38681,17 +38678,6 @@ jobs:
           if [ -d src/agent ]; then go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-agent-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/agent; fi
 
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
-      - name: Build GUI build
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src
-
       - name: Upload agent artifact
         if: hashFiles('src/agent/**') != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
@@ -38709,12 +38695,6 @@ jobs:
           retention-days: 7
 
 
-      - name: Upload GUI build artifact
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
@@ -38935,17 +38915,6 @@ jobs:
           if [ -d src/agent ]; then go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-agent-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/agent; fi
 
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
-      - name: Build GUI build
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src
-
       - name: Upload agent artifact
         if: hashFiles('src/agent/**') != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
@@ -38963,12 +38932,6 @@ jobs:
           retention-days: 7
 
 
-      - name: Upload GUI build artifact
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
@@ -39163,17 +39126,6 @@ jobs:
           if [ -d src/agent ]; then go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-agent-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/agent; fi
 
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
-      - name: Build GUI build
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src
-
       - name: Upload agent artifact
         if: hashFiles('src/agent/**') != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
@@ -39191,12 +39143,6 @@ jobs:
           retention-days: 7
 
 
-      - name: Upload GUI build artifact
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
@@ -39935,17 +39881,6 @@ jobs:
           if [ -d src/agent ]; then go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-agent-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/agent; fi
 
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
-      - name: Build GUI build
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src
-
       - name: Upload agent artifact
         if: hashFiles('src/agent/**') != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
@@ -39963,12 +39898,6 @@ jobs:
           retention-days: 7
 
 
-      - name: Upload GUI build artifact
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
@@ -40184,17 +40113,6 @@ jobs:
           if [ -d src/agent ]; then go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-agent-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/agent; fi
 
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
-      - name: Build GUI build
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src
-
       - name: Upload agent artifact
         if: hashFiles('src/agent/**') != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
@@ -40212,12 +40130,6 @@ jobs:
           retention-days: 7
 
 
-      - name: Upload GUI build artifact
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
@@ -40408,17 +40320,6 @@ jobs:
           if [ -d src/agent ]; then go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-agent-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/agent; fi
 
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 8 "GUI build separation")
-      - name: Build GUI build
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src
-
       - name: Upload agent artifact
         if: hashFiles('src/agent/**') != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
@@ -40436,12 +40337,6 @@ jobs:
           retention-days: 7
 
 
-      - name: Upload GUI build artifact
-        if: hashFiles('src/ui/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
@@ -41355,12 +41250,6 @@ build:beta:
     - GOOS=freebsd GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-freebsd-arm64 ./src
     - if [ -d src/agent ]; then GOOS=freebsd GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-agent-freebsd-arm64 ./src/agent; fi
     # Build CLI if exists
-    - if [ -d "src/ui/gui" ]; then GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-linux-amd64 ./src; fi
-    - if [ -d "src/ui/gui" ]; then GOOS=linux GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-linux-arm64 ./src; fi
-    - if [ -d "src/ui/gui" ]; then GOOS=darwin GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-darwin-amd64 ./src; fi
-    - if [ -d "src/ui/gui" ]; then GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-darwin-arm64 ./src; fi
-    - if [ -d "src/ui/gui" ]; then GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-windows-amd64.exe ./src; fi
-    - if [ -d "src/ui/gui" ]; then GOOS=windows GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-windows-arm64.exe ./src; fi
     # Export VERSION via dotenv so release:beta (which only sees predefined CI
     # variables or dotenv-exported ones) can reuse the exact identity embedded
     # via LDFLAGS above, instead of recomputing its own timestamp
@@ -41480,12 +41369,6 @@ build:devel:
     - GOOS=freebsd GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-freebsd-arm64 ./src
     - if [ -d src/agent ]; then GOOS=freebsd GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-agent-freebsd-arm64 ./src/agent; fi
     # Build CLI if exists
-    - if [ -d "src/ui/gui" ]; then GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-linux-amd64 ./src; fi
-    - if [ -d "src/ui/gui" ]; then GOOS=linux GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-linux-arm64 ./src; fi
-    - if [ -d "src/ui/gui" ]; then GOOS=darwin GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-darwin-amd64 ./src; fi
-    - if [ -d "src/ui/gui" ]; then GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-darwin-arm64 ./src; fi
-    - if [ -d "src/ui/gui" ]; then GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-windows-amd64.exe ./src; fi
-    - if [ -d "src/ui/gui" ]; then GOOS=windows GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-gui-windows-arm64.exe ./src; fi
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-*
@@ -42243,20 +42126,6 @@ pipeline {
             }
         }
 
-        // Optional GUI client: separate dynamically linked artifact, Linux/macOS/Windows only, never BSD
-        stage('Build GUI build') {
-            when { expression { fileExists('src/ui/gui') } }
-            agent { label 'amd64' }
-            steps {
-                sh '''
-                    for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-                        os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
-                        docker run --rm -v ${WORKSPACE}:/app -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOOS=$os -e GOARCH=$arch casjaysdev/go:latest \
-                            go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-gui-${os}-${arch}${ext} ./src
-                    done
-                '''
-            }
-        }
 
         stage('Lint') {
             agent { label 'amd64' }
@@ -47432,9 +47301,9 @@ These are constraints to check against AI.md, IDEA.md, project data and current 
 A compliant Go hybrid application+server project following this specification:
 - is driven by `IDEA.md` project variables while `AI.md` stays read-only
 - preserves this specification's governance/documentation discipline
-- models a fully self-contained Go application with a default static CLI/TUI/server binary and a separate GUI artifact when IDEA.md declares GUI
+- models a fully self-contained Go application with one static CLI/TUI/GUI/server binary
 - ships exclusively Go source code (small Docker shell helpers excepted)
-- produces one default statically linked binary per target with all assets — including the web frontend and schema bootstrap — embedded, plus a separate GUI artifact when IDEA.md declares GUI
+- produces one default statically linked binary per target with all assets — including the web frontend and schema bootstrap — embedded
 - runs end-to-end from the binary alone on an air-gapped machine, including as a standalone server with its embedded database
 - supports both X11 and Wayland on Linux/BSD when GUI is in scope (via the chosen pure-Go GUI toolkit)
 - builds, tests, and runs only inside the project's Docker image — never on the host
@@ -47640,7 +47509,7 @@ maintainer_email: jane@example.com
 - Title can be empty; body cannot
 
 **Platform constraints:**
-- GUI requires X11 or Wayland on Linux (handled by `gogpu/ui` — native dlopen-based backend for both, zero CGO); BSD has no GUI backend yet and falls back to TUI/CLI automatically (PART 3 → Smart Detect Rules)
+- GUI requires X11 or Wayland on Linux (spoken from Go, "Built-in GUI"); BSD has no GUI backend yet and falls back to TUI/CLI automatically (PART 3 → Smart Detect Rules)
 - No internet access required; works fully offline (PART 0 → "Self-Contained Assets")
 
 **Outbound network use:** none
