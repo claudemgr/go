@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202612311337
+# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202612311352
 
 **Name**: {project_name}
 
@@ -1440,6 +1440,8 @@ var (
     OfficialSite = ""
 )
 ```
+
+**Seven targets (`build`, `test`, `lint`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.**
 
 **Makefile pattern for version injection and Docker build macro:**
 ```makefile
