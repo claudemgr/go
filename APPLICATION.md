@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202612311323
+# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202612311337
 
 **Name**: {project_name}
 
@@ -1202,7 +1202,7 @@ docker/
 - `ko` — build container images from Go source without a Dockerfile
 - `air` — live-reload dev server
 - `buf` — protobuf toolchain; `protoc-gen-go`, `protoc-gen-go-grpc`
-- `goose` — DB migration runner
+- `goose` — DB migration runner (in the image, not used: no project carries migrations, "No Migrations")
 - `wire` — compile-time dependency injection
 - `mockgen` (uber/mock) — interface mock generator
 - `stringer` — `String()` method generator for iota types
@@ -1515,13 +1515,20 @@ PLATFORMS        ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/am
 REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECT_ORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 .DEFAULT_GOAL := help
-.PHONY: build release docker test clean help
+.PHONY: build release docker test lint clean help
 
 build:
 	@mkdir -p $(BINDIR) $(GO_CACHE) $(GO_BUILD)
 	$(GO_DOCKER) sh -c "{ [ \$$(du -sm \$$GOCACHE | cut -f1) -lt $(GO_BUILD_MAX_MB) ] || go clean -cache; } && go build -buildvcs=false -gcflags \"$(DEBUG_GCFLAGS)\" -ldflags \"$(DEBUG_LDFLAGS)\" -o $(BINDIR)/$(PROJECT_NAME) ./src"
 
-test:
+# =============================================================================
+# LINT - Static analysis and format checks in Docker, no tests
+# =============================================================================
+lint:
+	@mkdir -p $(GO_CACHE) $(GO_BUILD)
+	@$(GO_DOCKER) sh -c "go mod download && go vet ./... && staticcheck ./... && if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi"
+
+test: lint
 	@mkdir -p $(GO_CACHE) $(GO_BUILD)
 	@$(GO_DOCKER) sh -c " \
 		mkdir -p \"$(PROJECT_TMP_DIR)/runs\" && \
@@ -1574,6 +1581,7 @@ help:
 	@echo "Targets:"
 	@echo "  build    Debug binary to $(BINDIR)/"
 	@echo "  test     Unit tests with coverage"
+	@echo "  lint     Static analysis and format checks, no tests"
 	@echo "  release  Production binaries for all platforms and checksums to $(RELDIR)/"
 	@echo "  docker   Container image for the local platform (no push)"
 	@echo "  clean    Remove $(BINDIR)/ and $(RELDIR)/"
@@ -3187,7 +3195,7 @@ Drift between `go.sum` and the generated section of `LICENSE.md` is a CI failure
 - [ ] `go.mod` has the correct `module` path and `go` directive
 - [ ] Repo has `assets/` (build-time source) and a `//go:embed` directive wiring it into the binary
 - [ ] No source files in any language other than Go contribute to the binary (small Docker shell helpers excepted)
-- [ ] `Makefile` exists with exactly the targets `build`, `release`, `docker`, `test`, `clean`, `help`
+- [ ] `Makefile` exists with exactly the targets `build`, `release`, `docker`, `test`, `lint`, `clean`, `help`
 - [ ] `go-licenses` produces the third-party attribution section; `LICENSE.md` is up to date
 - [ ] `govulncheck` passes clean
 - [ ] `cyclonedx-gomod` is pre-installed in the Docker image and produces a valid SBOM
