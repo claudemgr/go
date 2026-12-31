@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO SERVER Specification - 0.0.202612311018
+# {PROJECT_NAME} GO SERVER Specification - 0.0.202612311025
 
 **Name**: {project_name}
 
@@ -8386,7 +8386,7 @@ X-Maintenance-Reason: database_connection
 ```yaml
 notify:
   email:
-    events: [maintenance_entered, maintenance_recovered]
+    events: [backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, token_regenerated, update_installed, update_failed, update_staged, welcome, maintenance_entered, maintenance_recovered]
 ```
 
 ### Config Sync
@@ -40749,7 +40749,7 @@ notify:
       # Default: no-reply@{fqdn}
       address: ""
 
-    events: [backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, token_regenerated, update_installed, update_failed, update_staged, welcome]
+    events: [backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, token_regenerated, update_installed, update_failed, update_staged, welcome, maintenance_entered, maintenance_recovered]
 ```
 
 ---

@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO API Specification - 0.0.202612311018
+# {PROJECT_NAME} GO API Specification - 0.0.202612311025
 
 **Name**: {project_name}
 
@@ -7913,7 +7913,7 @@ X-Maintenance-Reason: database_connection
 ```yaml
 notify:
   email:
-    events: [maintenance_entered, maintenance_recovered]
+    events: [backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, update_installed, update_failed, update_staged, maintenance_entered, maintenance_recovered]
       # Notify when exiting maintenance mode
 ```
 
@@ -33495,7 +33495,7 @@ notify:
       # Default: no-reply@{fqdn}
       address: ""
 
-    events: [backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, update_installed, update_failed, update_staged]
+    events: [backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, update_installed, update_failed, update_staged, maintenance_entered, maintenance_recovered]
 ```
 
 ---
