@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612311254
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612311323
 
 **Name**: {project_name}
 
@@ -4570,7 +4570,7 @@ This applies to:
 - Empty string or unset → use default value
 - **Never hardcode a boolean:** every boolean that is read (configuration, environment, flag, form field, cookie, query, prompt reply) goes through these truthy/falsey words; never compare it with a literal `yes`, `no`, `1`, `0`, `true`, `false` or `on`.
 - **`ask` is neither truthy nor falsey:** it means ask the user. A setting that offers `ask` beside the boolean words prompts, and the reply is parsed with these words; an empty reply takes the prompt's default and any other unrecognized reply asks again. Where nobody can be asked (no TTY, a service, a non-interactive run) the prompt's default applies. On a setting that does not offer it, `ask` is an invalid value.
-- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and ignores that layer's value, so the next lower layer applies (the built-in default last) and startup never stops (PART 5 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`422`), never a silent default, except `POST /server/preferences` and `POST /server/preferences/sync`: their web forms drop invalid boolean fields and return `303` by the explicit preferences contract; their JSON API counterparts remain strict and return `422`
+- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and ignores that layer's value, so the next lower layer applies (the built-in default last) and startup never stops (PART 12 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`422`), never a silent default, except `POST /server/preferences` and `POST /server/preferences/sync`: their web forms drop invalid boolean fields and return `303` by the explicit preferences contract; their JSON API counterparts remain strict and return `422`
 
 **Go Implementation (`src/config/bool.go`):**
 
@@ -5406,7 +5406,7 @@ These values are constants in code, never settings. A key of this name in a conf
 - **Handling what an operator writes today is not a migration.** Moving a credential written in `server.yml` or a drop-in (a URL token included) into `secrets.yml`, and encrypting a credential written in plain text, are current features that run at every version ("Secrets File").
 - The title line of this specification ends with its version, `{major}.{minor}.{%Y%m%d%H%M}`.
 - The **reset cutoff** is `202612311211`. It moves only when a change to this specification alters a setting or the database schema. This specification's cutoff is never later than the timestamp of its title line, so an install made from this version is never below it; a project's `reset_cutoff` may be later, a future time included.
-- At first run the server records the title line's `%Y%m%d%H%M` as `server.spec_version` in `server.yml` and in the `server_state` table of `server.db` (`srv_server_state` in a remote database). The value is the build constant `{PROJECT_NAME}_SPEC_VERSION`, and a test fails when it disagrees with the title line of `AI.md`. The value actually written is the later of it and a `reset_cutoff` of `SPEC.md` that has been reached. A first run is a start that finds neither a record nor a database; it writes the record whether or not `app_reset` is on. An install that already exists gets a record written only by a reset, so with the reset off a missing or older record stays as it is and a later enabled reset still finds it.
+- At first run the server records the title line's `%Y%m%d%H%M` as `server.spec_version` in `server.yml` and in the `server_state` table of `server.db` (`srv_server_state` in a remote database). The value is the build constant `{PROJECT_NAME}_SPEC_VERSION`, and a test fails when it disagrees with the title line of `AI.md`. The value actually written is the later of it and a `reset_cutoff` of `SPEC.md` that has been reached; like every use of that line, it counts only while `app_reset` is truthy. A first run is a start that finds neither a record nor a database; it writes the record whether or not `app_reset` is on. An install that already exists gets a record written only by a reset, so with the reset off a missing or older record stays as it is and a later enabled reset still finds it.
 - **The reset is off unless `SPEC.md` turns it on (NON-NEGOTIABLE).** These rules delete data, so they apply to a project only when its `SPEC.md` holds this override, and never otherwise:
 
   ```markdown
@@ -8608,7 +8608,7 @@ terminal:
   emoji: false
 ```
 
-**Note:** For disabling ANSI color and terminal-control sequences, use `NO_COLOR` or `TERM=dumb`; only `--color=on` may restore color under `TERM=dumb`, and nothing restores it under `NO_COLOR`. See PART 7 "TERM=dumb Handling".
+**Note:** For disabling ANSI color and terminal-control sequences, use `NO_COLOR` or `TERM=dumb`; only `--color=on` may restore color under `TERM=dumb`, and nothing restores it under `NO_COLOR`. See PART 5 "NO_COLOR Support".
 
 **Testing:**
 ```bash
@@ -10054,7 +10054,7 @@ CREATE INDEX IF NOT EXISTS idx_learned_origins_observed ON learned_origins(obser
 -- ----------------------------------------------------------------------------
 -- Scheduler (background task tracking)
 -- ----------------------------------------------------------------------------
--- SQLite names; in a remote database the same tables are srv_scheduler_tasks and srv_scheduler_history (PART 10 "Table names")
+-- SQLite names; in a remote database the same tables are srv_scheduler_tasks and srv_scheduler_history (PART 5 "Table names")
 CREATE TABLE IF NOT EXISTS scheduler_tasks (
     -- Scheduler row id: global tasks use the task name; local tasks use `<task_name>@<node_id>` (for example `backup_daily@node-1`)
     id          TEXT PRIMARY KEY,
@@ -10625,7 +10625,7 @@ var startedElevated = isElevated()
 // HOME set to {data_dir}, so a $HOME fallback would nest user-style dirs
 // inside /var/lib/{internal_org}/{internal_name}/.
 // User mode: system backup dir if writable, else user backup dir.
-// A default recorded by an earlier backup wins over the choice below (PART 21 "Backup Directory Fallback")
+// A default recorded by an earlier backup wins over the choice below (PART 20 "Backup Directory Fallback")
 func GetBackupDir(flagValue string, dataDir string) string {
     if flagValue != "" {
         return flagValue
@@ -11598,7 +11598,7 @@ display:
 |--------------|----------|
 | `auto` (default) | Detect in priority order: GUI if a display is available (and GUI support is built in), else TUI if an interactive terminal, else error |
 | `gui` | Force GUI mode (reports `gui_unavailable` and exits if no display is available or the GUI is not built into the binary — never degrades to TUI) |
-| `tui` | Force TUI mode (reports `tui_unavailable` and exits when there is no interactive terminal or `TERM=dumb`: a dumb terminal cannot draw the TUI and no configuration overrides that, PART 7 "TERM=dumb Handling"; never degrades to CLI output) |
+| `tui` | Force TUI mode (reports `tui_unavailable` and exits when there is no interactive terminal or `TERM=dumb`: a dumb terminal cannot draw the TUI and no configuration overrides that, PART 5 "NO_COLOR Support"; never degrades to CLI output) |
 
 **Why config override exists:**
 - User prefers TUI even when GUI available (power users)
@@ -12717,7 +12717,7 @@ When launched with no arguments in an interactive terminal:
 | `debug` | `false` | `--debug` | `{PROJECT_NAME}_DEBUG` | Debug output |
 | `defaults.lang` | `auto` | `--lang` | - | Output language; `auto` detects it from `LC_ALL`, then `LANG` |
 | `defaults.{flag}` | per flag | the project flag of that name | - | The default of a project-specific flag (`defaults.public`, `defaults.expire`, `defaults.limit`); a project adds one row per flag |
-| `web.pref.{key}` | per key | - | - | A preference of the signed-in web UI that no flag covers (PART 16 "Client-Side Preferences") |
+| `web.pref.{key}` | per key | - | - | A preference of the signed-in web UI that no flag covers (PART 15 "Client-Side Preferences") |
 
 **Rules for this table:**
 - A key without a flag has no flag, and a key without an environment variable has none: the environment table in "cli.yml Configuration" is the complete list.
@@ -15009,7 +15009,7 @@ When `DEBUG=true` is active and an error occurs, the canonical error body (PART 
 | Default | Why |
 |---------|-----|
 | HTTPS preferred everywhere — `http://` upgrade on first visit | One config (cert) and TLS just works (PART 14 → Let's Encrypt) |
-| CSRF always on for frontend forms | No setting weakens or disables it; the rules are in PART 16 → "CSRF Protection" |
+| CSRF always on for frontend forms | No setting weakens or disables it; the rules are in PART 15 → "CSRF Protection" |
 | CSP on by default with sensible per-directive allow-list | "Just works" for typical apps; auto-detects own domain (PART 11 → CSP) |
 | CORS on by default, credential-aware | "Just works" for public APIs and authenticated apps (PART 15 → CORS) |
 | Rate limit on by default | Per-IP + per-identifier on auth endpoints; configurable but non-zero by default |
@@ -23399,10 +23399,10 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 - Theme cycling and language choice: a form POST sets the cookie and the server renders the class. JavaScript never writes the cookie or `localStorage` and never reads `matchMedia`; its only part is the optional in-place enhancement of that same POST, which also recomputes the next mode from the live class (the "Theme switch without a reload" row).
 - Loading translations: strings reach the page rendered, or as `data-*` attributes of the element that needs them.
 - Building markup with `innerHTML`, template literals or string concatenation: render on the server, or clone a `<template>` element and set `textContent`.
-- Client-side routing, polling a page that the server can render, and `localStorage` as the source of truth for anything the server already knows are prohibited. A declared feature that updates live (for example, chat or a job log) uses server pushes over EventSource or its documented WebSocket and falls back to the server-rendered page with a manual refresh action; it never uses `<meta http-equiv="refresh">`. Only two pages refresh on a timer: the Logs page while its auto-refresh link is on (PART 17; a meta refresh the same link stops) and `/server/healthz`, where its accessible, pausable 30-second refresh is defined by PART 15 → "Refresh contract", and without JavaScript it exposes the manual `Refresh` link. The service-worker update check is the other allowed timer; it revalidates `/sw.js` and does not fetch or render page data.
+- Client-side routing, polling a page that the server can render, and `localStorage` as the source of truth for anything the server already knows are prohibited. A declared feature that updates live (for example, chat or a job log) uses server pushes over EventSource or its documented WebSocket and falls back to the server-rendered page with a manual refresh action; it never uses `<meta http-equiv="refresh">`. Only two pages refresh on a timer: the Logs page while its auto-refresh link is on (PART 17; a meta refresh the same link stops) and `/server/healthz`, where its accessible, pausable 30-second refresh is defined by PART 12 → "Refresh contract", and without JavaScript it exposes the manual `Refresh` link. The service-worker update check is the other allowed timer; it revalidates `/sw.js` and does not fetch or render page data.
 - Form validation that HTML does (`required`, `pattern`, `min`, `max`, `type`, `:user-invalid`), accordions (`<details name>`), tabs (`:target`), tooltips and menus (`popover`, `:focus-within`), sticky and scroll effects (`position: sticky`, `scroll-snap`), counters (`counter-reset`), smooth scrolling, dark mode (`prefers-color-scheme`, `light-dark()`), parent styling from a child state (`:has()`).
 
-**Health refresh exception:** the `/server/healthz` page has the accessible, pausable 30-second refresh defined by PART 15 → "Refresh contract". Without JavaScript it exposes the manual `Refresh` link and never uses `<meta http-equiv="refresh">`. No other page-refresh polling is allowed.
+**Health refresh exception:** the `/server/healthz` page has the accessible, pausable 30-second refresh defined by PART 12 → "Refresh contract". Without JavaScript it exposes the manual `Refresh` link and never uses `<meta http-equiv="refresh">`. No other page-refresh polling is allowed.
 
 **Budget.** The shared features above total at most 600 lines; the whole `app.js` is at most 1,500 non-blank, non-comment lines. The lint counts them and fails above that. Each scoped file has its own budget of at most 300 non-blank, non-comment lines ("Scoped JavaScript files"). Over a budget means a feature on the "Never" list is in the file: move it, do not raise the number. The "Never in JavaScript" list applies to every JavaScript file of the project, scoped files included.
 
@@ -27153,7 +27153,7 @@ func RecoverMiddleware(next http.Handler) http.Handler {
 // themed error.tmpl itself fails to render, or a panic is recovered here.
 // It MUST NOT depend on the template engine, theme system, or any state
 // that could itself panic or fail — plain strings only.
-// It is the ONE page exempt from the shared page shell and chrome (PART 15 "Same chrome everywhere"):
+// It is the ONE page exempt from the shared page shell and chrome (PART 15 "Page Shell, Hubs and Uniformity"):
 // a constant with no header, footer, consent banner or theme, and no translation lookup (its text is fixed English, `http.StatusText` and "Home", because it runs when the template and i18n machinery itself failed), used only when the themed page cannot be
 // rendered. It is still valid HTML: a doctype, a title, one main and one h1, and a link home.
 func renderFallbackError(w http.ResponseWriter, r *http.Request, status int) {
@@ -29931,7 +29931,7 @@ func trackingScript(r *http.Request) template.HTML {
 
 ### Homepage Rendering (`/`)
 
-**The homepage is the project's front door: a lead block, then the sections IDEA.md declares, in order. Its layout is the project's choice; every visible block is drawn with catalog components or declared project components, never an unstyled block.** It renders the homepage content IDEA.md declares in `### Homepage` (PART 0 → "IDEA.md Required Layout"). Every block below is OPTIONAL except the lead's `<h1>`; a project uses the ones it needs, in this markup (class names exact, ids from the stable section and item ids):
+**The homepage is the project's front door: a lead block, then the sections IDEA.md declares, in order. Its layout is the project's choice; every visible block is drawn with catalog components or declared project components, never an unstyled block.** It renders the homepage content IDEA.md declares in `### Homepage` ("IDEA.md Required Layout"). Every block below is OPTIONAL except the lead's `<h1>`; a project uses the ones it needs, in this markup (class names exact, ids from the stable section and item ids):
 
 ```html
 <main id="main-content" class="site-main page-home">
@@ -46431,7 +46431,7 @@ Every `Setting` below is a key of the "Configuration Key Reference" (the full do
 | `limit.rate.write.requests` | Number | `10` | No | Write (POST/PUT/PATCH/DELETE) requests per window, per IP |
 | `limit.rate.health.requests` | Number | `120` | No | Health/status requests per window, per IP |
 | `limit.rate.per_client_max` | Number | `240` | No | Absolute ceiling across all endpoint types per client identity (per IP anonymous, per token authenticated) |
-| `web.cors` | Text | `*` | No | The ONE CORS setting (PART 16 "CORS"): `*` (the default: allow all origins, nothing narrows it), a comma-separated list of origins, or empty to disable CORS. There is no separate enable switch or methods setting: the allowed methods are those of the matched route |
+| `web.cors` | Text | `*` | No | The ONE CORS setting (PART 15 "CORS Allow-list Resolution Order"): `*` (the default: allow all origins, nothing narrows it), a comma-separated list of origins, or empty to disable CORS. There is no separate enable switch or methods setting: the allowed methods are those of the matched route |
 | `web.hsts.max_age` | Duration | `63072000` (seconds; 2 years) | No | HSTS max age in seconds; `0` disables HSTS and the page shows the startup warning, below `31536000` makes the site preload-ineligible |
 
 #### Account Lockout Section
@@ -47318,7 +47318,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 
 ## Settled Rules Checklist
 
-- [ ] JavaScript is `static/js/app.js` plus declared scoped files only; live-updating features use EventSource or their documented WebSocket instead of polling. The only timed page refreshes are the Logs page's own auto-refresh (PART 17) and `/server/healthz` under PART 15 → "Refresh contract"; without JavaScript it has a manual `Refresh` link. The service-worker update check only revalidates `/sw.js`.
+- [ ] JavaScript is `static/js/app.js` plus declared scoped files only; live-updating features use EventSource or their documented WebSocket instead of polling. The only timed page refreshes are the Logs page's own auto-refresh (PART 17) and `/server/healthz` under PART 12 → "Refresh contract"; without JavaScript it has a manual `Refresh` link. The service-worker update check only revalidates `/sw.js`.
 - [ ] Log files carry no decoration; a configured format keeps its own punctuation; `Server-Timing` is sent in debug mode only (never when the project turns it off, "Project-Defined Values")
 - [ ] `Auto-Submitted` is `auto-generated` on notifications and system email (a Sieve notification excepted), `auto-replied` on a direct answer to a received email, `auto-notified` (never `auto-generated`) on a Sieve notification of a project that implements Sieve, never `auto-generated` on a DSN or MDN
 - [ ] A staged update carries the version selector `{project_name}.new.version`, deleted at the swap, on failure and before a new staging
