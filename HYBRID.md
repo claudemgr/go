@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310902
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310909
 
 **Name**: {project_name}
 
@@ -5429,7 +5429,7 @@ These values are constants in code, never settings. A key of this name in a conf
   5. **Reset the database**, when it is stale: remove the application's cache keys (an unreachable cache is one WARN), then drop every table of the application, on the primary, dependent tables first and `server_state` last, so an interrupted drop runs again. The database itself, and tables that are not the application's, stay.
   6. **Wipe the directories**, when the node's store is stale, and only after step 5 has succeeded where it applies (on any failure in step 5 nothing is deleted). The connection settings are kept, so the next run uses the same database. In exactly this order:
      1. Rewrite `secrets.yml`, then `server.yml`, each atomically, holding only the connection keys (`db.*` and `db.cache.*`) that step 2 read from any of the files, as they are written there (`${NAME}` references stay references), and in `server.yml` `server.template_version: 0`.
-     2. Delete everything else in the config, data, database, cache, log and backup directories, `server.d/`, backups and mirror or sync state included. **Kept, when they exist:** those two files, `{config_dir}/ssl/`, the `tor/` and `i2p/` directories of the config and data directories, and the audit log (`audit.log`, its `.anchor` and `{log_dir}/audit/`). A symbolic link found inside a tree is removed and never followed. An app path that is itself a link ("Symlinked App Paths") keeps its link: in a linked directory only the files and directories this specification gives that directory are deleted, anything else stays and is named in one WARN; a linked database file has its target and journal files deleted; a linked `server.yml` or `secrets.yml` is rewritten in the target's directory. Only directories the application owns are wiped (\"Path Checks\"): a configured data, cache, log, database or backup path outside the app-owned tree is left untouched and named in one WARN.
+     2. Delete everything else in the config, data, database, cache, log and backup directories, `server.d/`, backups and mirror or sync state included. **Kept, when they exist:** those two files, `{config_dir}/ssl/`, the `tor/` and `i2p/` directories of the config and data directories, and the audit log (`audit.log`, its `.anchor` and `{log_dir}/audit/`). A symbolic link found inside a tree is removed and never followed. An app path that is itself a link ("Symlinked App Paths") keeps its link: in a linked directory only the files and directories this specification gives that directory are deleted, anything else stays and is named in one WARN; a linked database file has its target and journal files deleted; a linked `server.yml` or `secrets.yml` is rewritten in the target's directory. Only directories the application owns are wiped ("Path Checks"): a configured data, cache, log, database or backup path outside the app-owned tree is left untouched and named in one WARN.
      3. Remove `server.template_version` from `server.yml`, atomically. Until this last write the old record stands, so an interrupted wipe runs again with the settings intact.
   7. **Continue as normal.** Close every connection, discard the loaded configuration, log one WARN naming the recorded and required versions, and go on with the next startup step. Nothing after step 0 knows that a reset happened: it is an ordinary first run whose database connection is already configured, and the operator sets the rest up again.
 - **A database connected later is checked the same way.** With `app_reset` set, whenever the server connects to a database that holds the application's tables and whose record is missing or older than the cutoff (setup, a changed `db.url`), step 5 runs on it before the schema step.
@@ -8414,7 +8414,7 @@ Default config: /etc/apimgr/jokes/  # Hardcoded project name
 
 ## Flag Parsing (Server Binary)
 
-**Never hand-roll argument parsing** (no manual `switch`/`os.Args` loops for the primary flag set — see `go_conventions.md` § CLI Flags). The server binary is single-command (it starts the server; it has no subcommands), so it uses the stdlib `flag` package. `cobra`/`viper` (listed under "Common Go Modules") are for the multi-command client CLI binary — see the Client section below — not the server.
+**Never hand-roll argument parsing** (no manual `switch`/`os.Args` loops for the primary flag set — see `go_conventions.md` § CLI Flags). The server persona takes no subcommands; apart from the project commands of "Project Commands", which use the command parser named there, the binary's own flags use the stdlib `flag` package. `cobra`/`viper` (listed under "Common Go Modules") are for the multi-command client CLI binary — see the Client section below — not the server.
 
 ```go
 func main() {
@@ -8627,7 +8627,7 @@ NO_COLOR=1 {project_name} --status --color=on | cat -v
 NO_COLOR=1 {project_name} --status | grep -E '✅|❌|⚠️|🚀'
 ```
 
-**THESE TOP-LEVEL SERVER COMMANDS CANNOT BE CHANGED. This is the complete top-level set:** a project never adds, renames or removes a top-level flag, and an unlisted flag (for example `--header`) is not allowed. **Modifiers** belong to the command they modify and do not extend the top-level set: `--include-ssl` and `--include-data` modify `--maintenance backup` (PART 22), and `--maintenance`, `--service` and `--update` take the subcommands and options shown in their own `--help`.
+**THESE TOP-LEVEL SERVER COMMANDS CANNOT BE CHANGED. This is the complete top-level set:** a project never adds, renames or removes a top-level flag (the commands and global flags `IDEA.md` declares under "Project Commands" are the one addition), and an unlisted flag (for example `--header`) is not allowed. **Modifiers** belong to the command they modify and do not extend the top-level set: `--include-ssl` and `--include-data` modify `--maintenance backup` (PART 22), and `--maintenance`, `--service` and `--update` take the subcommands and options shown in their own `--help`.
 
 ## Server Binary Commands
 
@@ -13019,14 +13019,42 @@ func printInit(shell, binaryName string) {
 }
 ```
 
+### Project Commands
+
+**The binary's own commands, such as `{project_name} search` or `{project_name} --dir {dir} restore {backup}`, exist only when `IDEA.md` declares them.** They are declared under `## Business logic`; a project with no commands has no section. The AI never invents, renames or removes one.
+
+```markdown
 ### Commands
 
-**Project commands work alongside the binary's own flags.** No standard commands required.
+| Command | Arguments | Flags | Description |
+|---------|-----------|-------|-------------|
+| `search` | `<query>` | `--limit {n}=20` | Search the entries |
+| `ls` | `[path]` | `--sort {name\|size}=name` | List entries |
+| `remote add` | `<name> <url>` | `--force` | Add a remote |
+| `restore` | `<backup>` | - | Restore a backup |
 
-Example commands (project-dependent):
-- `create`, `get`, `list`, `delete` (pastebin)
-- `lookup`, `search`, `nearby` (airports)
-- `random`, `search` (quotes)
+### Global flags
+
+| Flag | Value | Default | Config key | Description |
+|------|-------|---------|------------|-------------|
+| `--dir` | `{dir}` | current directory | `defaults.dir` | Work in this directory |
+```
+
+| Part | Rule |
+|------|------|
+| **Command** | Lowercase words with hyphens; a space makes a nested command (`remote add`). No aliases unless the table lists them |
+| **Arguments** | `<name>` is required, `[name]` is optional, `...` after the name takes several; `--` ends flag parsing |
+| **Flags** | Long form only (`--name value` and `--name=value`); `{a\|b}` lists the allowed values; `=x` is the default; a flag with no value is boolean and takes every truthy and falsey value |
+| **Global flags** | Declared by the project, valid before or after the command. A flag with a stored default names its config key, `defaults.{flag}` |
+| **Built-in names** | No project command or flag reuses a built-in name. The built-in flags and `--server`, `--service`, `--maintenance` and `--update` keep their meaning and are never redefined. |
+| **Order** | `{project_name} [global flags] [command [command flags] [arguments]]`; with no command the binary behaves as this specification says for no arguments |
+| **Errors** | An unknown command or flag, a missing argument or a bad value is a usage error: the message names it, shows the command's help and exits `2`. A failed command exits `1` |
+| **Help** | `--help` lists the commands with their descriptions; `{command} --help` shows that command's arguments, flags and defaults, and never needs privileges |
+| **Completion and man page** | Every command and flag is in the shell completions and the man page |
+| **Text** | Descriptions and messages use translation keys; command and flag names are never translated |
+| **Output** | Follows the color, `NO_COLOR` and TTY rules; machine-readable output goes to stdout and messages to stderr |
+| **Implementation** | `cobra` with `pflag`, never hand-rolled parsing; each command is one handler that calls the same service code the GUI and TUI use, never a second implementation |
+| **Tests** | Each command has tests for success, a usage error and a failure, and for `--help` |
 
 **Notes:**
 - Version and help are FLAGS (`--version`/`-v`, `--help`/`-h`), NOT commands
@@ -32095,7 +32123,7 @@ With `max_backups: 1` the previous full also stays on disk until the next run, b
 
 ### CLI Commands
 
-These are `--maintenance` verbs: the server binary has no top-level subcommands and its top-level flag set is closed (PART 8), so the scheduler commands use the same dispatch, authorization and exit codes as every other `--maintenance` verb.
+These are `--maintenance` verbs: the server persona has no subcommands of its own and its built-in flag set is closed (PART 8), so the scheduler commands use the same dispatch, authorization and exit codes as every other `--maintenance` verb.
 
 | Command | Description |
 |---------|-------------|
