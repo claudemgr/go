@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310920
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310932
 
 **Name**: {project_name}
 
@@ -953,7 +953,7 @@ If migration would require breaking a released public contract (flag, route, con
 
 **When AI is unsure:** read the current owning rules, resolve conflicts through the documented authority hierarchy and HYBRID type scope, and research uncertain external facts. Ask only when a project-specific behavior choice remains undefined.
 
-**Migration checklist:** CLI flags preserved · directory structure aligned · configuration compatible or shimmed · code patterns consistent with PART 3 · Docker build updated to PART 6.
+**Migration checklist:** CLI flags preserved · directory structure aligned · configuration rewritten to the current keys · code patterns consistent with PART 3 · Docker build updated to PART 6.
 
 **Final migration verification:** rebuild in-container, run the full test suite in-container, smoke-test the binary in Incus in both app mode and server mode.
 
@@ -2308,7 +2308,7 @@ require modernc.org/sqlite {version}
 
 **Self-hosted sqld.** sqld answers queries over plain HTTP by default, so a self-hosted target uses one of two forms. (1) `https://`: sqld behind a TLS-terminating reverse proxy (or with its own TLS); the certificate is verified against the system trust store, which is where a private CA goes (there is no `db.tls.ca` in this template: libSQL trusts the system store only). (2) `http://`: a deliberately restricted local mode, accepted only when the host is loopback (`127.0.0.0/8`, `::1`) or a private address, where a host name counts only when EVERY address it resolves to is in those ranges (RFC 1918 and IPv6 unique-local `fc00::/7`); any other `http://` host is rejected at configuration validation with a clear error, so a credential never crosses a public network unencrypted. `libsql://` always means TLS.
 
-**libSQL token in a URL.** A libSQL URL that arrives with a token in its query (`authToken`, `auth_token` or `jwt`, for example from `DATABASE_URL` or an older `server.yml`) is normalized when the configuration is loaded: the value moves to `db.token` in `secrets.yml` (when that key is empty; a different existing token wins and the URL's copy is dropped with one warning that names the key, never the value), and the parameter is removed from the saved URL. The token never appears in a log, an error or the admin panel. **Private CA:** the pure-Go driver has no per-connection trust setting, so this template defines no database CA key (`db.cache.tls.ca` is the cache's key and is unaffected): a self-hosted sqld behind a private CA needs that CA in the host's system trust store, and a `db.tls.ca` found for a libSQL database is an unknown key, ignored with the one warning of "Unset, empty and invalid values".
+**libSQL token in a URL.** A libSQL URL that arrives with a token in its query (`authToken`, `auth_token` or `jwt`, for example from `DATABASE_URL` or a `db.url` the operator wrote) is normalized when the configuration is loaded: the value moves to `db.token` in `secrets.yml` (when that key is empty; a different existing token wins and the URL's copy is dropped with one warning that names the key, never the value), and the parameter is removed from the saved URL. The token never appears in a log, an error or the admin panel. **Private CA:** the pure-Go driver has no per-connection trust setting, so this template defines no database CA key (`db.cache.tls.ca` is the cache's key and is unaffected): a self-hosted sqld behind a private CA needs that CA in the host's system trust store, and a `db.tls.ca` found for a libSQL database is an unknown key, ignored with the one warning of "Unset, empty and invalid values".
 
 **Configuration:**
 ```yaml
@@ -5399,7 +5399,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 **This specification carries no migrations.** There is no legacy key name, legacy column, legacy table or renamed-file upgrade, and none is added until the user declares that migrations start at a named specification version.
 
-- **Existing migrations are removed.** A project that carries migration code deletes all of it: migration files, directories, tools and commands; data conversions and backfills; handling of legacy keys, columns, tables, paths and formats; table rebuilds and their snapshots; and the tests and documentation for them. Every table is written in its final form in its `CREATE TABLE` statement and every key under its current name. A guarded `ADD COLUMN` stays only for a column added after the reset cutoff.
+- **Existing migrations are removed.** A project that carries migration code deletes all of it: migration files, directories, tools and commands; data conversions and backfills; handling of legacy keys, columns, tables, paths and formats; table rebuilds and their snapshots; and the tests and documentation for them. Every table is written in its final form in its `CREATE TABLE` statement and every key under its current name. A column added after the reset cutoff is in that statement and also has a guarded `ADD COLUMN`, so an install at or above the cutoff gains it without a reset (PART 10); that is the only schema statement an existing table ever gets.
 - **Verifying an older password hash is not a migration.** A stored bcrypt hash is verified and replaced with Argon2id at the next successful sign-in, at every version and with migrations off (PART 11). It matters only for an install that is not reset; a reset install holds no old hash. New hashes are always Argon2id.
 - The title line of this specification ends with its version, `{major}.{minor}.{%Y%m%d%H%M}`.
 - The **reset cutoff** is `202612310712`. It moves only when a change to this specification alters a setting or the database schema. It is never later than the timestamp of the title line, so an install made from this version is never below it.
@@ -16048,8 +16048,6 @@ CREATE TABLE IF NOT EXISTS security_thanks (
     disclosed_on DATE NOT NULL
 );
 ```
-
-**Researcher-language schema upgrade:** If an existing `security_reports` table lacks `researcher_language`, add it as `VARCHAR(255) NOT NULL DEFAULT 'en'` in the idempotent schema transaction. Existing rows use `en` because their request language was not persisted; new rows store the canonical supported locale resolved at submission. This is additive and requires no table rebuild.
 
 **`contact_enc` is NOT NULL.** The researcher's email is a required field of the form, so every new row stores `contact_enc`. A a row of it whose `contact_enc` is NULL has no researcher address, so no acknowledgment or status email is sent for it and key rotation has no `contact_enc` to re-encrypt there (its `body_enc` is still re-encrypted).
 
@@ -37801,7 +37799,7 @@ This product has a default static application/server binary and, when IDEA.md de
 | Default static binaries (8-target matrix: linux/darwin/windows/freebsd × amd64/arm64) | `go build` with `CGO_ENABLED=0` + `GOOS`/`GOARCH` (see "Suggested CI Steps" below) | `release.yml` / `beta.yml` / `devel.yml` build job |
 | Optional GUI binaries (when IDEA.md declares GUI; Linux, macOS and Windows) | `go build -tags gui` with `CGO_ENABLED=0`; dynamically linked to the platform graphics loader | The same release build job |
 | Server-mode Docker image | `docker buildx build` against `docker/Dockerfile` | `docker.yml` |
-| Database migration check | Run migrations against a throwaway DB container before the image is tagged/pushed; fail the job on migration error (PART 10 → "Database") | `docker.yml` or a dedicated `migrate-check` job gating `build-standard` |
+| Database schema check | Run the startup schema step against a throwaway DB container, on an empty database and again on the result, before the image is tagged/pushed; fail the job on a schema error (PART 10 → "Database") | `docker.yml` or a dedicated `schema-check` job gating `build-standard` |
 
 The release job MUST NOT publish the Docker image (server-mode artifact) unless the default static binaries from the same commit/tag have passed `test` and `build`; when IDEA.md declares GUI, the GUI artifacts must pass those same gates. A commit that breaks server-mode startup or migrations is exactly as release-blocking as one that breaks the CLI/TUI or declared GUI build.
 
