@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612311001
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612311018
 
 **Name**: {project_name}
 
@@ -514,7 +514,7 @@ Every change is verified against ground truth before being reported as done — 
 | Security-sensitive change | Exercise the negative case (unauthenticated, malformed input, wrong token) |
 | Documentation/README | Diff rendered doc against the actual current behavior |
 | Frontend/web UI change | Load the affected page; verify light/dark themes, mobile-responsive layout, and that i18n keys resolve (PART 15, PART 26) |
-| Schema/migration change | Run migrations forward on a populated copy of the database in-container; confirm no data loss (PART 10) |
+| Schema change | Run the startup schema step on an empty database and again on the result, in-container; for a column added after the reset cutoff, run it on a populated copy and confirm no data loss (PART 10) |
 | Health/observability change | Hit `/server/healthz` and the metrics endpoint; confirm no sensitive data appears in the output (PART 12, PART 19) |
 | i18n change | Every locale file contains the new/changed key and the English base file stays complete (PART 26) |
 | Type/lint/build correctness | Run `go vet`, `go build`, and the project lint gate in-container |
@@ -916,7 +916,7 @@ Migrating an existing Go project (application-only, or server-only) onto the HYB
 | Public CLI flag names already released | Internal helper function names |
 | License (without explicit user decision) | Build tooling to match PART 6 |
 
-Migration preserves: existing route paths, existing config semantics, existing CLI flag contracts, existing data on disk/DB (schema migrations only, never silent data loss).
+Migration preserves: existing route paths, existing config semantics, existing CLI flag contracts, existing data on disk/DB is never silently lost, and no conversion code is written ("No Migrations").
 
 ### Migration Process
 
@@ -4491,6 +4491,7 @@ db:
 | `rate_limits` / `srv_rate_limits` | Rate limiting counters |
 | `audit_log` / `srv_audit_log` | Config changes, request log, and security events |
 | `app_secrets` / `srv_app_secrets` | Generated secrets and rotation rows |
+| `server_state` / `srv_server_state` | Persistent non-secret server state, such as `template_version` |
 | `learned_origins` / `srv_learned_origins` | Trusted-proxy origins used by CORS and CSP |
 | `scheduler_tasks` / `srv_scheduler_tasks` | Scheduled task definitions |
 | `scheduler_history` / `srv_scheduler_history` | Task execution history |
@@ -5401,6 +5402,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 - **Existing migrations are removed.** A project that carries migration code deletes all of it: migration files, directories, tools and commands; data conversions and backfills; handling of legacy keys, columns, tables, paths and formats; table rebuilds and their snapshots; and the tests and documentation for them. Every table is written in its final form in its `CREATE TABLE` statement and every key under its current name. A column added after the reset cutoff is in that statement and also has a guarded `ADD COLUMN`, so an install at or above the cutoff gains it without a reset (PART 10); that is the only schema statement an existing table ever gets.
 - **Verifying an older password hash is not a migration.** A stored bcrypt hash is verified and replaced with Argon2id at the next successful sign-in, at every version and with migrations off (PART 11). It matters only for an install that is not reset; a reset install holds no old hash. New hashes are always Argon2id.
+- **Handling what an operator writes today is not a migration.** Moving a credential written in `server.yml` or a drop-in (a URL token included) into `secrets.yml`, and encrypting a credential written in plain text, are current features that run at every version ("Secrets File").
 - The title line of this specification ends with its version, `{major}.{minor}.{%Y%m%d%H%M}`.
 - The **reset cutoff** is `202612310712`. It moves only when a change to this specification alters a setting or the database schema. It is never later than the timestamp of the title line, so an install made from this version is never below it.
 - At first run the server records the title line's `%Y%m%d%H%M` as `server.template_version` in `server.yml` and in the `server_state` table of `server.db` (`srv_server_state` in a remote database).
@@ -5426,17 +5428,17 @@ These values are constants in code, never settings. A key of this name in a conf
   2. **Read the configuration, read-only.** `server.yml`, `server.d/`, `secrets.yml` and, when nothing is saved, the init-only `DATABASE_URL`, `DB_*`, `CACHE_URL` and `CACHE_*`, with `${NAME}` references expanded. Current key names only. Nothing is written, generated or defaulted to disk; the private-path rules apply to this read as to any other, and a permission they correct is the one change allowed. Step 0 is not a setup command, so the rule that setup never resets a configuration does not apply to it.
   3. **Connect to the database.** Open the database named by `db.url` or `db.driver`, with the TLS files the configuration names; without a remote database, open `server.db` read-only. When a configured remote database, the primary or any member, cannot be reached, delete nothing: startup continues into `maintenance` and the next start tries again.
   4. **Read the two records.** The database's, `server_state`, and the node's own, `server.template_version` in its `server.yml`. An install that has run has a record or a database (the local mirror counts); a configuration written by hand for a first start has neither and is never wiped. A store is **stale** when its record is missing or older than the cutoff. When neither is stale, close the connections and go to normal startup.
-  5. **Reset the database**, when it is stale: remove the application's cache keys (an unreachable cache is one WARN), then drop every table of the application, on the primary, dependent tables first and `server_state` last, so an interrupted drop runs again. On a remote database the database itself, and tables that are not the application's, stay. A SQLite database is a set of application-owned files: step 6 deletes the database directory, so none of them, nor anything in them, survives.
+  5. **Reset the database**, when it is stale: remove the application's cache keys (an unreachable cache is one WARN), then drop every table of the application, on the primary, dependent tables first and `server_state` last, so an interrupted drop runs again. On a remote database the database itself, and tables that are not the application's, stay. A SQLite database is reset by this same drop, wherever its file is; step 6 then also deletes the files that lie inside application-owned directories.
   6. **Wipe the directories**, when the node's store is stale, and only after step 5 has succeeded where it applies (on any failure in step 5 nothing is deleted). The connection settings are kept, so the next run uses the same database. In exactly this order:
      1. Rewrite `secrets.yml`, then `server.yml`, each atomically, holding only the connection keys (`db.*` and `db.cache.*`) that step 2 read from any of the files, as they are written there (`${NAME}` references stay references), and in `server.yml` `server.template_version: 0`.
-     2. Delete everything else in the config, data, database, cache, log and backup directories, `server.d/`, backups and mirror or sync state included. **Kept, when they exist:** those two files, `{config_dir}/ssl/`, the `tor/` and `i2p/` directories of the config and data directories, and the audit log (`audit.log`, its `.anchor` and `{log_dir}/audit/`). A symbolic link found inside a tree is removed and never followed. An app path that is itself a link ("Symlinked App Paths") keeps its link: in a linked directory only the files and directories this specification gives that directory are deleted, anything else stays and is named in one WARN; a linked database file has its target and journal files deleted; a linked `server.yml` or `secrets.yml` is rewritten in the target's directory. Only directories the application owns are wiped ("Path Checks"): a configured data, cache, log, database or backup path outside the app-owned tree is left untouched and named in one WARN.
+     2. Delete everything else in the config, data, database, cache, log and backup directories, `server.d/`, backups and mirror or sync state included. **Kept, when they exist:** those two files, `{config_dir}/ssl/`, the `tor/` and `i2p/` directories of the config and data directories, and the audit log (`audit.log`, its `.anchor` and `{log_dir}/audit/`). A symbolic link found inside a tree is removed and never followed. An app path that is itself a link ("Symlinked App Paths") keeps its link: in a linked directory only the files and directories this specification gives that directory are deleted, anything else stays and is named in one WARN; a linked database file has its target and journal files deleted; a linked `server.yml` or `secrets.yml` is rewritten in the target's directory. Only directories the application owns are wiped ("Path Checks"): a configured data, cache, log, database or backup path outside the app-owned tree (a configured value, unlike a symlink at an app path) is left untouched by this step (an external database's application tables were already dropped in step 5) and named in one WARN.
      3. Remove `server.template_version` from `server.yml`, atomically. Until this last write the old record stands, so an interrupted wipe runs again with the settings intact.
   7. **Continue as normal.** Close every connection, discard the loaded configuration, log one WARN naming the recorded and required versions, and go on with the next startup step. Nothing after step 0 knows that a reset happened: it is an ordinary first run whose database connection is already configured, and the operator sets the rest up again.
 - **A database connected later is checked the same way.** With `app_reset` set, whenever the server connects to a database that holds the application's tables and whose record is missing or older than the cutoff (setup, a changed `db.url`), step 5 runs on it before the schema step.
 - An install at or after the cutoff is never reset.
 - **The reset is destructive and asks for no confirmation.** When `SPEC.md` turns it on, it overrides the confirmation rules for destructive actions. The project's README and documentation say so plainly: what is deleted, what is kept, and that there is no backup to restore afterwards.
 - **A newer reset cutoff also regenerates the project's Markdown.** The AI reads and does everything in PARTS 0–4 again: every Markdown file this specification has the project generate (loaders, `.claude/rules/`, README, license notices) is regenerated from the current `AI.md`, and generated rules and files it no longer defines are removed; a hand-written document is brought up to date, not deleted. `AI.md` is never changed by this. `IDEA.md` is not regenerated but is updated wherever it relies on a rule, key, name or feature of an older `AI.md`, without changing the product it describes. `SPEC.md` is checked against the current `AI.md`: an entry that is now covered or contradicted is removed or corrected. `TODO.AI.md` keeps only items that still apply. The regenerated `CLAUDE.md` records the cutoff, so this happens once per cutoff.
-- Changing the database type and moving an existing code base onto this specification are features, not migrations, and keep their own procedures. The database-type switch (SQLite to remote, remote to SQLite, the export when a node leaves) copies rows between databases that both have the current schema; it never converts an older schema, and a reset below the cutoff happens before it. So is moving a hand-written credential (a URL token included) into `secrets.yml`.
+- Changing the database type and moving an existing code base onto this specification are features, not migrations, and keep their own procedures. The database-type switch (SQLite to remote, remote to SQLite, the export when a node leaves) copies rows between databases that both have the current schema; it never converts an older schema, and a reset below the cutoff happens before it.
 
 **Scheduler tasks.** A built-in task an operator may turn off has the keys `scheduler.{id}.enabled` and, where listed, `scheduler.{id}.schedule`; every other built-in task has no key. A project task `scheduler.{id}` declared in IDEA.md has `enabled` and `schedule`. A task's deadline is the smaller of 1 hour and half the gap between runs ("Task deadline"); the lock lease is twice that with a 10-minute minimum ("Task Locking"). Backup retention lives only in `backup.retention`. A task's description is built-in metadata, never a key.
 
@@ -8946,7 +8948,7 @@ PHASE 5: Server startup (actual server start)
     ├─ Run CREATE TABLE IF NOT EXISTS for all tables of each database
     ├─ Run the schema step
     ├─ Verify database integrity
-    └─ ANY failure above (connect, create, schema, integrity): log ONE error, mark the `database` check `error`, enter `maintenance` (a remote database with a synced local mirror: `degraded` on the mirror, PART 8) and CONTINUE with the next steps so the listener starts and the health endpoint answers; work that needs the database (loading task state) waits until self-healing reconnects (PART 5), and self-healing also re-runs a migration that failed; never exit ("Startup Never Fails")
+    └─ ANY failure above (connect, create, schema, integrity): log ONE error, mark the `database` check `error`, enter `maintenance` (a remote database with a synced local mirror: `degraded` on the mirror, PART 8) and CONTINUE with the next steps so the listener starts and the health endpoint answers; work that needs the database (loading task state) waits until self-healing reconnects (PART 5), and self-healing also re-runs a schema step that failed; never exit ("Startup Never Fails")
 
 16. Start scheduler (see PART 17 for full task list):
     ├─ Initialize background task scheduler
@@ -14391,7 +14393,7 @@ func isColumnExistsError(err error) bool {
 | SQLite | ✓ Native support | Ignore the `duplicate column name` error |
 | libsql | ✓ Same statement over the remote connection | Same statement; the `duplicate column name` error is ignored |
 
-libSQL is SQLite-compatible, and neither it nor SQLite has an `IF NOT EXISTS` form for a column, so the column-add procedure is the same on both: run the plain `ALTER TABLE ... ADD COLUMN`, treat the `duplicate column name` error as success, and, on any other error, log one error and continue in degraded maintenance mode; never exit solely because a schema migration failed. Table and index statements use `IF NOT EXISTS` on both. On libsql the table and index names carry the `srv_` prefix ("Table names").
+libSQL is SQLite-compatible, and neither it nor SQLite has an `IF NOT EXISTS` form for a column, so the column-add procedure is the same on both: run the plain `ALTER TABLE ... ADD COLUMN`, treat the `duplicate column name` error as success, and, on any other error, log one error and continue in degraded maintenance mode; never exit solely because the schema step failed. Table and index statements use `IF NOT EXISTS` on both. On libsql the table and index names carry the `srv_` prefix ("Table names").
 
 **Cross-database compatible:**
 ```go
@@ -14494,7 +14496,7 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 | Busy wait | `busy_timeout=10000` (10 s) on EVERY connection, set through the DSN so the pool applies it to each new connection |
 | Two handles | `writeDB`: `SetMaxOpenConns(1)`, `SetMaxIdleConns(1)`, no connection lifetime, `_txlock=immediate` (every transaction starts with `BEGIN IMMEDIATE`, so the write lock is taken up front and a busy wait is honored). `readDB`: `SetMaxOpenConns(pool.max_open)`, `query_only(1)`. Only the store layer sees the handles; it exposes `Write(ctx, fn)` and `Read(ctx, fn func(ReadQuerier) error)`, where `ReadQuerier` exposes query methods but never the raw `*sql.DB`, so consumers cannot pick the wrong handle |
 | Writes only through `Write` | Every INSERT, UPDATE, DELETE, DDL and every transaction that may write goes through `Write`. A read-then-write flow runs entirely inside ONE `Write` transaction; it never reads on `readDB` and then writes |
-| Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `Write` defaults to a 10 s context deadline; only schema migrations and the other explicitly documented 5-minute atomic operations call `WriteWithTimeout(ctx, 5*time.Minute, fn)`, which uses the same writer and retry path. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
+| Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `Write` defaults to a 10 s context deadline; only the startup schema step and the other explicitly documented 5-minute atomic operations call `WriteWithTimeout(ctx, 5*time.Minute, fn)`, which uses the same writer and retry path. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
 | Rows are closed first | Rows from a query are fully read and closed before a write in the same flow: collect the ids, close, then write. A cursor held open across a write is a defect |
 | Batches | Cleanup, retention, audit purge and import work in batches of at most 500 rows per transaction, with a short yield between batches (the scheduler tasks of PART 19). `VACUUM` runs only from a maintenance task on the write handle, never inside a transaction and never during a request |
 | Hot counters | Rate-limit counters, request metrics, session `last_used` and other per-request bookkeeping are NOT written per request. They live in memory and one goroutine flushes them every 30 s and on shutdown, in one transaction per database file (a single transaction cannot span `server.db` and `users.db`): a failed flush of one file leaves its counters in memory for the next flush and never blocks or rolls back the other. `last_used` (a token's `last_used_at`, and a session's where the template has sessions) is updated only when the stored value is older than 60 seconds and then reaches the database with the next flush, so a token or session is written at most once a minute |
@@ -14537,7 +14539,7 @@ func (s *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 }
 
 // WriteWithTimeout uses the same serialized writer and busy retry path with an explicit deadline.
-// Only schema migrations and the other documented long atomic operations use the five-minute value.
+// Only the startup schema step and the other documented long atomic operations use the five-minute value.
 func (s *Store) WriteWithTimeout(ctx context.Context, timeout time.Duration, fn func(*sql.Tx) error) error {
     ctx, cancel := context.WithTimeout(ctx, timeout)
     defer cancel()
@@ -14589,9 +14591,9 @@ func isBusy(err error) bool {
 | Simple SELECT | 5 seconds | Fast reads |
 | Complex SELECT (JOIN) | 15 seconds | More processing |
 | INSERT/UPDATE/DELETE | 10 seconds | Write operations |
-| Transactions (multi-statement) | 30 seconds | Bounds the whole `BeginTx`...`Commit`/`Rollback` span, not per-statement. On SQLite, ordinary writes use the 10-second default; schema migrations and other explicitly documented long atomic operations use `WriteWithTimeout` with a 5-minute deadline. The 30-second value applies to other remote-driver transactions |
+| Transactions (multi-statement) | 30 seconds | Bounds the whole `BeginTx`...`Commit`/`Rollback` span, not per-statement. On SQLite, ordinary writes use the 10-second default; the startup schema step and other explicitly documented long atomic operations use `WriteWithTimeout` with a 5-minute deadline. The 30-second value applies to other remote-driver transactions |
 | Bulk operations | 60 seconds | Large data sets |
-| Migrations | 5 minutes | Schema changes; on SQLite, call `WriteWithTimeout` with the 5-minute duration, overriding the ordinary 10-second write default while keeping the same serialized writer, retry, and transaction behavior |
+| Schema step | 5 minutes | Schema changes; on SQLite, call `WriteWithTimeout` with the 5-minute duration, overriding the ordinary 10-second write default while keeping the same serialized writer, retry, and transaction behavior |
 | Reports | 2 minutes | Aggregations |
 
 ### Implementation
@@ -31627,7 +31629,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 
 | Event | Fires when | Not fired for |
 |-------|-----------|---------------|
-| `startup` | Once per process start, after migrations, listener binding and the privilege drop have completed (the same moment as the "ready" log line) | Config hot-reloads, which are the separate "Config reloaded" event |
+| `startup` | Once per process start, after the schema step, listener binding and the privilege drop have completed (the same moment as the "ready" log line) | Config hot-reloads, which are the separate "Config reloaded" event |
 | `shutdown` | Once when a graceful shutdown (`SIGTERM`, `SIGINT`, `--service stop`, or the restart after an update) has finished draining connections | Crashes and `SIGKILL`, because nothing can send mail then |
 
 - **Defaults:** neither `startup` nor `shutdown` is listed in `notify.email.events` by default. Every occurrence is always logged at INFO whatever the list says.
@@ -35679,9 +35681,11 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 | Volume mounts | `$PROJECT_TMP_DIR/runs/{run-id}/volumes/` |
 | Test databases | In temp directory, never project |
 
-**The project directory is for SOURCE CODE ONLY. All runtime/test data goes to the OS temp directory.** A toolchain container may mount the checkout read-only to read and compile source. Commands that produce build/test output or runtime data write only under the project temp directory; a command that must modify source operates on a temporary source copy there. Never use a writable checkout bind mount for testing.
+**The project directory is for SOURCE CODE ONLY. All runtime/test data goes to the OS temp directory.** A toolchain container may mount the checkout read-only to read and compile source. Commands that produce build/test output or runtime data write only under the project temp directory; a command that must modify source operates on a temporary source copy there. No test writes into the checkout.
 
-**The checkout contains source and explicitly declared generated source snapshots, never disposable build/test output.** Local Make targets write build binaries and release outputs to the single stable language output paths under `$PROJECT_TMP_DIR` (`go/bin` and `go/release`, or `rust/bin` and `rust/release`). Test coverage, logs, runtime data, and disposable output use a run directory under `$PROJECT_TMP_DIR/runs/`. Bind-mount these paths into build containers; do not write generated candidates into the checkout. Build, test, and provider checks generate candidates under the run directory and compare them with declared snapshots without rewriting tracked files. Only an intentional maintainer update may promote reviewed candidates to the documented source paths. CI may stage final artifacts in its ephemeral job workspace only when the provider's artifact uploader requires workspace-relative paths.
+**Declared writes into the checkout (the complete list):** `make build` and `make release` may write `go.mod` and `go.sum` (`go mod tidy`). An explicit formatter run (`go fmt`) also rewrites source. The Makefile's shared container mount is writable for these writes; every other output goes to the project temp directory.
+
+**The checkout contains source and explicitly declared generated source snapshots, never disposable build/test output.** Local Make targets write build binaries and release outputs to the single stable language output paths under `$PROJECT_TMP_DIR` (`go/bin` and `go/release`, or `rust/bin` and `rust/release`). Test coverage, logs, runtime data, and disposable output use a run directory under `$PROJECT_TMP_DIR/runs/`. Bind-mount these paths into build containers; do not write generated candidates into the checkout. Build, test, and provider checks generate candidates under the run directory and compare them with declared snapshots without rewriting tracked files (the declared writes above excepted). Only an intentional maintainer update may promote reviewed candidates to the documented source paths. CI may stage final artifacts in its ephemeral job workspace only when the provider's artifact uploader requires workspace-relative paths.
 
 ## AI Docker Compose Rules
 
@@ -36420,7 +36424,7 @@ verify_all_endpoints_tested
 
 | Spec element | Required test |
 |--------------|---------------|
-| Ordered sequence (startup and shutdown sequences, setup wizard steps, migrations, privilege drop) | Assert the order, not only the end state. Example: the startup sequence sets directory ownership and permissions before it drops privileges; a start that drops privileges first fails the test (the unprivileged process cannot write its own directories). A unit test records the named steps with fakes (no real `chown` or `setuid`); the binary test starts as root in a container and asserts that the service user owns and can write every directory |
+| Ordered sequence (startup and shutdown sequences, setup wizard steps, schema step, privilege drop) | Assert the order, not only the end state. Example: the startup sequence sets directory ownership and permissions before it drops privileges; a start that drops privileges first fails the test (the unprivileged process cannot write its own directories). A unit test records the named steps with fakes (no real `chown` or `setuid`); the binary test starts as root in a container and asserts that the service user owns and can write every directory |
 | Checklist item (`□`, `- [ ]`) that describes observable behavior | One test per item that fails when the item is violated; an item no test can observe (wording, documentation) is checked in review |
 | MUST / NEVER rule | A positive and a negative test (a POST-only action rejects any other method; a value that must never be logged never appears in the log) |
 | Defined error, status, exit code or message | A test that triggers it and asserts the exact code and message |
@@ -36449,7 +36453,7 @@ verify_all_endpoints_tested
 | Priority | What to test | Why |
 |----------|-------------|-----|
 | **Always** | Auth, token validation, error paths | Security-critical; bugs here are severe |
-| **Always** | DB queries, schema init, migrations | Data integrity |
+| **Always** | DB queries, the startup schema step | Data integrity |
 | **Always** | API handlers, request parsing | Public contract |
 | **Best effort** | Simple getters, logging, fmt output | Low risk, high cost to mock |
 | **Skip** | Third-party library internals | Not your code |
