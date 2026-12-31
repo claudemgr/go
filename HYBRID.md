@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310943
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310949
 
 **Name**: {project_name}
 
@@ -149,7 +149,7 @@ IDEA.md is the project PLAN. AI.md (this file) is the authoritative template bas
 | **IDEA.md** | PROJECT PLAN - must follow AI.md | Features change, project variables change |
 
 **Rule hierarchy:** SPEC.md > AI.md > any global tool configuration (`~/.claude/`, `~/.codex/`, `~/.agents/` and the like). If SPEC.md and AI.md conflict, SPEC.md wins — that is its purpose.
-**No SPEC.md (or an empty one):** AI.md alone is the authority — nothing overrides it. SPEC.md exists only to record a project rule that must differ from the template, or the technical contract of an IDEA.md feature that the template does not define (it then adds to the baseline and never loosens it); it never edits AI.md, and it is never created just to log an AI.md defect. A SPEC.md rule may override any template rule, mandatory ones included, but only a rule that the project plan or the user explicitly put there: an AI never creates or edits SPEC.md to work around a template rule.
+**No SPEC.md (or an empty one):** AI.md alone is the authority — nothing overrides it. SPEC.md exists only to record a project rule that must differ from the template, or the technical contract of an IDEA.md feature that the template does not define (it then adds to the baseline and never loosens it); it never edits AI.md, and it is never created just to log an AI.md defect. A SPEC.md rule may override any template rule, mandatory ones included, but only a rule that the project plan or the user explicitly put there: an AI never creates or edits SPEC.md to work around a template rule (the `## App reset` override under "No Migrations" is not a workaround: this template itself orders it).
 **Rule:** If AI.md and IDEA.md conflict, AI.md wins. Fix IDEA.md (procedure: PART 0 → "IDEA.md Alignment (WHAT vs HOW)").
 
 ## IDEA.md Is the WHAT, AI.md Is the HOW
@@ -5426,7 +5426,7 @@ These values are constants in code, never settings. A key of this name in a conf
   2. **Read the configuration, read-only.** `server.yml`, `server.d/`, `secrets.yml` and, when nothing is saved, the init-only `DATABASE_URL`, `DB_*`, `CACHE_URL` and `CACHE_*`, with `${NAME}` references expanded. Current key names only. Nothing is written, generated or defaulted to disk; the private-path rules apply to this read as to any other, and a permission they correct is the one change allowed. Step 0 is not a setup command, so the rule that setup never resets a configuration does not apply to it.
   3. **Connect to the database.** Open the database named by `db.url` or `db.driver`, with the TLS files the configuration names; without a remote database, open `server.db` read-only. When a configured remote database, the primary or any member, cannot be reached, delete nothing: startup continues into `maintenance` and the next start tries again.
   4. **Read the two records.** The database's, `server_state`, and the node's own, `server.template_version` in its `server.yml`. An install that has run has a record or a database (the local mirror counts); a configuration written by hand for a first start has neither and is never wiped. A store is **stale** when its record is missing or older than the cutoff. When neither is stale, close the connections and go to normal startup.
-  5. **Reset the database**, when it is stale: remove the application's cache keys (an unreachable cache is one WARN), then drop every table of the application, on the primary, dependent tables first and `server_state` last, so an interrupted drop runs again. The database itself, and tables that are not the application's, stay.
+  5. **Reset the database**, when it is stale: remove the application's cache keys (an unreachable cache is one WARN), then drop every table of the application, on the primary, dependent tables first and `server_state` last, so an interrupted drop runs again. On a remote database the database itself, and tables that are not the application's, stay. A SQLite database is a set of application-owned files: step 6 deletes the database directory, so none of them, nor anything in them, survives.
   6. **Wipe the directories**, when the node's store is stale, and only after step 5 has succeeded where it applies (on any failure in step 5 nothing is deleted). The connection settings are kept, so the next run uses the same database. In exactly this order:
      1. Rewrite `secrets.yml`, then `server.yml`, each atomically, holding only the connection keys (`db.*` and `db.cache.*`) that step 2 read from any of the files, as they are written there (`${NAME}` references stay references), and in `server.yml` `server.template_version: 0`.
      2. Delete everything else in the config, data, database, cache, log and backup directories, `server.d/`, backups and mirror or sync state included. **Kept, when they exist:** those two files, `{config_dir}/ssl/`, the `tor/` and `i2p/` directories of the config and data directories, and the audit log (`audit.log`, its `.anchor` and `{log_dir}/audit/`). A symbolic link found inside a tree is removed and never followed. An app path that is itself a link ("Symlinked App Paths") keeps its link: in a linked directory only the files and directories this specification gives that directory are deleted, anything else stays and is named in one WARN; a linked database file has its target and journal files deleted; a linked `server.yml` or `secrets.yml` is rewritten in the target's directory. Only directories the application owns are wiped ("Path Checks"): a configured data, cache, log, database or backup path outside the app-owned tree is left untouched and named in one WARN.
@@ -29191,7 +29191,7 @@ A `GET`, `HEAD` or `OPTIONS` request is never checked and never changes product 
 | Item | Rule | Why |
 |------|------|-----|
 | Name | `{project_name}_csrf` | Cookies are shared by every port of a host; a generic name is overwritten by the next app |
-| Attributes | `Path=/`, `SameSite=Lax`, no `Domain`, `Max-Age` 30 days (renewed when a page is served), not `HttpOnly` (scripts that send the header read it) | `Strict` is not sent when a visitor arrives from another site, which mints a new token and breaks forms already open |
+| Attributes | `Path=/`, `SameSite=Lax`, no `Domain`, `Max-Age` 30 days (renewed when a page is served), not `HttpOnly` (scripts that send the header read it) | This cookie only; session and credential cookies are `SameSite=Strict`. `Strict` here would not be sent when a visitor arrives from another site, which mints a new token and breaks forms already open |
 | `Secure` | Exactly when the request is HTTPS, as the trusted proxy headers report it; never a setting | A `Secure` cookie over HTTP is silently dropped |
 | Value | `{nonce}.{mac}`: 32 random bytes in unpadded base64url, then hex `HMAC-SHA256(csrf_token_secret, "csrf-v1|" + nonce)` | Stateless, checked in constant time |
 | Secret | The stored `csrf_token_secret`, shared by restarts and cluster nodes; the previous value is accepted during its grace period. Never generated per process | A per-process secret breaks every open form at restart |
@@ -31712,7 +31712,7 @@ notify:
 
 ## Operator Notification Preferences
 
-**No UI toggles — operator notification preferences ARE the config file. Per-event email switches are the flat keys `notify.email.events_{event}` (the key table and the example below); log output follows the global logging configuration.**
+**No UI toggles — operator notification preferences ARE the config file. Email events are the one list key `notify.email.events` (the key table and the example below); log output follows the global logging configuration.**
 
 ## Configuration
 
