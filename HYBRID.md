@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612311147
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612311211
 
 **Name**: {project_name}
 
@@ -4491,7 +4491,7 @@ db:
 | `rate_limits` / `srv_rate_limits` | Rate limiting counters |
 | `audit_log` / `srv_audit_log` | Config changes, request log, and security events |
 | `app_secrets` / `srv_app_secrets` | Generated secrets and rotation rows |
-| `server_state` / `srv_server_state` | Persistent non-secret server state, such as `template_version` |
+| `server_state` / `srv_server_state` | Persistent non-secret server state, such as `spec_version` |
 | `learned_origins` / `srv_learned_origins` | Trusted-proxy origins used by CORS and CSP |
 | `scheduler_tasks` / `srv_scheduler_tasks` | Scheduled task definitions |
 | `scheduler_history` / `srv_scheduler_history` | Task execution history |
@@ -5293,7 +5293,7 @@ The server writes these beside the settings. They are never edited by hand, neve
 
 | Key | File | What it records |
 |-----|------|-----------------|
-| `server.template_version` | `server.yml` and `server.db` | The `%Y%m%d%H%M` of this specification the install was set up with ("No Migrations") |
+| `server.spec_version` | `server.yml` and `server.db` | The `%Y%m%d%H%M` of this specification the install was set up with ("No Migrations") |
 | `security.encryption_key_version` | `secrets.yml` | Version of the at-rest key, raised by each rotation |
 
 ### Project-Defined Values
@@ -5320,7 +5320,7 @@ These depend on what the application is, not where it runs. They are constants i
 
 ### server.yml Examples
 
-Real deployments set a handful of keys; everything else keeps the defaults above. Each example is the complete `server.yml` of that deployment; the server adds `server.template_version` itself.
+Real deployments set a handful of keys; everything else keeps the defaults above. Each example is the complete `server.yml` of that deployment; the server adds `server.spec_version` itself.
 
 **Single host behind a reverse proxy (the common case):**
 
@@ -5405,8 +5405,8 @@ These values are constants in code, never settings. A key of this name in a conf
 - **Verifying an older password hash is not a migration.** A stored bcrypt hash is verified and replaced with Argon2id at the next successful sign-in, at every version and with migrations off (PART 11). It matters only for an install that is not reset; a reset install holds no old hash. New hashes are always Argon2id.
 - **Handling what an operator writes today is not a migration.** Moving a credential written in `server.yml` or a drop-in (a URL token included) into `secrets.yml`, and encrypting a credential written in plain text, are current features that run at every version ("Secrets File").
 - The title line of this specification ends with its version, `{major}.{minor}.{%Y%m%d%H%M}`.
-- The **reset cutoff** is `202612310712`. It moves only when a change to this specification alters a setting or the database schema. It is never later than the timestamp of the title line, so an install made from this version is never below it.
-- At first run the server records the title line's `%Y%m%d%H%M` as `server.template_version` in `server.yml` and in the `server_state` table of `server.db` (`srv_server_state` in a remote database).
+- The **reset cutoff** is `202612311211`. It moves only when a change to this specification alters a setting or the database schema. This specification's cutoff is never later than the timestamp of its title line, so an install made from this version is never below it; a project's `reset_cutoff` may be later, a future time included.
+- At first run the server records the title line's `%Y%m%d%H%M` as `server.spec_version` in `server.yml` and in the `server_state` table of `server.db` (`srv_server_state` in a remote database). The value is the build constant `{PROJECT_NAME}_SPEC_VERSION`, and a test fails when it disagrees with the title line of `AI.md`. A first run is a start that finds neither a record nor a database; it writes the record whether or not `app_reset` is on. An install that already exists gets a record written only by a reset, so with the reset off a missing or older record stays as it is and a later enabled reset still finds it.
 - **The reset is off unless `SPEC.md` turns it on (NON-NEGOTIABLE).** These rules delete data, so they apply to a project only when its `SPEC.md` holds this override, and never otherwise:
 
   ```markdown
@@ -5428,12 +5428,12 @@ These values are constants in code, never settings. A key of this name in a conf
   1. **Run context and paths.** Resolve root or user, container or host, and every app directory. When another instance of this server is running, stop here as a normal start does; nothing is touched.
   2. **Read the configuration, read-only.** `server.yml`, `server.d/`, `secrets.yml` and, when nothing is saved, the init-only `DATABASE_URL`, `DB_*`, `CACHE_URL` and `CACHE_*`, with `${NAME}` references expanded. Current key names only. Nothing is written, generated or defaulted to disk; the private-path rules apply to this read as to any other, and a permission they correct is the one change allowed. Step 0 is not a setup command, so the rule that setup never resets a configuration does not apply to it.
   3. **Connect to the database.** Open the database named by `db.url` or `db.driver`, with the TLS files the configuration names; without a remote database, open `server.db` read-only. When a configured remote database, the primary or any member, cannot be reached, delete nothing: startup continues into `maintenance` and the next start tries again.
-  4. **Read the two records.** The database's, `server_state`, and the node's own, `server.template_version` in its `server.yml`. An install that has run has a record or a database (the local mirror counts); a configuration written by hand for a first start has neither and is never wiped. A store is **stale** when its record is missing or older than the cutoff. When neither is stale, close the connections and go to normal startup.
+  4. **Read the two records.** The database's, `server_state`, and the node's own, `server.spec_version` in its `server.yml`. An install that has run has a record or a database (the local mirror counts); a configuration written by hand for a first start has neither and is never wiped. A store is **stale** when its record is missing or older than the cutoff. When neither is stale, close the connections and go to normal startup.
   5. **Reset the database**, when it is stale: remove the application's cache keys (an unreachable cache is one WARN), then drop every table of the application, on the primary, dependent tables first and `server_state` last, so an interrupted drop runs again. On a remote database the database itself, and tables that are not the application's, stay. A SQLite database is reset by this same drop, wherever its file is; step 6 then also deletes the files that lie inside application-owned directories.
   6. **Wipe the directories**, when the node's store is stale, and only after step 5 has succeeded where it applies (on any failure in step 5 nothing is deleted). The connection settings are kept, so the next run uses the same database. In exactly this order:
-     1. Rewrite `secrets.yml`, then `server.yml`, each atomically, holding only the connection keys (`db.*` and `db.cache.*`) that step 2 read from any of the files, as they are written there (`${NAME}` references stay references), and in `server.yml` `server.template_version: 0`.
+     1. Rewrite `secrets.yml`, then `server.yml`, each atomically, holding only the connection keys (`db.*` and `db.cache.*`) that step 2 read from any of the files, as they are written there (`${NAME}` references stay references), and in `server.yml` `server.spec_version: 0`.
      2. Delete everything else in the config, data, database, cache, log and backup directories, `server.d/`, backups and mirror or sync state included. **Kept, when they exist:** those two files, `{config_dir}/ssl/`, the `tor/` and `i2p/` directories of the config and data directories, and the audit log (`audit.log`, its `.anchor` and `{log_dir}/audit/`). A symbolic link found inside a tree is removed and never followed. An app path that is itself a link ("Symlinked App Paths") keeps its link: in a linked directory only the files and directories this specification gives that directory are deleted, anything else stays and is named in one WARN; a linked database file has its target and journal files deleted; a linked `server.yml` or `secrets.yml` is rewritten in the target's directory. Only directories the application owns are wiped ("Path Checks"): a configured data, cache, log, database or backup path outside the app-owned tree (a configured value, unlike a symlink at an app path) is left untouched by this step (an external database's application tables were already dropped in step 5) and named in one WARN. Normal startup's "Path Checks" then apply to it as on any start.
-     3. Remove `server.template_version` from `server.yml`, atomically. Until this last write the old record stands, so an interrupted wipe runs again with the settings intact.
+     3. Remove `server.spec_version` from `server.yml`, atomically. Until this last write the old record stands, so an interrupted wipe runs again with the settings intact.
   7. **Continue as normal.** Close every connection, discard the loaded configuration, log one WARN naming the recorded and required versions, and go on with the next startup step. Nothing after step 0 knows that a reset happened: it is an ordinary first run whose database connection is already configured, and the operator sets the rest up again.
 - **A database connected later is checked the same way.** With `app_reset` set, whenever the server connects to a database that holds the application's tables and whose record is missing or older than the cutoff (setup, a changed `db.url`), step 5 runs on it before the schema step.
 - An install at or after the cutoff is never reset.
@@ -17065,7 +17065,7 @@ The application does **not** implement database-level encryption. This is intent
 
 **API-abuse throttle:** the token, and only it, is answered `429 RATE_LIMITED` with `Retry-After` for 15 minutes; the client IP and every other token are unaffected. The throttle is kept with the rate-limit counters, keyed by the token's hash. It is recorded and alerted at most once per token per hour: an `abuse.api_abuse` audit event and an email through the `security_alert` template.
 
-**Database anomaly signals (the complete list; nothing else is an anomaly).** A database anomaly is raised only by one of these structured signals: (1) a scheduled check fails: `PRAGMA integrity_check` returns anything but `ok`, or `PRAGMA foreign_key_check` returns a row; (2) an engine error whose NUMERIC code is in this list, matched by the driver's typed error and never by message text: SQLite: primary result codes `SQLITE_CORRUPT` (11), `SQLITE_NOTADB` (26) and `SQLITE_IOERR` (10); libSQL has no engine-code signal, because its remote driver does not return the numeric result code in a typed error and message text is never inspected, so a libSQL database is covered by signals (1) and (3) only; (3) the post-migration schema check fails: a table or column of the schema is missing (the schema carries no stored version number, "No version tracking" in PART 10, so the check compares the live schema with the one the running binary creates). Everything else is an ordinary failure and is answered by its normal status: a `UNIQUE`, `CHECK`, `NOT NULL` or foreign-key violation caused by a request value (`409` or `422`), a busy or locked database, a timeout or a serialization failure (`503` with `Retry-After`). The classifier never inspects parameter values or error message text, so a value that looks like SQL (`' OR 1=1 --`) is plain input and never an anomaly; injection is prevented by parameterized queries, not detected. On an anomaly the affected write is rejected and the affected database enters maintenance mode.
+**Database anomaly signals (the complete list; nothing else is an anomaly).** A database anomaly is raised only by one of these structured signals: (1) a scheduled check fails: `PRAGMA integrity_check` returns anything but `ok`, or `PRAGMA foreign_key_check` returns a row; (2) an engine error whose NUMERIC code is in this list, matched by the driver's typed error and never by message text: SQLite: primary result codes `SQLITE_CORRUPT` (11), `SQLITE_NOTADB` (26) and `SQLITE_IOERR` (10); libSQL has no engine-code signal, because its remote driver does not return the numeric result code in a typed error and message text is never inspected, so a libSQL database is covered by signals (1) and (3) only; (3) the schema check after the schema step fails: a table or column of the schema is missing (the schema carries no stored version number, "No version tracking" in PART 10, so the check compares the live schema with the one the running binary creates). Everything else is an ordinary failure and is answered by its normal status: a `UNIQUE`, `CHECK`, `NOT NULL` or foreign-key violation caused by a request value (`409` or `422`), a busy or locked database, a timeout or a serialization failure (`503` with `Retry-After`). The classifier never inspects parameter values or error message text, so a value that looks like SQL (`' OR 1=1 --`) is plain input and never an anomaly; injection is prevented by parameterized queries, not detected. On an anomaly the affected write is rejected and the affected database enters maintenance mode.
 
 **Fixed detection values:** request-flood multiplier `10`, abuse window `60s`, API-abuse throttle `15m`, and email alerting. Detection and audit recording always run. The operator settings `security.ip_block.enabled`, `security.ip_block.first_duration` and `security.ip_block.max_duration` control only automatic temporary IP blocks: when `enabled` is false, detection, audit events and alerts continue but no automatic block is added; when true, the first block lasts `first_duration`; with `escalation` false every later block uses that duration, and with it true each subsequent automatic block for the same IP doubles the previous duration, capped at `max_duration`. Existing blocks keep their recorded expiry when settings change. Manual permanent blocks remain independent of this setting.
 
@@ -31167,7 +31167,7 @@ notify:
 
 | Template | Purpose | Account Email? |
 |----------|---------|:--------------:|
-| `security_alert` | An automated security response (abuse, flood or tampering action) or, only when `events.ip_blocked` is `true`, an IP block; plain rate-limit hits never send it | ✗ |
+| `security_alert` | An automated security response (abuse, flood or tampering action) or, only when `notify.email.events` lists `ip_blocked`, an IP block; plain rate-limit hits never send it | ✗ |
 | `backup_complete` | Backup finished successfully | ✗ |
 | `backup_failed` | Backup error | ✗ |
 | `ssl_expiring` | Certificate expiration warning | ✗ |
@@ -31195,7 +31195,7 @@ notify:
 
 | Template | Default Subject | Default Behavior |
 |----------|-----------------|------------------|
-| `security_alert` | `Security Alert - {app_name}` | Generic alert for the security events above (the `{event}` names the response; an IP block only when `events.ip_blocked` is on) |
+| `security_alert` | `Security Alert - {app_name}` | Generic alert for the security events above (the `{event}` names the response; an IP block only when `notify.email.events` lists `ip_blocked`) |
 | `backup_complete` | `Backup Complete - {app_name}` | Includes filename and size |
 | `backup_failed` | `Backup Failed - {app_name}` | Includes error message |
 | `ssl_expiring` | `SSL Certificate Expiring - {app_name}` | Sent at each urgent reminder rung (7, 3 and 1 days before expiry) at or below 7 days; the 30- and 14-day rungs are early warnings, never emailed (see "SSL expiry reminders" under the Notifications settings) |
@@ -31619,7 +31619,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Rate limit exceeded | WARN | ✗ | Abuse detection notice (log only, never email) |
 | Abuse request flood | WARN | ✓ | `abuse.request_flood`: the automatic block always emails, through the `security_alert` template (a fixed value of "Abuse Detection", no setting) |
 | API abuse | WARN | ✓ | `abuse.api_abuse`: the token throttle, emailed through the `security_alert` template (a fixed value of "Abuse Detection", no setting), at most once per token per hour |
-| IP blocked | WARN | Optional | Any other IP block (a configured or manual one); email only when `events.ip_blocked` is `true` (default off), sent with the `security_alert` template |
+| IP blocked | WARN | Optional | Any other IP block (a configured or manual one); email only when `notify.email.events` lists `ip_blocked` (not by default), sent with the `security_alert` template |
 | Security alert | ERROR | ✓ | Critical - needs record |
 | SMTP not configured | WARN | — | Logged at startup (email impossible by definition) |
 | Database connection issue | ERROR | ✓ | Critical warning |
@@ -47328,7 +47328,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 
 - [ ] No migration code exists: no migration files, tools, conversions, backfills or legacy key handling ("No Migrations")
 - [ ] Every table is written in its final form; no `ADD COLUMN` older than the reset cutoff
-- [ ] The version is recorded at first run as `template_version`
+- [ ] The version is recorded at first run as `spec_version`
 - [ ] The reset exists only when `SPEC.md` sets `app_reset` truthy; `AppReset` and `AppResetCutoff` are build-time constants and a test fails when they disagree with `SPEC.md`
 - [ ] Step 0 runs in the written order: paths, read configuration, connect, compare records, reset the database, wipe directories, continue; nothing is wiped when the database reset fails
 - [ ] After a wipe the connection settings, `ssl/`, `tor/`, `i2p/` and the audit log remain; README and docs warn that the reset is destructive
