@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612301451
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310625
 
 **Name**: {project_name}
 
@@ -5390,6 +5390,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 **This specification carries no migrations.** There is no legacy key name, legacy column, legacy table or renamed-file upgrade, and none is added until the user declares that migrations start at a named specification version.
 
+- **Existing migrations are removed.** A project that carries migration code deletes all of it: migration files, directories, tools and commands; data conversions and backfills; handling of legacy keys, columns, tables, paths and formats; table rebuilds and their snapshots; and the tests and documentation for them. Every table is written in its final form in its `CREATE TABLE` statement and every key under its current name. A guarded `ADD COLUMN` stays only for a column added after the reset cutoff.
 - The title line of this specification ends with its version, `{major}.{minor}.{%Y%m%d%H%M}`.
 - The **reset cutoff** is `202612301451`. It moves only when a change to this specification alters a setting or the database schema.
 - At first run the server records the version's `%Y%m%d%H%M` as `server.template_version` in `server.yml` and in `server.db`.
@@ -6587,8 +6588,10 @@ ifeq ($(INTERNAL_NAME),)
 INTERNAL_NAME := $(PROJECT_NAME)
 endif
 
-# Local builds only: VERSION env (user override, AI never sets it) > non-empty release.txt > devel rule (short commit id, "devel" outside git)
-VERSION ?= $(shell v=; [ -r release.txt ] && v=$$(tr -d '[:space:]' < release.txt); if [ -n "$$v" ]; then echo "$$v"; else git rev-parse --short=7 HEAD 2>/dev/null || echo devel; fi)
+# Local builds only: VERSION env (user override, AI never sets it) > non-empty release.txt > devel rule (short commit id, build time %Y%m%d%H%M outside git)
+VERSION ?= $(shell v=; [ -r release.txt ] && v=$$(tr -d '[:space:]' < release.txt); if [ -n "$$v" ]; then echo "$$v"; else git rev-parse --short=7 HEAD 2>/dev/null || date -u +%Y%m%d%H%M; fi)
+# Evaluated once, so every target of one run builds the same version
+VERSION := $(VERSION)
 
 # BUILD_EPOCH: Unix build timestamp (seconds, UTC) - the single captured time source
 BUILD_EPOCH := $(shell date -u +%s)
@@ -7148,7 +7151,7 @@ format_version_tag() {
 
 1. `VERSION` environment variable, only when explicitly set by the user; AI agents never set it
 2. `release.txt` in project root, when present and non-empty
-3. Otherwise the devel rule: `git rev-parse --short=7 HEAD`, or `devel` outside a git checkout
+3. Otherwise the devel rule: `git rev-parse --short=7 HEAD`, or outside a git checkout the UTC build time (`date -u +%Y%m%d%H%M`)
 
 ### Release Summary
 
@@ -8195,7 +8198,7 @@ jobs:
 - It overrides the devel rule for local builds and should stay in sync with `go.mod` module version if applicable
 - Use semantic versions (`MAJOR.MINOR.PATCH`) unless the project intentionally uses another documented scheme (see PART 6 → "Release Types" for beta/devel/dev formats)
 - Only the Makefile reads it, for local builds; CI/CD workflows derive VERSION from the tag (release), the commit id (devel) or the timestamp (beta)
-- If missing or empty, the Makefile uses the devel rule (short commit id)
+- If missing or empty, the Makefile uses the devel rule (short commit id; build time outside git)
 
 ## `site.txt` (Optional Official Site)
 
@@ -8734,7 +8737,7 @@ A start as a regular user (step 9) runs steps 2 and 3 for its own paths on every
 
 **The server binary handles ALL initialization. No external scripts needed.**
 
-**Order rule for every ordered list of this specification (the startup steps, the schema step, shutdown, update and restore flows).** A step uses only what an earlier step has already produced: a directory, a file, a mode, a configuration value, a table, a column, a listener, a secret. Before a step is written or moved, list what it reads and which step produces it; when the producer comes later, the step moves after it. An order error is never retried, ignored or repaired by a second pass. Every ordered sequence has a test that runs it from (a) an empty installation and (b) an installation of the previous release (an older schema, missing files, wrong modes) and asserts a clean start, because an order bug shows only on the shape the author did not start from.
+**Order rule for every ordered list of this specification (the startup steps, the schema step, shutdown, update and restore flows).** A step uses only what an earlier step has already produced: a directory, a file, a mode, a configuration value, a table, a column, a listener, a secret. Before a step is written or moved, list what it reads and which step produces it; when the producer comes later, the step moves after it. An order error is never retried, ignored or repaired by a second pass. Every ordered sequence has a test that runs it from (a) an empty installation and (b) an installation of the previous release (missing files, wrong modes) and asserts a clean start, because an order bug shows only on the shape the author did not start from.
 
 ```
 PHASE 1: Parse and handle immediate-exit flags (NO startup)
@@ -10255,7 +10258,7 @@ Restore accepts only an active primary token (an owner's `own_` primary, or `ser
 | Per-user records | Every project table that holds a system user's records carries `username TEXT NOT NULL REFERENCES system_users(username) ON DELETE CASCADE` and an index on it (the database connection enforces foreign keys). The rule is mechanical: `data export --user` and `data delete --user` find those tables from the schema's foreign keys, so no table is ever listed, in IDEA.md or anywhere else. The one exception is a table that must be kept for a legal or contractual reason: IDEA.md declares it (name and reason), it carries `username` without the foreign key, and `data delete` replaces the value with the anonymized id |
 | Relation to accounts | There is no application-level account system in HYBRID (PART 2) — system user accounts ARE the accounts, and `sys_` tokens are the only per-user credential. In System Service Mode the shared listener resolves every request's `sys_` token to its system user before touching any socket (PART 4 → "System Service Mode") |
 
-The table (created at every start, "Feature-Gated Tables"). Existing databases add `token_generation` through the normal versioned schema migration before the broker mirror is enabled:
+The table (created at every start, "Feature-Gated Tables").:
 
 ```sql
 CREATE TABLE IF NOT EXISTS system_users (
@@ -10944,7 +10947,7 @@ All templates, email links, etc. MUST use these resolved variables.
 
 **Scheme without a request.** `DOMAIN=mydom.tld` carries no scheme, and a link built outside a page request (a background notification, the startup banner) has no `X-Forwarded-Proto` of its own to read. The scheme is then the first of:
 1. `https` when the server itself serves HTTPS: `ssl.enabled`, HTTPS-only mode, or the HTTPS listener of a dual port. The app knows its own listeners, so no guessing is involved;
-2. the scheme a trusted proxy last reported (`X-Forwarded-Proto`, `X-Forwarded-Ssl` or `X-Url-Scheme` on a request from a trusted peer, PART 12 "Trusted Proxies"), stored in `learned_origins.scheme` with the learned proxy hosts (the row with the newest `observed_at` whose `scheme` is not NULL wins; NULL means no report, so an upgraded row is never taken for an HTTPS observation; a project that stored a reported scheme elsewhere before this table existed moves it once, at the first start after the upgrade, into the newest row; a project with no such older store migrates nothing, and the next trusted-proxy request records the scheme) and so kept across restarts, so a proxy that terminates TLS is detected once its host has reached `min_samples` (until then step 4 applies);
+2. the scheme a trusted proxy last reported (`X-Forwarded-Proto`, `X-Forwarded-Ssl` or `X-Url-Scheme` on a request from a trusted peer, PART 12 "Trusted Proxies"), stored in `learned_origins.scheme` with the learned proxy hosts (the row with the newest `observed_at` whose `scheme` is not NULL wins; NULL means no report and so kept across restarts, so a proxy that terminates TLS is detected once its host has reached `min_samples` (until then step 4 applies);
 3. otherwise `http`: the proxy is expected to redirect to HTTPS, and a link that arrives as `http` is upgraded by it. The admin panel shows one notice ("Links are built as http: your proxy terminates TLS but has not reported it yet") until a trusted proxy has reported `https`.
 
 **The request `Host` header (between priorities 1 and 2).** Priority 1 applies only when the TCP peer is a trusted proxy (PART 12 → "Trusted Proxies"); forwarded headers from any other peer are ignored. When no usable forwarded host exists, the request's own `Host` header is used when it is a valid hostname (RFC 1123, optional port) AND an OWN host: a host name of the own-origin set defined once in "Own-origin trust" below (host names only, without scheme and port; nothing is restated here). A `Host` that is not an own host is NEVER copied into a URL, redirect, sitemap, feed, `robots.txt` or email link: priorities 2-7 supply the host instead, the first `DOMAIN` entry when `DOMAIN` is set (host-header injection defense). The loopback names of the node's self-identity (`localhost` and the loopback addresses) belong to the own-origin set for `Origin` checks only: a request `Host` of that kind is never used as `{fqdn}` or in a URL, redirect, sitemap, feed or email link, because `localhost` is never a value of `{fqdn}` (priority 7). Priorities 2-7 apply when no request exists (the startup banner) or when this rule found nothing.
@@ -14224,7 +14227,7 @@ Core table names and stores are listed in **Full Database Schema Summary** (PART
 **No migration files. No version tracking. All schema changes are idempotent and run on every startup.**
 
 ```go
-// EnsureSchema runs on startup: four phases, always in this order, each idempotent
+// EnsureSchema runs on startup: three phases, always in this order, each idempotent
 func EnsureSchema(db *sql.DB) error {
     // Phase 1: create the missing tables, a referenced table before the tables that reference it
     for _, stmt := range createTables {
@@ -14233,7 +14236,7 @@ func EnsureSchema(db *sql.DB) error {
         }
     }
 
-    // Phase 2: add the columns that a table created by an older release lacks
+    // Phase 2: add the columns introduced after the reset cutoff
     for _, stmt := range addColumns {
         if _, err := db.Exec(stmt); err != nil {
             // Ignore "column already exists" errors
@@ -14243,12 +14246,7 @@ func EnsureSchema(db *sql.DB) error {
         }
     }
 
-    // Phase 3: data migrations and key rewrites (they read the columns of phase 2)
-    if err := migrateData(db); err != nil {
-        return fmt.Errorf("migrate data: %w", err)
-    }
-
-    // Phase 4: indexes, views and triggers (they name the columns of phase 2)
+    // Phase 3: indexes, views and triggers (they name the columns of phase 2)
     for _, stmt := range createIndexes {
         if _, err := db.Exec(stmt); err != nil {
             return fmt.Errorf("create index: %w", err)
@@ -14270,11 +14268,11 @@ var createTables = []string{
 
 // Phase 2 statements - each runs once and a repeat is ignored by isColumnExistsError
 var addColumns = []string{
-    // v1.1.0 - Add org_visibility column
+    // Example: a column introduced after the reset cutoff
     `ALTER TABLE users ADD COLUMN org_visibility INTEGER NOT NULL DEFAULT 1`,
 }
 
-// Phase 4 statements - each is idempotent through IF NOT EXISTS
+// Phase 3 statements - each is idempotent through IF NOT EXISTS
 var createIndexes = []string{
     // v1.2.0 - Add index for performance
     `CREATE INDEX IF NOT EXISTS idx_users_visibility ON users(visibility)`,
@@ -15983,7 +15981,7 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 | `researcher_comment` | Plain text, at most 2000 characters, shown on the researcher status page. Never contains report content. Output-escaped when rendered |
 | `disclosure_date` | Optional expected disclosure date (ISO 8601 date), shown on the researcher status page |
 | `cve_id` | The assigned CVE identifier, NULL until a maintainer records it with `security update --cve` (format `CVE-YYYY-N{4,}`, checked before it is stored; a malformed value is a usage error, exit `2`). It is a public identifier, never report content. Setting it to a new value is the CVE assignment milestone: it sends the researcher the CVE notice (below) once per change |
-| `credit_pref`, `credit_name` | Set at submission from "Credit preference". `credit_pref` is `name` ("Yes (real name)": `credit_name` is the Name field), `handle` ("Yes (handle)": `credit_name` is the Credit handle), `anon` ("Anonymous") or `no` ("No"); `credit_name` is NULL for `anon` and `no`. `credit_name` is stored in plaintext, never encrypted: it is published on the thanks page, so the report's encrypted data stays `body_enc` and `contact_enc`. The Name field and the Credit handle are both limited to 100 characters (Unicode characters after trimming, one rule for the form, the API and the schema), and the column holds every accepted value on every driver: `VARCHAR(100)` on PostgreSQL and MySQL/MariaDB, which count characters, and `NVARCHAR(200)` on MSSQL, whose `VARCHAR(n)` counts bytes (`NVARCHAR(n)` counts UTF-16 code units, two for a character outside the Basic Multilingual Plane); an MSSQL database that holds the narrower `VARCHAR(100)` of an earlier version is upgraded by the idempotent schema step with `ALTER COLUMN` to `NVARCHAR(200)`, keeping nullability and default and never rewriting or truncating a value |
+| `credit_pref`, `credit_name` | Set at submission from "Credit preference". `credit_pref` is `name` ("Yes (real name)": `credit_name` is the Name field), `handle` ("Yes (handle)": `credit_name` is the Credit handle), `anon` ("Anonymous") or `no` ("No"); `credit_name` is NULL for `anon` and `no`. `credit_name` is stored in plaintext, never encrypted: it is published on the thanks page, so the report's encrypted data stays `body_enc` and `contact_enc`. The Name field and the Credit handle are both limited to 100 characters (Unicode characters after trimming, one rule for the form, the API and the schema), and the column holds every accepted value on every driver: `VARCHAR(100)` on PostgreSQL and MySQL/MariaDB, which count characters, and `NVARCHAR(200)` on MSSQL, whose `VARCHAR(n)` counts bytes (`NVARCHAR(n)` counts UTF-16 code units, two for a character outside the Basic Multilingual Plane) |
 | Hall of fame (`security_thanks`) | When an operator sets the status to `disclosed` and `credit_pref` is not `no`, one `security_thanks` row is written in the same transaction (idempotent on `tracking_id`): `credit` is `credit_name`, or `Anonymous Researcher #n` for `anon` (n is the number of existing `anon` rows plus one, fixed once written), `severity` is the report's severity at that moment, `disclosed_on` is today (UTC). The row holds no contact data and is NOT removed by report retention, so the hall of fame outlives the report |
 | `token_hash`, `token_last_used` | SHA-256 of the status token, compared in constant time; `token_last_used` holds the UTC date of its last use and enforces one use per day |
 | Retention | The daily `security_cleanup` task (scheduler, Built-in Tasks) deletes a report row, including `body_enc` and `contact_enc`, `security.reports.retention` (default `365`) after `closed_at`. Open reports are never purged. Key rotation re-encrypts retained bodies (GPG Keypair Management → Rotate), so the retention period never outlives the ability to read them. The status link stops working 30 days after `closed_at` |
@@ -19255,7 +19253,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | `restart_reason` | Settings that changed (only with `pending_restart`) |
 | `degraded_reasons` | Present only while `status` is `degraded` for a reason no component check carries: `server_token_invalid` (a malformed operator token), `secrets_unreadable` (an unparseable `secrets.yml`); JSON carries it as an array, plain text prints it as `degraded_reasons: a, b` after `status`, and the HTML page lists each reason under the status with its human label, under the heading `health.degraded_reasons_title`; the label is the string `health.degraded_reasons.{reason}` of the locale catalog (the map `health.degraded_reasons` holds only reasons, and every reason and the heading exist in every shipped locale) |
 | `maintenance` | Present only while `status` is `maintenance`, right after the restart fields: `reason`, `message`, `since` (RFC 3339 UTC) and `self_healing` (`enabled`, `exhausted`, `attempts`, and `last_attempt` / `next_attempt`, always present and `null` before the first attempt and once the attempts are exhausted); the shape of the maintenance example in PART 5 |
-| `version` | The version `--version` reports: SemVer for a release, `YYYYMMDDHHMMSS-beta` or `MAJOR.MINOR.PATCH-beta` for a beta, the short commit id for a devel build (`devel` only for a local build outside git that has no release, beta or commit identity, "Health Output Invariants") |
+| `version` | The version `--version` reports: SemVer for a release, `YYYYMMDDHHMMSS-beta` or `MAJOR.MINOR.PATCH-beta` for a beta, the short commit id for a devel build (a local build outside git with no `VERSION` or `release.txt` reports its UTC build time `%Y%m%d%H%M`; `devel` only for a binary built without the version flags, "Health Output Invariants") |
 | `mode` | production, development, debug |
 | `uptime` | Compact uptime `{d}d {h}h {m}m` (zero leading units dropped, `45s` under a minute); the frontend shows `format.Duration()` |
 | `timestamp` | RFC 3339, UTC, whole seconds (`2026-11-20T17:21:53Z`) |
@@ -19339,7 +19337,7 @@ CREATE TABLE IF NOT EXISTS health_request_buckets (
 |-----------|------|
 | **Key order** | JSON keys follow the struct order of this specification, written by a custom marshaller. Alphabetical or map order is a bug. A golden-order test covers JSON and both text formats |
 | **Always present** | `project`, `status`, `version`, `go_version`, `build`, `uptime`, `mode`, `timestamp`, `features`, `checks` and `stats` are in every response. |
-| **`version`** | Exactly what `--version` prints as `{project_version}`: SemVer for a release, `YYYYMMDDHHMMSS-beta` or `MAJOR.MINOR.PATCH-beta` for a beta, the short commit id for a devel build, `devel` only when the build has none of these (a local build outside git). A build with a commit identity never reports the word `devel` |
+| **`version`** | Exactly what `--version` prints as `{project_version}`: SemVer for a release, `YYYYMMDDHHMMSS-beta` or `MAJOR.MINOR.PATCH-beta` for a beta, the short commit id for a devel build, the UTC build time `%Y%m%d%H%M` for a local build outside git, `devel` only for a binary built without the version flags. A build with a commit identity never reports the word `devel` |
 | **`timestamp`, `build.date`** | RFC 3339, UTC, whole seconds, `Z` suffix (`2026-11-20T17:21:53Z`); never nanoseconds |
 | **`uptime` (JSON, API text)** | Compact `{d}d {h}h {m}m`: the leading zero units are dropped and seconds appear only under one minute. `45s`, `24m`, `2h 16m`, `1d 1h 4m`. Never `0h 10m 57s` |
 | **`uptime` (frontend)** | `format.Duration()`: `2 hours 16 minutes`, `1 day 1 hour` ("Frontend Human-Readable Rules") |
@@ -19388,7 +19386,7 @@ CREATE TABLE IF NOT EXISTS health_request_buckets (
 
 1. `VERSION` environment variable, only when explicitly set by the user; AI agents never set it
 2. `release.txt` in project root, when present and non-empty
-3. Otherwise the devel rule: `git rev-parse --short=7 HEAD`, or `devel` outside a git checkout
+3. Otherwise the devel rule: `git rev-parse --short=7 HEAD`, or outside a git checkout the UTC build time (`date -u +%Y%m%d%H%M`)
 
 ### --version Output
 
@@ -20956,7 +20954,7 @@ Before proceeding, confirm you understand:
 | Rule | Detail |
 |------|--------|
 | YAML shape | `ssl.letsencrypt.dns.provider` is the lego provider name (the lowercase identifier on the lego DNS provider list, e.g. `cloudflare`). `dns_credentials` is ONE flat map of that provider's lego environment variable names to string values, e.g. `CF_DNS_API_TOKEN: "..."`; no nesting. A plaintext value in the YAML is an INPUT form only: at the next start it is rewritten to `secrets.yml` as `enc:v1:` values and removed from the YAML file, so `secrets.yml` is the canonical location. The one exception is `DNSUPDATE_TSIG_FILE`, a file path and no credential: it stays in plain text in `server.yml` or the drop-in that sets it, is never written to `secrets.yml`, and the provider never sees it ("Key file formats"); the other rules of this table (encryption, masking, rotation) concern the other entries; the two files merge key by key into the one map |
-| Encryption at rest | The same `enc:v1:` representation protects `backup.encryption.password` (PART 20): a plaintext value, including one left by an earlier install, is migrated at the next start exactly as below, and an `enc:v1:` value that cannot be decrypted (the encryption key was lost) makes scheduled backups fail closed with `backup.password_unreadable` instead of writing an unencrypted archive. A plaintext value an operator writes is accepted at load and rewritten in place, in `secrets.yml` (where the server has already moved it, "Secrets File"), atomically and `0600` (PART 8 private paths), as `enc:v1:{base64 of nonce + AES-256-GCM ciphertext}` under `security.encryption_key`. A value that starts with `enc:v1:` is decrypted in memory only. A value is never logged, never returned by the API, and shown as `********` in every view and bundle |
+| Encryption at rest | The same `enc:v1:` representation protects `backup.encryption.password` (PART 20): a plaintext value is encrypted at the next start exactly as below, and an `enc:v1:` value that cannot be decrypted (the encryption key was lost) makes scheduled backups fail closed with `backup.password_unreadable` instead of writing an unencrypted archive. A plaintext value an operator writes is accepted at load and rewritten in place, in `secrets.yml` (where the server has already moved it, "Secrets File"), atomically and `0600` (PART 8 private paths), as `enc:v1:{base64 of nonce + AES-256-GCM ciphertext}` under `security.encryption_key`. A value that starts with `enc:v1:` is decrypted in memory only. A value is never logged, never returned by the API, and shown as `********` in every view and bundle |
 | Field discovery | The server hardcodes no field list for VALIDATION (lego decides what is missing); the table below only prefills the form. For one `dns.NewDNSChallengeProviderByName` call it sets the map as the provider's environment (under a mutex), then restores the environment. lego's error names a missing or invalid variable; the server reports the variable NAME only, never a value |
 | Passing to lego | Only through that constructor call: the resulting provider object is given to the ACME client as its DNS-01 solver. Credentials are never written to a file or kept in the process environment |
 | Validation | At startup and before every certificate request the provider is constructed (no DNS record is touched). A failure makes the request fail with the variable name and logs at ERROR; no other challenge type is tried silently. Real proof of the credentials is a successful issuance |
@@ -28385,7 +28383,7 @@ branding:
 
 **SVG branding is operator content, not user-controlled content.** The attachment rule for `image/svg+xml` (PART 11, "Active content") covers uploads and downloads of USER files; a branding SVG is written by the administrator, so it is served inline with `Content-Type: image/svg+xml`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, and pages reference it only through `<img>`, where script never runs. A branding SVG that contains `<script>`, `<foreignObject>`, an `on*` attribute or an external reference (`href` or `xlink:href` to anything but a fragment) is refused when it is written, in the configuration, the branding API and the web form alike.
 
-**Image size limit:** ONE limit, 256 KiB per image, for every source: a `data:` URI (decoded), a file in `{data_dir}/assets/`, a web-form upload (a larger upload is refused with the form error, nothing is written) and a remote fetch. The server's own scaled variants ("Image Scaling") are derived from that source and are not counted. **Location move:** older installs kept these files in `{config_dir}/assets/`; the server moves them to `{data_dir}/assets/` at start (a directory move, not a settings move) (each file copied, written `0600` in the new directory whatever its old mode (`{data_dir}/assets/` is a private path, PART 8 → "Directory Validation Rules"), its content verified, then the old directory removed; a name already present in the new directory is kept and the old copy left for the operator, with one warning), and the file names in the branding keys do not change. A value over the limit is ignored with one warning naming the key, and the embedded default is used ("Invalid → default"). SVG is rendered only through `<img>`, never inline. `assets/` is optional, `0700` with `0600` files (PART 8 → "Directory Validation Rules": private paths), watched like `server.d/`, and included in backups whenever it exists (PART 20 → "Backup Contents").
+**Image size limit:** ONE limit, 256 KiB per image, for every source: a `data:` URI (decoded), a file in `{data_dir}/assets/`, a web-form upload (a larger upload is refused with the form error, nothing is written) and a remote fetch. The server's own scaled variants ("Image Scaling") are derived from that source and are not counted. A value over the limit is ignored with one warning naming the key, and the embedded default is used ("Invalid → default"). SVG is rendered only through `<img>`, never inline. `assets/` is optional, `0700` with `0600` files (PART 8 → "Directory Validation Rules": private paths), watched like `server.d/`, and included in backups whenever it exists (PART 20 → "Backup Contents").
 
 ### Where Branding Is Used
 
@@ -31438,7 +31436,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 **No literal placeholders are ever sent.** Every variable a template lists gets a value when the message is rendered; one with no value at that moment renders as `n/a`, never as `{name}`. This applies to every channel, test sends included, and a test renders each template with no event variables and asserts that no `{` placeholder remains.
 
 **Warnings (non-blocking):**
-- Using a deprecated variable: `Deprecated variable: {old}. Use {new}.` This template deprecates none; a project that renames a variable keeps the old name working and lists each pair (old, replacement, version) in IDEA.md `## Business logic`, which is the set the validator warns about
+- Using a deprecated variable: `Deprecated variable: {old}. Use {new}.` Neither this template nor a project keeps a deprecated variable while migrations are off ("No Migrations")
 - Very long subject line (>78 chars)
 - Missing recommended sections (e.g., contact info in security alerts)
 
@@ -37741,7 +37739,7 @@ The release job MUST NOT publish the Docker image (server-mode artifact) unless 
 | Least privilege | CI tokens/permissions default to read-only |
 | Pinned actions | Third-party actions pinned to full commit SHAs; verify runtime and maintenance status on every SHA update |
 | No unsafe fork secrets | Fork PRs do not receive secrets or publish permissions |
-| Version precedence | CI release = the pushed stable tag (`MAJOR.MINOR.PATCH`, optional leading `v` or `V`) with that letter stripped; CI beta = the pushed `-beta` tag (`YYYYMMDDHHMMSS-beta`, or `MAJOR.MINOR.PATCH-beta` with an optional leading `v` or `V`) with that letter stripped; CI devel = short commit id; CI never reads `release.txt`; local Makefile builds = `VERSION` env (user override, AI never sets it) > non-empty `release.txt` > devel rule (short commit id, `devel` outside git) |
+| Version precedence | CI release = the pushed stable tag (`MAJOR.MINOR.PATCH`, optional leading `v` or `V`) with that letter stripped; CI beta = the pushed `-beta` tag (`YYYYMMDDHHMMSS-beta`, or `MAJOR.MINOR.PATCH-beta` with an optional leading `v` or `V`) with that letter stripped; CI devel = short commit id; CI never reads `release.txt`; local Makefile builds = `VERSION` env (user override, AI never sets it) > non-empty `release.txt` > devel rule (short commit id; outside git the UTC build time `%Y%m%d%H%M`) |
 | **Generated text is fully expanded** | Release notes, release names and descriptions, asset names and links, labels and any other text a workflow generates MUST contain real values, never a literal `${VAR}`, `${{ … }}` or a spec placeholder such as `{project_name}`. Shell: build a file with an unquoted heredoc or `printf` (a quoted heredoc is only for text that must stay literal). GitHub/Gitea/Forgejo YAML values use `${{ env.X }}`; shell `${X}` is not expanded there. GitLab keywords outside `script:` (`release:` name, description and assets, `artifacts:paths`) expand only `$VAR` / `${VAR}`, never `${VAR:0:7}` or `${VAR#v}`: compute the value in an upstream job and pass it with a dotenv report. Jenkins: Groovy `"…"` strings interpolate, `'…'` strings do not. Any workflow that builds its own notes or description file runs the guard step below before publishing |
 | Site precedence | `site.txt` wins when present |
 | Verifiable outputs | Releases publish checksums and an SBOM (always); provenance/attestation when the platform supports it |
