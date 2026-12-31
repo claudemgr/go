@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310703
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310712
 
 **Name**: {project_name}
 
@@ -4763,7 +4763,7 @@ The table lists template-defined names. Exact project-specific runtime credentia
 |----------|-------|
 | `APPLICATION_NAME` | `branding.title` |
 | `APPLICATION_TAGLINE` | `branding.tagline` |
-| `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | The separate database settings (the driver, the URL built from `DB_HOST`, and the libSQL token, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings (`DB_*`)"). `DATABASE_DRIVER` is a deprecated alias of `DB_TYPE`; `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` are ignored with one warning (no supported driver uses them) |
+| `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | The separate database settings (the driver, the URL built from `DB_HOST`, and the libSQL token, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings (`DB_*`)").; `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` are ignored with one warning (no supported driver uses them) |
 | `DATABASE_URL` | The full database connection string, saved to `secrets.yml` when it carries a credential, otherwise to `server.yml` ("Connection Strings") |
 | `CACHE_URL` | The full cache connection string (`valkey://`, `valkeys://`, `redis://`, `rediss://`, or a Unix socket as `unix://`), saved the same way |
 | `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | The separate cache settings (`type`, `host`, `port`, `db`, `user`, and the password, saved to `secrets.yml`) when `CACHE_URL` is not set ("Connection Strings" → "Separate settings (`CACHE_*`)") |
@@ -5401,7 +5401,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 - **Existing migrations are removed.** A project that carries migration code deletes all of it: migration files, directories, tools and commands; data conversions and backfills; handling of legacy keys, columns, tables, paths and formats; table rebuilds and their snapshots; and the tests and documentation for them. Every table is written in its final form in its `CREATE TABLE` statement and every key under its current name. A guarded `ADD COLUMN` stays only for a column added after the reset cutoff.
 - The title line of this specification ends with its version, `{major}.{minor}.{%Y%m%d%H%M}`.
-- The **reset cutoff** is `202612310703`. It moves only when a change to this specification alters a setting or the database schema.
+- The **reset cutoff** is `202612310712`. It moves only when a change to this specification alters a setting or the database schema. It is never later than the timestamp of the title line, so an install made from this version is never below it.
 - At first run the server records the version's `%Y%m%d%H%M` as `server.template_version` in `server.yml` and in the `server_state` table of `server.db` (`srv_server_state` in a remote database). That row is the record: it is read before the schema step (a missing table or row means nothing is recorded), and `server.yml` carries the value only while there is no database yet, so a `server.yml` a reset cannot rewrite never causes a second reset.
 - At start, an install whose recorded value is missing or older than the cutoff, and that has configuration files or a database, is **reset**: the configuration files and databases are recreated with defaults, as on a first run, and the operator sets the application up again. One WARN names the recorded and required versions.
 - An install at or after the cutoff is never reset.
@@ -5445,7 +5445,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Variable | Field | Values |
 |----------|-------|--------|
-| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `libsql` (`turso`), case-insensitive. `DATABASE_DRIVER` is a deprecated alias: `DB_TYPE` wins when both are set and differ, with ONE warning |
+| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `libsql` (`turso`), case-insensitive. The spellings in parentheses are current spellings of the value, not legacy aliases |
 | `DB_HOST` | `url` | A libSQL host (`your-db.turso.io`, saved as the URL `libsql://{host}`), or, for SQLite, the database file as `file:///{db_dir}/server.db` or an absolute path (`/{db_dir}/server.db`), saved as the URL |
 | `DB_TOKEN` | `token` | The libSQL auth token (`db.token`), saved to `secrets.yml`; used only by `libsql` |
 
@@ -5467,7 +5467,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | Rule | Behavior |
 |------|----------|
 | **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the admin panel, the CLI or the files. At any time a saved `url` wins over the separate fields (the cache's `host`, `port`, `username`, `password` and `db`), which are then ignored; the database `token` always applies, because a libSQL URL never carries it ("libSQL token in a URL") |
-| **Driver** | The scheme (or a native connection string's own form) selects the driver ("Accepted forms"). When `DB_TYPE` (or its deprecated alias `DATABASE_DRIVER`) disagrees with it, the connection string wins, with one warning |
+| **Driver** | The scheme (or a native connection string's own form) selects the driver ("Accepted forms"). When `DB_TYPE` disagrees with it, the connection string wins, with one warning |
 | **Not accepted** | ADO.NET or key-value strings (`Server=...;Password=...`, `host=... user=...`) and `jdbc:` URLs. The server reports one error that names the key and says "use the URL form", never the value. The "Invalid → default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `db.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--service restart` or the admin restart action triggers; the running process never swaps its active database. Self-healing ("Maintenance Mode") only reconnects to the connection the process started with, during an outage or otherwise; no recovery path applies a changed URL to a running server, so the restart rule has no exception. It is the one configuration value with no default substitute, and it never stops startup |
 | **Encoding** | The user does NOT have to encode a password. The userinfo ends at the LAST `@` before the host (a host name cannot contain `@`), and the user name is split from the password at the FIRST `:`, so a password may hold `@`, `:`, `/`, `?`, `#`, `[`, `]` and spaces as typed. A valid `%XX` is read as already encoded and decoded; a `%` that is not followed by two hex digits is a literal. A password that literally contains something like `%41` is ambiguous: put it in the separate `password` field (cache) or `token` field (database), raw value, or write the percent sign as `%25`. Query values are left as written. The server never rewrites a URL it was given; a URL it builds itself (for example from the setup wizard fields) is percent-encoded per RFC 3986. In a Docker Compose file a `$` in the value must be written `$$` (Compose's own rule) |
 | **Password only** | A cache URL may carry only a password: `valkey://:{password}@host:6379/0` (empty user name), or `valkey://{password}@host:6379/0` (no colon: the whole userinfo is the password) |
@@ -16504,10 +16504,10 @@ metric:
 ### CEF Format
 
 ```
-CEF:0|{project_org}|{project_name}|1.0.0|admin.login|Admin login|3|rt=1736937000123 externalId=01JHZQ8M3K5N7P9R2T4V6W8X0Y cat=authentication outcome=success suid=steward cs1Label=prev cs1=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 cs2Label=details cs2={"mfa_used":true}
+CEF:0|{project_org}|{project_name}|1.0.0|admin.login|Admin login|3|rt=1736937000123 externalId=01JHZQ8M3K5N7P9R2T4V6W8X0Y cat=authentication outcome=success suid=steward cs3Label=actorType cs3=admin cs1Label=prev cs1=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 cs2Label=details cs2={"mfa_used":true}
 ```
 
-The header is `CEF:0|vendor|product|version|event name|description|severity`; severity is `info` 3, `warn` 6, `error` 8, `critical` 10. Extension keys: `rt`, `externalId`, `cat`, `outcome`, `suid` (actor ID), `duid` (target ID), `msg` (reason), `cs1` (`prev`), `cs2` (details as JSON), and `src` only as allowed below. `\` and `|` are escaped in the header; `\`, `=` and line breaks in the extension.
+The header is `CEF:0|vendor|product|version|event name|description|severity`; severity is `info` 3, `warn` 6, `error` 8, `critical` 10. Extension keys: `rt`, `externalId`, `cat`, `outcome`, `suid` (actor ID), `cs3Label=actorType` with `cs3` (`actor.type`, on every event, so `system` and `anonymous` stay distinct without an ID), `duid` (target ID), `msg` (reason), `cs1` (`prev`), `cs2` (details as JSON), and `src` only as allowed below. `\` and `|` are escaped in the header; `\`, `=` and line breaks in the extension.
 
 ### Client Addresses
 
