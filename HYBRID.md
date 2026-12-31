@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310909
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310920
 
 **Name**: {project_name}
 
@@ -32426,7 +32426,7 @@ metric:
 | **Database** | Queries, duration, connections, errors | Database performance |
 | **Cache** | Hits, misses, evictions, size | Cache effectiveness |
 | **Scheduler** | Tasks run, duration, failures | Background task health |
-| **System** | CPU, memory, disk | System resources (`include_system`) |
+| **System** | CPU, memory, disk | System resources, always collected |
 | **Business** | Users, sessions, API calls | Application-specific |
 
 ## Metric Naming Conventions
@@ -32508,8 +32508,8 @@ metric:
 |----------|-----------------|
 | **Cache metrics** | If using cache (Redis, in-memory) |
 | **Scheduler metrics** | If using background scheduler (PART 17) |
-| **System metrics** | If `include_system: true` in config |
-| **Runtime metrics** | If `include_runtime: true` in config |
+| **System metrics** | Always |
+| **Runtime metrics** | Always |
 | **Business metrics** | App-specific (users, sessions, etc.) |
 
 ## Complete Metrics Reference
@@ -32615,7 +32615,7 @@ metric:
 |--------|---------|
 | `scheduler_task_duration_seconds` | 0.1, 0.5, 1, 5, 10, 30, 60, 300, 600 |
 
-### System Metrics (if `include_system: true`)
+### System Metrics
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
@@ -32627,7 +32627,7 @@ metric:
 | `system_disk_used_bytes` | Gauge | `path` | Disk space used |
 | `system_disk_total_bytes` | Gauge | `path` | Total disk space |
 
-### Go Runtime Metrics (if `include_runtime: true`)
+### Go Runtime Metrics
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
