@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310758
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612310820
 
 **Name**: {project_name}
 
@@ -5098,7 +5098,7 @@ The `Expires` line of `security.txt` is calculated at generation, one year ahead
 
 #### `session.*`: Sessions
 
-These keys, `mfa.*` and `server.admin_path` exist only when the project has the feature they belong to (PART 28, PART 34).
+These keys, `mfa.*` and `server.admin_path` exist only when the project has the feature they belong to (PART 28).
 
 | Key | Default | Bare number | Description |
 |-----|---------|-------------|-------------|
@@ -11601,7 +11601,7 @@ display:
 - Accessibility requirements
 - Testing specific modes
 
-**Auto-detection remains default.** Config override is for users who explicitly want to force a mode. A remote session (SSH or Mosh) always uses the TUI, even when `DISPLAY` is set through X11 forwarding ("Why remote sessions skip GUI"); otherwise, when both a display and an interactive terminal exist, the GUI wins, and the TUI is only the fallback when no display is available. A command argument always beats every display mode.
+**Auto-detection remains default.** Config override is for users who explicitly want to force a mode. A remote session (SSH or Mosh) always uses the TUI, even when `DISPLAY` is set through X11 forwarding; otherwise, when both a display and an interactive terminal exist, the GUI wins, and the TUI is only the fallback when no display is available. A command argument always beats every display mode.
 
 | Condition | Result |
 |-----------|--------|
@@ -14941,7 +14941,7 @@ When `DEBUG=true` is active and an error occurs, the canonical error body (PART 
 | Compression bombs | Abort and delete the partial output when the expanded-to-compressed ratio exceeds `100:1` (project-defined) or any size limit above is exceeded; count bytes and files while streaming, never trust archive headers |
 | Permissions | Normalize extracted file modes to safe defaults; never preserve executable bits unless the feature explicitly needs them |
 | Overwrite policy | Do not overwrite existing files outside an explicit replace flow |
-| Input kinds | The import limits and the body-cap exception of "Request Limits" apply to a route that RECEIVES archive bytes (an upload). An import that reads an archive from a server-side file path, or fetches one from a URL, follows the same extraction rules and the same import size limits: the size of the file on disk, or the bytes counted while streaming a download, is checked against the import archive size limit before and while extracting, and the route keeps `limit.max_body_size` because its own body is a small JSON or form document naming the source. A route whose input is a database DSN or another non-archive source (a migration API) extracts nothing and has no import limits. IDEA.md `### API routes` names the input kind of every import route (upload, server-side path, URL or DSN); without it the route is not built ("Routes that only IDEA.md names") |
+| Input kinds | The import limits and the body-cap exception of "Request Limits" apply to a route that RECEIVES archive bytes (an upload). An import that reads an archive from a server-side file path, or fetches one from a URL, follows the same extraction rules and the same import size limits: the size of the file on disk, or the bytes counted while streaming a download, is checked against the import archive size limit before and while extracting, and the route keeps `limit.max_body_size` because its own body is a small JSON or form document naming the source. A route whose input is a database DSN or another non-archive source (a migration API) extracts nothing and has no import limits. IDEA.md `### API routes` names the input kind of every import route (upload, server-side path, URL or DSN); without it the route is not built |
 
 **Default posture:** if the project does not explicitly need archive upload/import/extract, do NOT implement it.
 
@@ -17616,9 +17616,9 @@ if !subtle.ConstantTimeCompare([]byte(got), []byte(want)) {
 }
 ```
 
-**Inbound webhooks (only the receivers IDEA.md declares).** The template defines no inbound route; a receiver that IDEA.md names (a CI or git-host event, for example) follows this contract and its own request and response contract ("Routes that only IDEA.md names"). The per-webhook route is `POST /hooks/{webhook_id}` unless IDEA.md names another path for the receiver (for example `/api/{api_version}/webhooks/{provider}/{webhook_id}`). A named per-webhook path changes only where the route is mounted, never the model: it always ends in `{webhook_id}`, and a `{provider}` segment only selects the signature scheme below and must equal the provider stored with the webhook (otherwise `404`). The route is unauthenticated by session and exempt from CSRF like every machine route. There are two shapes; every secret belongs to exactly one webhook and never to `server.yml` or a code constant.
+**Inbound webhooks (only the receivers IDEA.md declares).** The template defines no inbound route; a receiver that IDEA.md names (a CI or git-host event, for example) follows this contract and its own request and response contract. The per-webhook route is `POST /hooks/{webhook_id}` unless IDEA.md names another path for the receiver (for example `/api/{api_version}/webhooks/{provider}/{webhook_id}`). A named per-webhook path changes only where the route is mounted, never the model: it always ends in `{webhook_id}`, and a `{provider}` segment only selects the signature scheme below and must equal the provider stored with the webhook (otherwise `404`). The route is unauthenticated by session and exempt from CSRF like every machine route. There are two shapes; every secret belongs to exactly one webhook and never to `server.yml` or a code constant.
 
-**Per webhook** (`.../{webhook_id}`, for receivers that several accounts register): `{webhook_id}` is an opaque random identifier that selects the webhook, its owning account and its secret, never anything read from the body. The secret is 32 random bytes generated by the server, shown once at creation and stored as an `enc:v1:` value in the webhook's row, never in a log or a response afterwards. IDEA.md declares the creation, rotation and revocation routes with their full contract; a per-webhook receiver whose IDEA.md names no such registration is not built, and the gap is reported like any incomplete route ("Routes that only IDEA.md names"). Rotation creates a new secret and keeps the previous one valid for 10 minutes; revoking deletes the webhook, and later deliveries and an unknown `{webhook_id}` answer `404`.
+**Per webhook** (`.../{webhook_id}`, for receivers that several accounts register): `{webhook_id}` is an opaque random identifier that selects the webhook, its owning account and its secret, never anything read from the body. The secret is 32 random bytes generated by the server, shown once at creation and stored as an `enc:v1:` value in the webhook's row, never in a log or a response afterwards. IDEA.md declares the creation, rotation and revocation routes with their full contract; a per-webhook receiver whose IDEA.md names no such registration is not built, and the gap is reported like any incomplete route. Rotation creates a new secret and keeps the previous one valid for 10 minutes; revoking deletes the webhook, and later deliveries and an unknown `{webhook_id}` answer `404`.
 
 **One per provider** (`/api/{api_version}/webhooks/{provider}`, with no `{webhook_id}`): the installation has ONE webhook for that provider; `{provider}` selects the webhook, its signature scheme and its secret, and its owner is the installation (the Server Admins), never an account. The secret is the project-specific secret `webhooks.{provider}.secret` of `secrets.yml` ("Secrets File"), its ONLY storage: the server generates it at start when the key is absent (32 random bytes), so the route is live from the first start; it is read only from `secrets.yml` as root (no API, page or log ever shows it), is shared by every node of a cluster like every key of that file, and is compared in constant time. Rotation and the revocation of a leaked value are the same step: blank the key and restart; the new value replaces the old one at that restart with no grace period, so the provider's configuration is updated right after. A `{provider}` that IDEA.md does not name answers `404`. IDEA.md declares no registration routes for this shape, only the provider and its events.
 
@@ -24910,7 +24910,7 @@ func nextTheme(current string) string {
 </div>
 ```
 
-No JS required — the button is a real form submit whose target is the server-computed next mode (dark → light → auto → dark; see "Theme Cycle Logic"), so repeated clicks keep cycling; it sets the `theme` cookie server-side and redirects back (303 See Other), exactly like the authenticated theme toggle. External JS may preview the theme class instantly but never replaces the submit (progressive enhancement, not a requirement).
+No JS required — the button is a real form submit whose target is the server-computed next mode (dark → light → auto → dark), so repeated clicks keep cycling; it sets the `theme` cookie server-side and redirects back (303 See Other), exactly like the authenticated theme toggle. External JS may preview the theme class instantly but never replaces the submit (progressive enhancement, not a requirement).
 
 ### User Menu
 
@@ -26039,7 +26039,7 @@ Set-Cookie: lang=fr; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly
 Preferences aren't tied to identity — any two guests who set the same `theme`/`lang` produce the same code/URL, because the code/URL *is* the preference values, not a lookup key. This lets a preference be carried to a new browser/device without an account and without the server ever storing anything.
 
 - `theme`, `lang`, and every app-specific `{project_name}_pref_*` cookie are exportable — export/import round-trips the full guest preference set, not just theme/lang. `cookie_consent` and `ccpa_opt_out` are NEVER included — consent is a per-browser legal acknowledgment that must be re-affirmed on each device, not a portable preference. `{project_name}_build` is NEVER included — it is a device-local cache-purge stamp. Credential cookies (session, CSRF, and any owner/linked token cookie) are NEVER exportable — tokens are credentials, not preferences.
-- Guest preferences live at `/server/preferences` (mirrors the authenticated `/server/{admin_path}/{admin_username}/preferences` pattern minus the identity segment, since guests have none), API-mirrored at `/api/{api_version}/server/preferences` — the sync page and its import action live under `/server/preferences/sync`, never the standalone `/prefs/*` path, nor bare `/preferences` without the `/server` prefix. `preferences` MUST be added to the `{admin_path}` reserved-word list (see "Route Conflict Detection") so an operator can never set `admin_path=preferences` and collide with it. If an old/non-canonical route (e.g. a bare `/preferences` or `/prefs/*`) exists in already-written code, delete it outright and update all callers to `/server/preferences` — never keep it as a redirect or alias "for backward compatibility" (see "Canonical Terms Only").
+- Guest preferences live at `/server/preferences` (mirrors the authenticated `/server/{admin_path}/{admin_username}/preferences` pattern minus the identity segment, since guests have none), API-mirrored at `/api/{api_version}/server/preferences` — the sync page and its import action live under `/server/preferences/sync`, never the standalone `/prefs/*` path, nor bare `/preferences` without the `/server` prefix. `preferences` MUST be added to the `{admin_path}` reserved-word list (see "Route Conflict Detection") so an operator can never set `admin_path=preferences` and collide with it. If an old/non-canonical route (e.g. a bare `/preferences` or `/prefs/*`) exists in already-written code, delete it outright and update all callers to `/server/preferences` — never keep it as a redirect or alias "for backward compatibility".
 - **Export** (`GET /server/preferences/sync`, API-mirrored at `GET /api/{api_version}/server/preferences/sync`, rendered inline on the sync page per rule 13), **Import** (`GET /server/preferences/sync/import`, API-mirrored at `GET /api/{api_version}/server/preferences/sync/import`, via the sync page's `code` field per rule 14), **Save** (`POST /server/preferences`, API-mirrored at `POST /api/{api_version}/server/preferences`) and the sync form (`POST /server/preferences/sync`) follow the exact contract below. Every value, name, status and field in it is fixed — implement it as written; never invent alternative parameter names, JSON fields, routes (`/server/preferences/save`, `/prefs/*`) or formats.
 - No account, no DB row, no user-preferences table is needed for this flow — decode → validate → set cookie → respond happens in the one request; nothing is written or looked up server-side.
 
@@ -35796,23 +35796,6 @@ func projectTempRoot(projectOrg, internalName string) (string, error) {
         return "", fmt.Errorf("create project temp root: %w", err)
     }
     return root, nil
-}
-```
-
-**Rust:**
-```rust
-fn project_temp_root(project_org: &str, internal_name: &str) -> std::io::Result<std::path::PathBuf> {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(std::path::PathBuf::from)
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "home directory is unavailable"))?;
-    let base = std::env::var_os("TMPDIR")
-        .filter(|value| !value.is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| home.join(".local").join("tmp"));
-    let root = base.join(project_org).join(internal_name);
-    std::fs::create_dir_all(&root)?;
-    Ok(root)
 }
 ```
 
@@ -47309,6 +47292,16 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 - [ ] A staged update carries the version selector `{project_name}.new.version`, deleted at the swap, on failure and before a new staging
 - [ ] The previous stable tag is found for every stable form (`1.2.3`, `v1.2.3`, `V1.2.3`), beta excluded; GitLab schedules carry `SCHEDULE_TARGET` (`binary` or `image`)
 - [ ] A client built without GUI support maps a detected GUI to the TUI and answers `gui_unavailable` for `display.mode: gui`
+
+## No Migrations and Reset Checklist
+
+- [ ] No migration code exists: no migration files, tools, conversions, backfills or legacy key handling ("No Migrations")
+- [ ] Every table is written in its final form; no `ADD COLUMN` older than the reset cutoff
+- [ ] The version is recorded at first run as `template_version`
+- [ ] The reset exists only when `SPEC.md` sets `app_reset` truthy; `AppReset` and `AppResetCutoff` are build-time constants and a test fails when they disagree with `SPEC.md`
+- [ ] Step 0 runs in the written order: paths, read configuration, connect, compare records, reset the database, wipe directories, continue; nothing is wiped when the database reset fails
+- [ ] After a wipe the connection settings, `ssl/`, `tor/`, `i2p/` and the audit log remain; README and docs warn that the reset is destructive
+- [ ] After a newer reset cutoff the generated Markdown was regenerated, `IDEA.md` updated and `SPEC.md` checked
 
 ## Quality Checklist
 

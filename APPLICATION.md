@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202612310806
+# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202612310820
 
 **Name**: {project_name}
 
@@ -783,6 +783,8 @@ Prefer platform-standard user directories:
 | Logs | `~/.local/state/{internal_org}/{internal_name}/logs/` | `~/Library/Logs/{internal_org}/{internal_name}/` | `%LocalAppData%\\{internal_org}\\{internal_name}\\logs\\` |
 
 **Creating and checking these paths:** "Path Checks" below.
+
+**Local database:** an application that keeps a database uses SQLite, with every database file in `{data_dir}/db/` (the Data directory above, plus `db/`; directory `0700`, files `0600`). It needs no database server.
 
 **Rule:** Both `{internal_name}` and `{internal_org}` anchor on-disk identifiers and stable OS-registered names (Bundle IDs, package IDs, dbus names, keychain entries, updater channels). A rename of `{project_name}` or `{project_org}` MUST NOT silently move user data or change those identifiers.
 
@@ -3218,6 +3220,14 @@ rerun the lint gate until it passes.
 - [ ] No unsafe downloaded-code execution
 - [ ] `govulncheck` and license checks remain enabled in CI
 
+## No Migrations and Reset Checklist
+
+- [ ] No migration code exists: no migration files, tools, conversions, backfills or legacy key handling ("No Migrations")
+- [ ] Every table is written in its final form; no `ADD COLUMN` older than the reset cutoff
+- [ ] The version is recorded at first run as `template_version`
+- [ ] The reset exists only when `SPEC.md` sets `app_reset` truthy; `AppReset` and `AppResetCutoff` are build-time constants and a test fails when they disagree with `SPEC.md`
+- [ ] A database is SQLite in `{data_dir}/db/`
+
 ## Release Checklist
 
 - [ ] When IDEA.md declares an agent, every supported target has a `{project_name}-agent-{GOOS}-{GOARCH}{.ext}` artifact and its actual renamed executable name appears in help/version output
@@ -3433,7 +3443,7 @@ maintainer_email: jane@example.com
 **Outbound network use:** none
 
 **Stored data location (per-user):**
-- Notes database: `~/.local/share/casjay/notes/notes.db`
+- Notes database: `~/.local/share/casjay/notes/db/notes.db`
 - Config: `~/.config/casjay/notes/config.toml`
 - Cache: `~/.cache/casjay/notes/`
 
@@ -3505,7 +3515,7 @@ maintainer_email: jane@example.com
 - HTTPS GET to feed URLs the user adds. TLS via `crypto/tls` stdlib (PART 9 → "Security-First Design"). No telemetry, no tracking, no third-party analytics.
 
 **Stored data location (per-user):**
-- Feed / item database: `~/.local/share/casjay/feeds/feeds.db`
+- Feed / item database: `~/.local/share/casjay/feeds/db/feeds.db`
 - Config: `~/.config/casjay/feeds/config.toml`
 - Cache (article bodies, images): `~/.cache/casjay/feeds/`
 
