@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202612311544
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701010029
 
 **Name**: {project_name}
 
@@ -2720,14 +2720,14 @@ Choose GUI when **all** are true:
 - explicit headless environment from config or flag
 
 **Treat these as positive GUI/display signals (platform-appropriate):**
-- `WAYLAND_DISPLAY` — Wayland session (supported by the app on Linux/BSD via the GUI toolkit)
-- `DISPLAY` — X11 / XWayland session (supported by the app on Linux/BSD via the GUI toolkit)
+- `WAYLAND_DISPLAY` — Wayland session (supported by the app on Linux via the GUI toolkit; a BSD GUI is not supported yet)
+- `DISPLAY` — X11 / XWayland session (supported by the app on Linux via the GUI toolkit; a BSD GUI is not supported yet)
 - a local Windows desktop session
 - a local macOS Aqua/session launch
 
 **Backend selection on Linux/BSD when both signals are present:**
 - Prefer Wayland when `WAYLAND_DISPLAY` is set; if connecting to that Wayland socket fails at runtime, fall back to X11 instead of erroring out
-- Fall back to X11 (`DISPLAY`) when `WAYLAND_DISPLAY` is unset or the user/config explicitly requests X11
+- Fall back to X11 (`DISPLAY`) when `WAYLAND_DISPLAY` is unset
 - Both backends MUST be exercised in tests
 
 ### TUI
@@ -5204,8 +5204,7 @@ Only tasks an operator may turn off have `enabled`; every other task always runs
 | `backup.encryption.password` | `""` | | Setting it encrypts backups (secret) |
 | `update.branch` | `stable` | | Release channel: `stable`, `beta` or `devel` |
 | `update.auto_install` | `false` | | Install updates instead of only announcing them; needs the update check |
-| `update.defer` | `0` | days | Wait this long after a release before installing it |
-| `update.min_version.cli` | `""` | | Oldest CLI accepted; empty accepts any |
+| `update.defer` | `0` | duration; a bare number is days | Wait this long after a release before installing it |
 | `cli.binary_download.require_auth` | `false` | | A token is needed to download the CLI |
 
 #### `geoip.*`: Countries
@@ -5428,7 +5427,7 @@ These values are constants in code, never settings. A key of this name in a conf
   - **Turning it off:** `app_reset: false` together with `reset_floor`, as above; the section then stays in `SPEC.md`. A project that never had the reset on removes the section, or keeps `app_reset: false`.
 - **Temporary, while migrations are off: the AI turns the reset on.** A new project, one with no application code when the AI first works on it, has no install to reset: the AI adds nothing there. In every other project the AI adds the override to `SPEC.md` (creating the file when there is none) when it next works on the project, with the extra line `set_by: specification` under the same heading. It adds nothing when `SPEC.md` already has an `app_reset` line, and never changes a line the user decided, `app_reset: false` included. When this specification no longer holds this paragraph, the AI turns every `## App reset` section marked `set_by: specification` into `app_reset: false` with its `reset_floor`, as above.
 - **Reset is step 0 of startup, then startup runs as normal.** It deletes only for a project whose `SPEC.md` sets `app_reset` or a `reset_floor` (above); without either it only reads the record, gives the one WARN for an install older than the cutoff and goes on. Only a server start runs it, never `--help`, `--version`, `--status`, `--service`, `--maintenance` or `--update`. It runs in exactly this order, and each step uses only what the earlier ones produced:
-  1. **Run context and paths.** Resolve root or user, container or host, and every app directory. When another instance of this server is running, stop here as a normal start does; nothing is touched.
+  1. **Run context and paths.** Resolve root or user, container or host, and every app directory. When another instance of this server is running, stop here as a normal start does; nothing is touched. Another instance is one the PID file names as running, checked whatever `server.pid_file` says (the configuration is not read yet); where there is no PID file (`server.pid_file: false`, a container, Windows), the service manager or container runtime keeps a single instance and step 0 relies on it.
   2. **Read the configuration, read-only.** `server.yml`, `server.d/`, `secrets.yml` and, when nothing is saved, the init-only `DATABASE_URL`, `DB_*`, `CACHE_URL` and `CACHE_*`, with `${NAME}` references expanded. Current key names only. Nothing is written, generated or defaulted to disk; the private-path rules apply to this read as to any other, and a permission they correct is the one change allowed. Step 0 is not a setup command, so the rule that setup never resets a configuration does not apply to it.
   3. **Connect to the database.** Open the database named by `db.url` or `db.driver`, with the TLS files the configuration names; without a remote database, open `server.db` read-only. When a configured remote database, the primary or any member, cannot be reached, delete nothing: startup continues into `maintenance` and the next start tries again.
   4. **Read the two records.** The database's, `server_state`, and the node's own, `server.spec_version` in its `server.yml`. An install that has run has a record or a database (the local mirror counts); a configuration written by hand for a first start has neither and is never wiped. A store is **stale** when its record is missing or older than the cutoff. When neither is stale, close the connections and go to normal startup.
@@ -12087,7 +12086,7 @@ if env.IsAutoDetectDisplayModeGUI() {
 
 ```go
 // src/ui/gui/gui.go
-//go:build gui
+//go:build windows || darwin
 
 package gui
 
@@ -12105,15 +12104,12 @@ import (
     "github.com/gogpu/ui/widget"
 )
 
-// GUI is conditionally compiled
-//go:build windows || darwin
+// Built for Windows and macOS only; the Linux backend is separate ("Built-in GUI")
 
 func IsGUIAvailable() bool {
     env := display.DetectDisplayEnv()
     return env.HasDisplay && !env.IsSSH && !env.IsMosh
 }
-
-//go:build windows || darwin
 
 // LaunchGUI opens the gogpu/ui window through gogpu/gogpu; the Linux file presents the same widget tree through its own backend ("Built-in GUI")
 func LaunchGUI(config *Config) error {
@@ -17291,13 +17287,13 @@ func validateConfig(cfg *Config) {
 server:
   # Default: serve from root (auto-detects from reverse proxy)
   base_path: /
-  # baseurl: /myproject   # Serve from /myproject/*
-  # baseurl: /api/v2      # Serve from /api/v2/*
+  # base_path: /myproject   # Serve from /myproject/*
+  # base_path: /api/v2      # Serve from /api/v2/*
 ```
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| `baseurl` | URL path prefix for all routes | `/` (auto-detect) |
+| `server.base_path` | URL path prefix for all routes | `/` (auto-detect) |
 
 **Use cases:**
 - `/` - Standard deployment (default)
@@ -17621,7 +17617,7 @@ contact:
 
 | Transport | Format expected | Server adapts to |
 |-----------|------------------|-------------------|
-| `telegram` | Bot HTTP API URL with `chat_id` query param | `POST {url}&text={urlencoded message}` |
+| `telegram` | Bot HTTP API URL with `chat_id` query param | `POST {url without its query}` with the JSON body `{"chat_id": "{chat_id}", "text": "{message}"}`, so the message is inside the signed bytes |
 | `discord` | Webhook URL | `POST {url}` body `{"content": "<message>", "username": "{app_name}"}` |
 | `slack` | Incoming Webhook URL | `POST {url}` body `{"text": "<message>"}` |
 | `mattermost` | Incoming Webhook URL | Slack-compatible body |
@@ -46382,7 +46378,7 @@ Every `Setting` below is a key of the "Configuration Key Reference" (the full do
 |---------|---------|---------|---------|-------------|
 | `update.branch` | Dropdown | `stable` | No | Release channel: `stable` / `beta` / `devel`. Channels are cumulative; also set by `--update branch {name}` (config is the single source of truth) |
 | `update.auto_install` | Toggle | Off | No | Run the full `--update yes` flow from the `update_check` task for eligible releases. Off = notify only; never touches the binary |
-| `update.defer` | Number | `0` | No | 0-365. A release is eligible for the scheduled task only once it is this many days old; manual `--update check` / `--update yes` ignore it. See Defer Semantics for per-channel behavior |
+| `update.defer` | Duration | `0` | No | Up to 365 days (a bare number is days). A release is eligible for the scheduled task only once it is this old; manual `--update check` / `--update yes` ignore it. See Defer Semantics for per-channel behavior |
 
 **Update page routes.** The page is `GET`; its settings and actions are paired web forms (CSRF, admin session, `303` back to the page, no JavaScript needed) and API routes (admin token):
 
@@ -47305,7 +47301,7 @@ A compliant Go hybrid application+server project following this specification:
 - ships exclusively Go source code (small Docker shell helpers excepted)
 - produces one default statically linked binary per target with all assets — including the web frontend and schema bootstrap — embedded
 - runs end-to-end from the binary alone on an air-gapped machine, including as a standalone server with its embedded database
-- supports both X11 and Wayland on Linux/BSD when GUI is in scope (via the chosen pure-Go GUI toolkit)
+- supports both X11 and Wayland on Linux when GUI is in scope, via the chosen pure-Go GUI toolkit (a BSD GUI is not supported yet)
 - builds, tests, and runs only inside the project's Docker image — never on the host
 - selects server mode for a service-manager launch, explicit `--server`, or headless detection; otherwise auto-selects GUI, then TUI, then CLI
 - uses optional explicit privilege escalation only when requested
@@ -47369,7 +47365,7 @@ maintainer_email: {maintainer@example.com — or empty; used only if set}
 - {User type 2}
 
 **Surfaces (declare which apply — see PART 2 → "Application & Server Model"):**
-- GUI: {yes / no — and on which platforms; if yes, both X11 and Wayland are mandatory on Linux/BSD, see PART 0}
+- GUI: {yes / no — and on which platforms; if yes, both X11 and Wayland are mandatory on Linux, see PART 0}
 - TUI: {yes / no}
 - CLI: {yes / no}
 - Web frontend: {yes / no}
