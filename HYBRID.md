@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701010029
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701010129
 
 **Name**: {project_name}
 
@@ -3556,6 +3556,19 @@ Two kinds of socket, with two jobs:
 |---|---|---|
 | `{internal_name}_server.sock` | Awareness only: which instance sockets exist and whose they are. No instance traffic ever passes through it | Its holder: root for the system scope, the user for the user scope |
 | `{name}.sock` | All the work of one instance: attach, input, output, close | The user who runs that instance |
+
+### Instance Models
+
+An instance is one running application with its own `{name}.sock`. IDEA.md `## Business logic` states the model; when it says nothing, many instances are allowed.
+
+| Model | Example apps | A second interactive launch by the same user |
+|-------|--------------|----------------------------------------------|
+| **Single instance** | media library and player, password manager, mail client, chat client, sync utility | finds the running instance through the registry, attaches to it or hands it the request (a project `{name}.sock` method) and exits `0` |
+| **Many instances** (default) | terminal emulator, terminal multiplexer, browser (one instance per profile), editor or IDE window | starts an instance of its own, listed in the instance switcher beside the others |
+
+- **Single instance:** IDEA.md declares one default name (for example `Default`) and no other name is created; `instance.create` returns an error while it runs.
+- **Many instances:** each instance has its own name. A launch with no name takes the declared default name when no live instance holds it, else a random one.
+- The model never changes the one web server: its holder serves every instance of either model.
 
 ### `{internal_name}_server.sock`
 
@@ -47189,6 +47202,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 - [ ] Server never refers to itself as an "API server" in code, docs, logs, or CLI output — it is "the server"
 - [ ] Optional server features (PARTs 28–29) are implemented ONLY when IDEA.md declares them — verified by requesting an undeclared feature's routes (expect 404, not 401/403) and checking its tables do not exist
 - [ ] If the project implements server admin: admin user and admin routes both exist (one feature), the main server admin account is provisioned via the token-based setup wizard, and the admin token authenticates as that account (PART 28)
+- [ ] The instance model of "Instance Models" is implemented: single instance hands a second launch to the running one; many instances get their own names
 - [ ] Every running instance registers over `{internal_name}_server.sock` (system one when the service runs, else the user one); the web instance switcher lists and attaches to the authenticated system user's instances only (PARTs 4, 15)
 - [ ] Per-system-user tokens: generated on first run, stored hash-only in `system_users`, rotation works via both web settings and `{project_name} token rotate`, and every socket operation is kernel peer-credential verified (PARTs 4, 8)
 - [ ] System service mode: the root-started service is the only TCP listener (single/dual port per PART 14); per-user instances bind no TCP ports in this mode and are reached only through per-user relays (PART 4 → "System Service Mode")
