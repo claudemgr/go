@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701010129
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701010139
 
 **Name**: {project_name}
 
@@ -3568,7 +3568,7 @@ An instance is one running application with its own `{name}.sock`. IDEA.md `## B
 
 - **Single instance:** IDEA.md declares one default name (for example `Default`) and no other name is created; `instance.create` returns an error while it runs.
 - **Many instances:** each instance has its own name. A launch with no name takes the declared default name when no live instance holds it, else a random one.
-- The model never changes the one web server: its holder serves every instance of either model.
+- **The model covers the application persona only.** The server persona (`--server {user|system}` or any headless start, "`--server {user|system}`") is always one per scope whatever the model: one system server for the machine, else one per user, the holder of `{internal_name}_server.sock`, serving every instance of either model. It presents no session, so it never counts as the running app: a `--server` or headless start is never handed over or refused because an app instance runs, and a launch of a single-instance app is never handed to it. An interactive instance that holds `{internal_name}_server.sock` is still the app and follows the model.
 
 ### `{internal_name}_server.sock`
 
