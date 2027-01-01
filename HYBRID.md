@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701010139
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701010153
 
 **Name**: {project_name}
 
@@ -5493,7 +5493,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Variable | Field | Values |
 |----------|-------|--------|
-| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `libsql` (`turso`), case-insensitive. The spellings in parentheses are current spellings of the value, not legacy aliases |
+| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `libsql` (`turso`), case-insensitive. The spellings in parentheses are current spellings of the value, not legacy aliases: each is accepted as input, and the server stores and shows the name outside the parentheses |
 | `DB_HOST` | `url` | A libSQL host (`your-db.turso.io`, saved as the URL `libsql://{host}`), or, for SQLite, the database file as `file:///{db_dir}/server.db` or an absolute path (`/{db_dir}/server.db`), saved as the URL |
 | `DB_TOKEN` | `token` | The libSQL auth token (`db.token`), saved to `secrets.yml`; used only by `libsql` |
 
@@ -11446,7 +11446,7 @@ The resolved client IP feeds access logs, rate limiting, blocklists, and GeoIP â
 
 ### Client IP Normalization & IPv6
 
-**Every client IP is a full, normalized address. IPv4 and IPv6 are both first-class, and IPv6 is NEVER truncated to a prefix (no `/64` grouping) for rate limiting, bans, counters, logs or audit entries.**
+**Every client IP is a full, normalized address. IPv4 and IPv6 are both first-class, and IPv6 is NEVER truncated to a prefix (no `/64` grouping) for rate limiting, bans, counters or logs, or in an audit entry where one carries an address ("Client Addresses").**
 
 | Step | Rule |
 |------|------|
@@ -11467,7 +11467,7 @@ The resolved client IP feeds access logs, rate limiting, blocklists, and GeoIP â
 | Bans, blocks, abuse counters | The same normalized address. An IPv6 ban matches that one address |
 | Allow/deny lists, blocklists, `trusted_proxies` | A single address or a CIDR. A bare IPv6 is `/128` and a bare IPv4 is `/32`, matched against the normalized address. Prefix rules are an operator's explicit choice in the list, never an automatic grouping |
 | GeoIP / ASN lookup | The normalized address (an IPv4-mapped address is already unmapped) |
-| Access and audit logs | The canonical string, full address, never masked or truncated |
+| Access logs, and audit entries that carry an address ("Client Addresses") | The canonical string, full address, never masked or truncated |
 
 **Expiry rule:** every limiter uses one shared retention horizon equal to twice the longest configured rate-limit window (the configured maximum is 24 hours, so the maximum retention is 48 hours), which covers the weighted current and previous windows. Rows of every endpoint class share that one horizon, so persisted rows are deleted only when `window_start + shared_max_window <= now`; there is no class-specific expiry. A config reduction retains old rows only until the previous shared maximum expires.
 
@@ -16491,6 +16491,8 @@ metric:
 | **Forensics** | Post-incident analysis |
 
 ## Audit Log Events
+
+**`IP` and `user agent` in the Logged Data columns.** `IP` is the address the request came from: it stays in the access log, the security log and the session record and is never written to the audit entry, except where the address is what was acted on (it is the event's target) and while `pci_dss` is enabled ("Client Addresses" below). `user agent` is written only while `logging.audit_log.include_user_agent` is on.
 
 ### Configuration Events
 
