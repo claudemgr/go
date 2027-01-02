@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202701021824
+# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202701021843
 
 **Name**: {project_name}
 
@@ -2483,7 +2483,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Log in to the registry
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.server_url != 'https://github.com' && vars.PKG_REGISTRY_USER || github.actor }}
@@ -2513,7 +2513,7 @@ jobs:
 
       - name: Log in to third-party registry
         if: vars.DOCKER_USERNAME != ''
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           registry: ${{ vars.DOCKER_REGISTRY || 'docker.io' }}
           username: ${{ vars.DOCKER_USERNAME }}
@@ -2550,7 +2550,7 @@ jobs:
 
       - name: Log in to third-party registry
         if: (github.ref == 'refs/heads/main' && hashFiles('docker/Dockerfile.dev') != '') && vars.DOCKER_USERNAME != ''
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           registry: ${{ vars.DOCKER_REGISTRY || 'docker.io' }}
           username: ${{ vars.DOCKER_USERNAME }}
@@ -2620,7 +2620,7 @@ jobs:
           else
             echo "results=verified" >> "$GITHUB_OUTPUT"
           fi
-      - uses: trufflesecurity/trufflehog@b2b0a92070f206ab7b5a1105d82a7f2f48d92341  # v3.99.0
+      - uses: trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47  # v3.101.0
         with:
           base: ${{ steps.scope.outputs.base }}
           head: ${{ steps.scope.outputs.head }}
@@ -2795,7 +2795,7 @@ Release workflows (`release.yml`) MUST use `cancel-in-progress: true` — a newe
 Every `actions/upload-artifact` step MUST set a finite `retention-days`:
 
 ```yaml
-- uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+- uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
   with:
     name: {project_name}-${{ matrix.target }}
     path: binaries/
