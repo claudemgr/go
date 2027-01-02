@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701021253
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701021542
 
 **Name**: {project_name}
 
@@ -8545,7 +8545,7 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 
 ## NO_COLOR Support (ALL Binaries)
 
-**All binaries (server, client) MUST respect the [NO_COLOR](https://no-color.org/) standard.**
+**The binary (and the agent when declared) MUST respect the [NO_COLOR](https://no-color.org/) standard.**
 
 All output policy applies to stdout. ANSI color and emoji output are allowed only when stdout is a TTY; no CLI flag or config setting enables either for a pipe or file. **A non-empty `NO_COLOR` turns off ALL color and ALL emojis, and the output is plain text (no color and no emojis; bold, underline and italic may remain): nothing overrides it, not `--color`, not `terminal.color` or `terminal.emoji`, not `{PROJECT_NAME}_OUTPUT_*`.** This is stricter than the NO_COLOR spec's per-invocation override, on purpose. `NO_COLOR` unset or empty means automatic: on a capable TTY color and emojis are on. `TERM=dumb` blocks configured color and all emojis; while `NO_COLOR` is not set, `--color=on` is the only way to restore ANSI color under `TERM=dumb`, and it never enables emojis, TUI, cursor control or other terminal features.
 
@@ -10096,7 +10096,11 @@ CREATE TABLE IF NOT EXISTS scheduler_tasks (
     -- Error message if failed
     last_error  TEXT,
     run_count   INTEGER NOT NULL DEFAULT 0,
-    fail_count  INTEGER NOT NULL DEFAULT 0
+    fail_count  INTEGER NOT NULL DEFAULT 0,
+    -- Lock holder: "server" or "cli:{pid}"; NULL when free (PART 17 "Lock protocol")
+    locked_by   TEXT,
+    -- Unix timestamp when the lock was taken
+    locked_at   INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS scheduler_history (
@@ -10800,12 +10804,14 @@ services:
     image: {PLATFORM_CONTAINER_REGISTRY}/{project_org}/{internal_name}:latest
     container_name: {project_name}-app
     volumes:
+      - {project_name}-config:/config
       - {project_name}-data:/data
     ports:
       # Random 64xxx host port → container default port 80
       - "172.17.0.1:{port}:80"
 
 volumes:
+  {project_name}-config:
   {project_name}-data:
 ```
 
@@ -11731,7 +11737,7 @@ func detectMode(args []string) string {
 
 ### Display Package (`package display`)
 
-**ALL binaries (server, CLI) MUST detect the display environment and adapt output accordingly.** Defined here in PART 8; referenced throughout this document. These symbols (`DetectDisplayEnv`, `DisplayEnv`, `DisplayMode`, `SizeMode`, `TerminalSize`, `GetTerminalSize`) live in `src/common/display/` and `src/common/terminal/` and are shared across every binary and surface. `src/common/display/detect.go` holds the core detection logic, with platform-specific `detectPlatformDisplay()` implementations split across build-tagged files.
+**The binary (server and CLI alike) MUST detect the display environment and adapt output accordingly.** Defined here in PART 8; referenced throughout this document. These symbols (`DetectDisplayEnv`, `DisplayEnv`, `DisplayMode`, `SizeMode`, `TerminalSize`, `GetTerminalSize`) live in `src/common/display/` and `src/common/terminal/` and are shared across every binary and surface. `src/common/display/detect.go` holds the core detection logic, with platform-specific `detectPlatformDisplay()` implementations split across build-tagged files.
 
 #### Display Mode Hierarchy
 
@@ -12878,7 +12884,7 @@ A project default has no environment variable unless the project adds an exact r
 
 #### Shell Completions (Built-in, NON-NEGOTIABLE)
 
-**ALL binaries (server, client) MUST support shell completions. Built into binary - no separate files.**
+**The binary (and the agent when declared) MUST support shell completions. Built into binary - no separate files.**
 
 | Flag | Description |
 |------|-------------|
@@ -21742,7 +21748,7 @@ formatURL(host, 8443, true)
 ```
 
 
-**Footer timestamp format:** `%B %d, %Y at %H:%M:%S %Z` → `December 04, 2025 at 13:05:13 EST` is the ENGLISH form of the one user-facing timestamp contract, not a fixed layout: every user-facing timestamp (pages, footer, emails, TUI and CLI output) is rendered by `FormatTimeInZone` with the locale's `format.datetime` (the `en` locale file sets it to the Go layout `January 02, 2006 at 15:04:05 MST`; another language uses its own layout, month names and digits, "Time zone for formatting" and the locale-format table in PART 31), in the zone resolved per request (the server timezone: this template has no user accounts, so there is no user timezone); the CLI and TUI use the CLI's language and the zone of the machine they run on (`TZ` when set, else the operating-system zone). Every `%B %d, %Y at %H:%M:%S %Z` written elsewhere in this document means this `en` rendering. The one exception is a live clock (a clock widget): it shows the time on the visitor's own device and may use that locale's short form. Use `%Y-%m-%dT%H:%M:%S%:z` (RFC 3339) only where machine-readability matters (API responses, logs, health endpoints)
+**Footer timestamp format:** `%B %d, %Y at %H:%M:%S %Z` → `December 04, 2025 at 13:05:13 EST` is the ENGLISH form of the one user-facing timestamp contract, not a fixed layout: every user-facing timestamp (pages, footer, emails, TUI and CLI output) is rendered by `FormatTimeInZone` with the locale's `format.datetime` (the `en` locale file sets it to the Go layout `January 02, 2006 at 15:04:05 MST`; another language uses its own layout, month names and digits, "Time zone for formatting" and the locale-format table in PART 26), in the zone resolved per request (the server timezone: this template has no user accounts, so there is no user timezone); the CLI and TUI use the CLI's language and the zone of the machine they run on (`TZ` when set, else the operating-system zone). Every `%B %d, %Y at %H:%M:%S %Z` written elsewhere in this document means this `en` rendering. The one exception is a live clock (a clock widget): it shows the time on the visitor's own device and may use that locale's short form. Use `%Y-%m-%dT%H:%M:%S%:z` (RFC 3339) only where machine-readability matters (API responses, logs, health endpoints)
 
 **"Last update" MUST use build date, NEVER hardcoded.** Use `{build_datetime}` template variable which comes from `BuildDate`, derived from the embedded `BuildEpoch` at startup (`init()`). This ensures the footer always shows when the binary was built, not a static date in the source code.
 
@@ -28368,7 +28374,7 @@ branding:
 
 ### Image Files (`{data_dir}/assets/`)
 
-**`logo`, `favicon` and `seo.opengraph.image` take one of three things; a URL or a data URI is preferred, because neither needs a file on any node:**
+**`logo`, `favicon` and `seo.opengraph.image` take one of three things; a URL or a data URI is preferred, because neither needs a local file:**
 
 | Value | Rule |
 |-------|------|
@@ -30884,8 +30890,8 @@ notify:
 | `ssl_renewed` | Certificate renewed successfully | ✗ |
 | `ssl_renewal_failed` | Certificate renewal failure | ✗ |
 | `scheduler_error` | Scheduled task failed | ✗ |
-| `startup` | Application started (`events.startup`) | ✗ |
-| `shutdown` | Application stopped (`events.shutdown`) | ✗ |
+| `startup` | Application started (`startup` in `notify.email.events`) | ✗ |
+| `shutdown` | Application stopped (`shutdown` in `notify.email.events`) | ✗ |
 | `disk_low` | Disk space low (PART 16 → "Disk Space Low") | ✗ |
 | `database_error` | Database connection problem (PART 16 → "Database Connection Problem") | ✗ |
 | `database_recovered` | The remote database is back and the local mirror's writes are synced (PART 8 → "Local SQLite Mirror") | ✗ |
@@ -31184,9 +31190,8 @@ Next run: {next_run}
 
 | Priority | Source | Applies to |
 |----------|--------|------------|
-| 1 | The recipient's stored language preference | Projects whose recipients have accounts that store one |
-| 2 | `i18n.default_language` | Operator notifications (admin, security and abuse roles, scheduler, backup, SSL and the other events above), which have no request context |
-| 3 | `en` | When the chosen language is not in `i18n.available_languages`, and per translation key when a key is missing |
+| 1 | `i18n.default_language` | Operator notifications (admin, security and abuse roles, scheduler, backup, SSL and the other events above), which have no request context |
+| 2 | `en` | When the chosen language is not in `i18n.available_languages`, and per translation key when a key is missing |
 
 
 A custom template that uses translation keys follows this order. Only an operator-authored override in `{config_dir}/template/email/` may use literal text; that text is sent verbatim and is not translated or duplicated per language. Every embedded default, including the default used when no override exists, uses translation keys.
@@ -31219,7 +31224,7 @@ Templates are stored as files on disk. Override any built-in template by placing
 
 ### Send Test Email
 
-**Dialog:** Email input (defaults to `notify.email.reply_to`), warning that it sends real email with sample data, Cancel/Send Test buttons.
+**Dialog:** Email input (defaults to the admin's email; without server admin, the operator contact address), warning that it sends real email with sample data, Cancel/Send Test buttons.
 
 **Rules:** Requires SMTP, uses sample data, subject prefixed `[TEST]`, logged to audit log.
 
@@ -31248,7 +31253,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 
 ## Notification Systems
 
-**Three notification channels. The public WebUI serves visitors; operators are reached via logs and email — API projects have no admin UI, so operator events NEVER render in the WebUI.**
+**Three notification channels. The public WebUI serves visitors; operators are reached via logs and email. Without server admin (PART 28) there is no admin UI, and operator events NEVER render in the public WebUI.**
 
 **Protocol notification boundary:** record routine transaction outcomes and failures in the relevant protocol logs and follow the protocol's response/retry contract. Do not send an operator email, webhook or notification-center alert for each ordinary request or individual DNS query (including a failed lookup), mail delivery outcome, or failed peer connection. A failed lookup or a mail relay's inability to connect to another relay is not by itself an application-wide incident. Alert only for an independent product or security event defined by IDEA.md or this template, or for a sustained service-level state change with a defined threshold, deduplication and recovery rule; routine protocol transaction outcomes are never such alerts. This rule does not suppress the response returned to the requesting client.
 
@@ -31260,7 +31265,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 
 ## Public WebUI Notification System
 
-**The public frontend has exactly two visitor-facing mechanisms: toasts for immediate action feedback and a server-rendered site banner for site-wide announcements. There is NO notification center, NO bell icon, and NO notification history — API projects have no user accounts, so there is nothing to accumulate. Dismissal state lives in the `dismissed_announcements` cookie, the same mechanism as theme/language preferences (see "Client-Side Preferences") — the server reads it and skips rendering dismissed announcements, so dismissal works with zero JS. Neither ever shows operator or server-internal events (version, backups, SSL, disk — Tier 3 information, Public Endpoint Safety Principle, PART 11), and both work regardless of SMTP configuration.**
+**The public frontend has exactly two visitor-facing mechanisms: toasts for immediate action feedback and a server-rendered site banner for site-wide announcements. The public frontend has NO notification center, NO bell icon, and NO notification history: visitors have no accounts, so there is nothing to accumulate. Dismissal state lives in the `dismissed_announcements` cookie, the same mechanism as theme/language preferences (see "Client-Side Preferences") — the server reads it and skips rendering dismissed announcements, so dismissal works with zero JS. Neither ever shows operator or server-internal events (version, backups, SSL, disk — Tier 3 information, Public Endpoint Safety Principle, PART 11), and both work regardless of SMTP configuration.**
 
 ### How It Works
 
@@ -31302,21 +31307,21 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 
 ## Operator Notifications
 
-**API projects have no admin UI — operator events surface via structured logs (always), email (when SMTP is configured), and CLI output (`--status`, `--update check`). Never via the public WebUI.**
+**Without server admin (PART 28), operator events surface via structured logs (always), email (when SMTP is configured), and CLI output (`--status`, `--update check`); the admin panel, when implemented, adds its own notification pages. Never via the public WebUI.**
 
 | Event | Log Level | Email | Description |
 |-------|-----------|:-----:|-------------|
 | Config validation error | WARN | ✗ | An invalid config value, ignored with ONE warning so the next lower layer applies; it never fails startup ("Invalid → default") |
 | Config reload rejected | ERROR | ✗ | `config.reload_rejected`: a watched edit that cannot be parsed, has a key of the wrong container type, or is a file that is not private and cannot be fixed; the last-known-good configuration stays active; log-only |
 | Config reloaded | INFO | ✗ | Config file change applied |
-| Server started | INFO | Optional | Startup finished (version, mode); `events.startup`, default off |
-| Server stopped | INFO | Optional | Graceful shutdown completed; `events.shutdown`, default off |
+| Server started | INFO | Optional | Startup finished (version, mode); emailed only when `startup` is listed in `notify.email.events` (not by default) |
+| Server stopped | INFO | Optional | Graceful shutdown completed; emailed only when `shutdown` is listed in `notify.email.events` (not by default) |
 | Backup started | INFO | ✗ | Backup in progress |
 | Backup complete | INFO | Optional | Backup finished |
 | Backup failed | ERROR | ✓ | Critical - needs attention |
 | SSL expiring (30/14 days) | WARN | ✗ | Early warning, not urgent (log only) |
 | SSL expiring (7/3/1 days) | WARN | ✓ | Urgent - needs action |
-| SSL renewed | INFO | Optional | Certificate renewed; emailed only when `events.ssl_renewed` is `true` (default `false`, the `ssl_renewed` template) |
+| SSL renewed | INFO | Optional | Certificate renewed; emailed only when `ssl_renewed` is listed in `notify.email.events` (not by default), with the `ssl_renewed` template |
 | SSL renewal failed | ERROR | ✓ | Critical - needs attention |
 | Update available | WARN | Optional | New version available (`update_check` task) |
 | Update installed | INFO | ✓ | Important change record |
@@ -31344,7 +31349,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 - **Defaults:** neither `startup` nor `shutdown` is listed in `notify.email.events` by default. Every occurrence is always logged at INFO whatever the list says.
 - **Templates:** the built-in `startup` and `shutdown` templates use `{app_name}`, `{fqdn}`, `{hostname}`, `{version}`, `{mode}` and `{timestamp}`; `shutdown` adds `{reason}` (`signal` or `update restart`; the origin of a signal is not available to the process, so it is never guessed).
 - **Delivery:** the recipient is the admin role (PART 12 → "Contact Configuration"). The shutdown email is best effort with a 5-second send timeout and never delays process exit beyond that.
-- **Language:** operator email, so `i18n.default_language` applies (see "Email Language Selection", priority 3).
+- **Language:** operator email, so `i18n.default_language` applies (see "Email Language Selection", priority 1).
 
 ### Database Connection Problem (notification trigger)
 
@@ -31355,10 +31360,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Cadence | Built-in scheduler task `database_check` every minute; no cadence key and no external cron |
 | Deduplication | One ERROR and email when the trigger is first met; repeated at most once per 24 hours while probes keep failing |
 | Recovery | The first successful probe logs INFO `Database connection recovered` (log only, no email) and resets the failure count and the deduplication state |
-| Remote database | A remote outage is a failed probe like any other; the first failed remote call or probe switches the server to the local mirror (`degraded`, PART 8 → "Local SQLite Mirror") at once, and this notification is sent at that switch without waiting for `failures`, then repeated per `repeat`. Recovery for a remote database is the END of the full sync, not the first good probe: it logs INFO `Database connection recovered, mirror synced` and sends `database_recovered` |
-
-```yaml
-```
+| Remote database | A remote outage is a failed probe like any other; the first failed remote call or probe switches the server to the local mirror (`degraded`, PART 8 → "Local SQLite Mirror") at once, and this notification is sent at that switch without waiting for 3 failures, then repeated at most once per 24 hours. Recovery for a remote database is the END of the full sync, not the first good probe: it logs INFO `Database connection recovered, mirror synced` and sends `database_recovered` |
 
 ### Disk Space Low (notification trigger)
 
@@ -31406,7 +31408,7 @@ notify:
 
 ## Notification Storage
 
-**There is no server-side notification storage. API projects have no `notifications` table, no per-operator notification state, and no WebSocket notification sync.**
+**Without server admin (PART 28) there is no server-side notification storage: no `notifications` table, no per-operator notification state, and no WebSocket notification sync.**
 
 | Data | Where |
 |------|-------|
@@ -31506,7 +31508,7 @@ Every task run MUST execute inside its own panic/`recover` boundary, isolated fr
 
 | Reason | Explanation |
 |--------|-------------|
-| **Single source of truth** | All schedules visible through the CLI and the configuration (there is no scheduler API) |
+| **Single source of truth** | All schedules visible through the CLI and the configuration (there is no scheduler API or page unless the admin panel is implemented, PART 28) |
 | **State tracking** | Tracks last run, next run, success/failure |
 | **Catch-up logic** | Runs missed tasks on restart |
 | **No deployment complexity** | No cron files to manage, sync, or debug |
@@ -31574,10 +31576,10 @@ Every project MUST include these scheduled tasks:
 | Rule | Behavior |
 |------|----------|
 | **Mode-bound tasks** | Any task for a feature that is off is NOT registered: it never runs and never logs. |
-| **Run logging** | A successful run is logged at DEBUG; a failed run at WARN (ERROR when its retries are exhausted; the dataset tasks `geoip_update`, `blocklist_update` and `cve_update` stay at WARN for their first two consecutive failed scheduled runs). A task that runs more often than every 5 minutes (`notification_queue`, project pollers) never logs success above DEBUG. Startup logs ONE INFO line listing the registered tasks |
+| **Run logging** | A successful run is logged at DEBUG; a failed run at WARN (ERROR when its retries are exhausted; the dataset tasks `geoip_update`, `blocklist_update` and `cve_update` stay at WARN for their first two consecutive failed scheduled runs). A task that runs more often than every 5 minutes (project pollers, for example) never logs success above DEBUG. Startup logs ONE INFO line listing the registered tasks |
 | **Timezone** | `scheduler.timezone` is an IANA name. The binary embeds the zone database (Go: `import _ "time/tzdata"` or the `timetzdata` build tag; Rust: `chrono-tz`), so a scratch or minimal image works without tzdata files. An unknown name logs ONE warning that names the key and the default, and the default is used; if the default itself cannot load, the scheduler uses `UTC` and the warning says so. A message such as `invalid scheduler.timezone "X", using default "X"` is a bug |
 | **DST** | Cron expressions are evaluated in that timezone. A local time that does not exist (the spring-forward gap) runs once at the first valid instant after the gap; a local time that occurs twice (the autumn overlap) runs once, at its first occurrence. `@every` and UTC schedules are unaffected |
-| **Task deadline** | Every run has a deadline, the SMALLER of `1h` and half the gap between the task's runs (never below 10 seconds): `health_probe` (every 30 seconds) 15 seconds, `token_cleanup` (every 15 minutes) 7 minutes 30 seconds; a daily or weekly task such as a backup or a dataset refresh keeps `1h`, and a project task that needs longer declares its deadline in IDEA.md `## Business logic` (a project-defined value, never a key). When the deadline passes, the run's context is cancelled, the run is recorded `failed` with the error `task exceeded its {timeout} deadline` (the deadline in force), and the lock is released at once (the lease only covers a node that died). A task never waits longer than its own interval, so a task that hangs cannot hide for an hour A retry is a new run with its own deadline, and the delay before it is outside every run's deadline |
+| **Task deadline** | Every run has a deadline, the SMALLER of `1h` and half the gap between the task's runs (never below 10 seconds): `health_probe` (every 30 seconds) 15 seconds, `token_cleanup` (every 15 minutes) 7 minutes 30 seconds; a daily or weekly task such as a backup or a dataset refresh keeps `1h`, and a project task that needs longer declares its deadline in IDEA.md `## Business logic` (a project-defined value, never a key). When the deadline passes, the run's context is cancelled, the run is recorded `failed` with the error `task exceeded its {timeout} deadline` (the deadline in force), and the lock is released at once (the lease only covers a holder that died). A task never waits longer than its own interval, so a task that hangs cannot hide for an hour A retry is a new run with its own deadline, and the delay before it is outside every run's deadline |
 | **Calls inside a task** | Every network, process and database call a task makes takes the run's context AND has its own timeout shorter than the deadline (a dial, a probe and a health request at most 30 seconds each; a restart waits for its readiness check for at most the bootstrap time of its service. A task that ends only because its deadline passed has a missing call timeout: that is a defect of the task, not of the deadline |
 | **Directories** | A task never needs `$HOME`, `$TMPDIR` or the working directory: it works in the app directories (config, data, cache, log and backup, and below them `{cache_dir}/tmp/` and the dataset directories under `{data_dir}/security/`). A directory below an app directory that is missing is created by the run that needs it ("Path Checks"), and a run removes only what it created. `{backup_dir}` may be remote: when it is unavailable, a backup run writes to `{data_dir}/backup/` ("Backup Directory Fallback", PART 20) |
 | **Overlap** | A task that is still running when its next run is due is not started again: that occurrence is recorded `skipped` (DEBUG, no email) and the next occurrence after the running one finishes fires on its normal time. |
@@ -31655,7 +31657,7 @@ Task state is stored in `server.db`, in the `scheduler_tasks` table (PART 10); t
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `id` | Text | Scheduler row key: task name for global tasks; `<task_name>@<node_id>` for local tasks (for example `backup_daily@node-1`); the primary key |
+| `id` | Text | Scheduler row key: the task name; the primary key |
 | `name` | Text | Human-readable name |
 | `schedule` | Text | Cron/interval expression |
 | `last_run` | Integer | Unix seconds when the task last ran |
@@ -31668,9 +31670,9 @@ Task state is stored in `server.db`, in the `scheduler_tasks` table (PART 10); t
 | `locked_by` | Text | Lock holder: `server`, or `cli:{pid}` for a CLI run; NULL when free |
 | `locked_at` | Integer | Unix seconds when the lock was taken |
 
-**Lock protocol.** Acquire is ONE atomic statement, `UPDATE scheduler_tasks SET locked_by = ?, locked_at = ? WHERE id = ? AND (locked_by IS NULL OR locked_at < ? - lease)`, and the run proceeds only when exactly one row changed. Release clears both columns in the same transaction that writes `last_status`. The lease is `max(2 × scheduler.{task_name}.timeout, 10m)` (default 2h for the default 1h task timeout); a lock older than that lease is stale and is taken over, and the stale run's row is set `interrupted`. `run <id>` from the CLI takes the same lock, so it never overlaps a live run.
+**Lock protocol.** Acquire is ONE atomic statement, `UPDATE scheduler_tasks SET locked_by = ?, locked_at = ? WHERE id = ? AND (locked_by IS NULL OR locked_at < ? - lease)`, and the run proceeds only when exactly one row changed. Release clears both columns in the same transaction that writes `last_status`. The lease is `max(2 × the task deadline, 10m)` (2h for a 1h deadline); a lock older than that lease is stale and is taken over, and the stale run's row is set `interrupted`. `run <id>` from the CLI takes the same lock, so it never overlaps a live run.
 
-**`interrupted` is a persisted `last_status` value.** It is written when the server stops (timeout) or crashes while a task was `running`; at the next start every row still `running` whose lock is this node's own, free or stale (a `cli:{pid}` holder whose process no longer exists on this host, or a lease past its limit) is set to `interrupted` first, and a row locked by another live node is left alone with its lease, and an interrupted task runs again at the start. An interruption is not a failure: it does not change `fail_count` or `last_error`.
+**`interrupted` is a persisted `last_status` value.** It is written when the server stops (timeout) or crashes while a task was `running`; at the next start every row still `running` whose lock is the server's own, free or stale (a `cli:{pid}` holder whose process no longer exists on this host, or a lease past its limit) is set to `interrupted` first, and a row held by a live CLI run is left alone with its lease, and an interrupted task runs again at the start. An interruption is not a failure: it does not change `fail_count` or `last_error`.
 
 ### Startup Behavior
 
@@ -31734,7 +31736,7 @@ Execute task
 
 ### Scheduler Status
 
-The scheduler status is read-only through the CLI commands below (there is no API route for it; the one exception is the debug-only INTERNAL `GET /debug/scheduler`, PART 6). A task's schedule and enabled state are configuration: they live in the configuration (`scheduler.{id}`, PART 5 → "Configuration Files") and no API route changes them. A separately invoked maintenance CLI cannot reach the live scheduler's memory, so it works through shared state: `run <id>` executes the task inside the CLI process itself (the same task code with its own context), takes the task's lock row so it never overlaps a live run and records the run in `scheduler_history`; `enable` and `disable` write the `enabled` key and the running server applies it on its next configuration reload. Task execution can be triggered, and a task enabled or disabled (which writes its `enabled` key in the file that supplies it), only through the CLI commands below.
+Without server admin (PART 28), the scheduler status is read-only through the CLI commands below (there is no API route for it; the one exception is the debug-only INTERNAL `GET /debug/scheduler`, PART 6). A task's schedule and enabled state are configuration: they live in the configuration (`scheduler.{id}`, PART 5 → "Configuration Files"), and only the admin routes of PART 28, when implemented, change them through the API. A separately invoked maintenance CLI cannot reach the live scheduler's memory, so it works through shared state: `run <id>` executes the task inside the CLI process itself (the same task code with its own context), takes the task's lock row so it never overlaps a live run and records the run in `scheduler_history`; `enable` and `disable` write the `enabled` key and the running server applies it on its next configuration reload. Task execution can be triggered, and a task enabled or disabled (which writes its `enabled` key in the file that supplies it), through the CLI commands below and, with server admin, the PART 28 admin routes; nothing else does either.
 
 **CLI - Scheduler Overview** (`{project_name} --maintenance scheduler list`):
 
@@ -31894,7 +31896,7 @@ GeoIP is always active and has no enable/disable setting. Its databases are NEVE
 
 ## GeoIP Is a Risk Signal — Never the Sole Access Gate (NON-NEGOTIABLE)
 
-**GeoIP MUST be treated as one risk signal among many — never as the sole access-control gate.** GeoIP is a deny-only layer: it can reject a request but never grant access. A request from an allowed, unknown or unlooked-up country MUST still pass through every other layer of the security pipeline (authentication, authorization, input validation, audit logging) and MUST NOT skip any check on the assumption that "the country is trusted". A request from a blocked country is rejected with `403` at the GeoIP step after the blocklist and the rate limiter, so (unless its IP is allowlisted, which skips positions 6–8) it consumes rate-limit budget and is logged with its source IP; authentication is not evaluated for it because it is already denied.
+**GeoIP MUST be treated as one risk signal among many — never as the sole access-control gate.** GeoIP is a deny-only layer: it can reject a request but never grant access. A request from an allowed, unknown or unlooked-up country MUST still pass through every other layer of the security pipeline (authentication, authorization, input validation, audit logging) and MUST NOT skip any check on the assumption that "the country is trusted". A request from a blocked country is rejected with `403` at the GeoIP step after the blocklist and the rate limiter, so (unless its IP is allowlisted, which skips positions 7–9) it consumes rate-limit budget and is logged with its source IP; authentication is not evaluated for it because it is already denied.
 
 | Rule | Detail |
 |------|--------|
@@ -31951,7 +31953,7 @@ All databases come from [sapics/ip-location-db](https://github.com/sapics/ip-loc
 ```yaml
 geoip:
   # Update schedule handled by the scheduler (see PART 17: SCHEDULER)
-  # Default: weekly, Sunday 03:00 local
+  # Default: weekly, Sunday at a random minute from 03:00 to 05:59 local
 
   # Country blocking - ISO 3166-1 alpha-2 codes (e.g., CN, RU, KP)
   # Two modes (set ONE or NEITHER, never rely on both at once):
@@ -32068,7 +32070,7 @@ it in a compliance-sensitive form.
 
 ## Access Control
 
-**`/server/metrics` and its aliases are INTERNAL ONLY. See TERMINOLOGY > Monitoring Endpoints for the /server/healthz vs /server/metrics distinction.**
+**`/server/metrics` and its aliases are INTERNAL ONLY.**
 
 | Deployment | Access Method | Recommendation |
 |------------|---------------|----------------|
@@ -32138,7 +32140,7 @@ metric:
 | **Cache** | Hits, misses, evictions, size | Cache effectiveness |
 | **Scheduler** | Tasks run, duration, failures | Background task health |
 | **System** | CPU, memory, disk | System resources, always collected |
-| **Business** | Users, sessions, API calls | Application-specific |
+| **Business** | Items, sessions, API calls | Application-specific |
 
 ## Metric Naming Conventions
 
@@ -32170,7 +32172,7 @@ metric:
 | No units in labels | `path` | `path_string` |
 | Low cardinality | `method`, `status` | `user_id`, `request_id` |
 
-**Cardinality warning:** Labels with high cardinality (user IDs, request IDs, timestamps) cause memory bloat. Use path normalization (replace UUIDs/IDs with `:id`).
+**Cardinality warning:** Labels with high cardinality (user IDs, request IDs, timestamps) cause memory bloat. Label a path with its matched route pattern, never the raw path.
 
 ## Required Metrics
 
@@ -32221,7 +32223,7 @@ metric:
 | **Scheduler metrics** | If using background scheduler (PART 17) |
 | **System metrics** | Always |
 | **Runtime metrics** | Always |
-| **Business metrics** | App-specific (users, sessions, etc.) |
+| **Business metrics** | App-specific (items, sessions, etc.) |
 
 ## Complete Metrics Reference
 
@@ -32250,7 +32252,7 @@ metric:
 | Label | Values | Notes |
 |-------|--------|-------|
 | `method` | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, `HEAD`, `OTHER` | HTTP method; any other method (`TRACE`, `CONNECT`, an extension or a malformed token) is counted as `OTHER`, never as its raw value, so a client cannot create new series |
-| `path` | Normalized path | UUIDs/IDs replaced with `:id` |
+| `path` | Matched route pattern | The registered pattern, such as `/items/{id}`, never the raw path; every unmatched request is `unmatched` |
 | `status` | `200`, `201`, `400`, `401`, `404`, `500`, etc. | HTTP status code |
 
 **Histogram buckets:**
@@ -32670,17 +32672,17 @@ var (
     )
 
     // Business metrics
-    UsersTotal = promauto.NewGauge(
+    ItemsTotal = promauto.NewGauge(
         prometheus.GaugeOpts{
-            Name: "{project_name}_users_total",
-            Help: "Total number of registered users",
+            Name: "{project_name}_items_total",
+            Help: "Total number of items",
         },
     )
 
-    UsersActive = promauto.NewGauge(
+    ItemsActive = promauto.NewGauge(
         prometheus.GaugeOpts{
-            Name: "{project_name}_users_active",
-            Help: "Number of users active in last 24 hours",
+            Name: "{project_name}_items_active",
+            Help: "Number of items active in last 24 hours",
         },
     )
 
@@ -32730,8 +32732,8 @@ package server
 
 import (
     "net/http"
-    "regexp"
     "strconv"
+    "strings"
     "time"
 
     "github.com/{project_org}/{internal_name}/src/server/metrics"
@@ -32750,14 +32752,6 @@ func (s *Server) metricsMiddleware(next http.Handler) http.Handler {
         metrics.HTTPActiveRequests.Inc()
         defer metrics.HTTPActiveRequests.Dec()
 
-        // Get normalized path (remove IDs for cardinality control)
-        path := normalizePath(r.URL.Path)
-
-        // Record request size
-        if r.ContentLength > 0 {
-            metrics.HTTPRequestSize.WithLabelValues(r.Method, path).Observe(float64(r.ContentLength))
-        }
-
         // Wrap response writer
         rw := &metricsResponseWriter{ResponseWriter: w, status: http.StatusOK}
 
@@ -32767,10 +32761,15 @@ func (s *Server) metricsMiddleware(next http.Handler) http.Handler {
         // Record metrics
         duration := time.Since(start).Seconds()
         status := strconv.Itoa(rw.status)
+        method := methodLabel(r.Method)
+        path := routeLabel(r)
 
-        metrics.HTTPRequestsTotal.WithLabelValues(r.Method, path, status).Inc()
-        metrics.HTTPRequestDuration.WithLabelValues(r.Method, path).Observe(duration)
-        metrics.HTTPResponseSize.WithLabelValues(r.Method, path).Observe(float64(rw.size))
+        if r.ContentLength > 0 {
+            metrics.HTTPRequestSize.WithLabelValues(method, path).Observe(float64(r.ContentLength))
+        }
+        metrics.HTTPRequestsTotal.WithLabelValues(method, path, status).Inc()
+        metrics.HTTPRequestDuration.WithLabelValues(method, path).Observe(duration)
+        metrics.HTTPResponseSize.WithLabelValues(method, path).Observe(float64(rw.size))
     })
 }
 
@@ -33232,7 +33231,7 @@ import (
 )
 
 // MetricsAuth wraps a metrics service handler with mandatory per-service
-// bearer token auth (metrics.{service}.token)
+// bearer token auth (metric.{service}.token)
 func MetricsAuth(cfg config.MetricsAuth, service string, handler http.Handler) http.Handler {
     return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
         // Firewalled internal networks only - never on a public server
@@ -33241,7 +33240,7 @@ func MetricsAuth(cfg config.MetricsAuth, service string, handler http.Handler) h
             return
         }
 
-        // Empty token disables the service - 403 with empty body
+        // A token is generated at start when empty, so this guard only fails closed: 403 with empty body
         // (reason logged once at startup, log files only)
         token := cfg.Tokens[service]
         if token == "" {
@@ -33536,8 +33535,6 @@ groups:
 |---------|------------|-------------|
 | Enable metrics | `metric.enabled` | Turn metrics on/off (default: on); off unmounts every metrics route (`404`), so the route inventory marks them as mounted when this key is `true` |
 | Root alias | `metric.root_alias` | Serve `/metrics[/{service}]` root aliases (default: true) |
-| Include system metrics | project-defined | Include CPU/memory/disk |
-| Include runtime metrics | project-defined | Include Go runtime stats |
 | Unauthenticated access | `metric.allow_unauthenticated` | Skip token checks (firewalled internal networks only; default: false) |
 | Per-service tokens | `metric.{prometheus\|grafana}.token` or `metric.loki.status_token` | Bearer token per service (generated at start when empty, never empty afterward) |
 
@@ -33563,7 +33560,7 @@ groups:
 | `{config_dir}/secrets.yml` | ✓ If exists | Secrets (encryption key, credentials); `server.operator_token` and `backup.encryption.password` are blanked in the backup copy (the backup password is never inside an archive) |
 | `{data_dir}/assets/` | ✓ If exists | Branding image files, included even without `--include-data`, because the branding keys refer to them by name and a restore without them would lose the configured branding |
 | `server.db` | ✓ When the local file exists | The local SQLite database: the main database with the SQLite driver (resource state, rate-limit counters, the `audit_log` mirror; configuration is never stored there); with a remote driver there is no local `server.db`: the mirror file `db.cache.db` is a derived replica, never part of a backup (the next sync rebuilds it from the remote; while degraded its journaled writes are replayed to the remote first, PART 8). A remote database is never part of a backup (see below) |
-| `app_secrets.json` | ✓ Always | EVERY `app_secrets` row (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and all `{name}_previous` and `{name}_previous_until` rows, including `encryption_key_previous` and `encryption_key_previous_until` during the 30-day grace period, so a restore inside it can still decrypt data that depends on the previous key), exported by the server whether the database is local or remote, so a restore can decrypt the PGP private key (PART 11) even when the database is remote with no local cache. A restore into SQLite writes them back and replaces rows that exist; a restore into a remote database applies them only when its `app_secrets` rows are absent, because other nodes use the live rows |
+| `app_secrets.json` | ✓ Always | EVERY `app_secrets` row (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and all `{name}_previous` and `{name}_previous_until` rows, including `encryption_key_previous` and `encryption_key_previous_until` during the 30-day grace period, so a restore inside it can still decrypt data that depends on the previous key), exported by the server whether the database is local or remote, so a restore can decrypt the PGP private key (PART 11) even when the database is remote with no local cache. A restore into SQLite writes them back and replaces rows that exist; a restore into a remote database applies them only when its `app_secrets` rows are absent, because the live rows stay authoritative |
 | `{config_dir}/template/` | ✓ If exists | Custom email templates |
 | `{config_dir}/ssl/` | Optional | SSL certificates (flag: `--include-ssl`) |
 | `{config_dir}/security/pgp.pub.asc`, `pgp.priv.asc.enc` | ✓ If exist | The security PGP keypair; the private key stays encrypted (PART 11 → "GPG Keypair Management") |
@@ -33576,7 +33573,7 @@ groups:
 
 **Where a backup stages its files.** The snapshot and the archive are staged in `{cache_dir}/tmp/` (the application's temporary directory, "Auto-cleaned"), with the archive finished beside its final path in the target directory (`{backup_dir}` or its fallback) so the rename stays on one filesystem. A backup never uses the project temp root of the build and test rules (`${TMPDIR:-$HOME/.local/tmp}/...`): that tree is for development and tests, and a service user's `$HOME` may not exist or be writable (`mkdir /root/.local: permission denied`). `{cache_dir}/tmp/` is created at startup with the other app directories (step 8b, or step 9 in user mode), and a run that finds it missing creates it ("Path Checks"), and `{backup_dir}` is the directory step 8b creates and step 8j probes.
 
-**Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. A remote database with no `app_secrets` rows has nothing to differ from and is seeded from the archive (next paragraph). When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative, because other nodes use it), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and the archived key is used only when the operator imports it explicitly (`--maintenance pgp import`).
+**Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. A remote database with no `app_secrets` rows has nothing to differ from and is seeded from the archive (next paragraph). When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and the archived key is used only when the operator imports it explicitly (`--maintenance pgp import`).
 
 **Remote database (libSQL/Turso driver):** the remote database itself is never part of a backup (its `app_secrets` rows are the one exception, exported as `app_secrets.json`), and that is neither an error nor a warning (a remote database is backed up by its own provider; the backup writes one `info` line naming the driver and records it as the manifest field `source_driver`). On restore with a remote driver configured there is no `server.db` to restore: the archive's `app_secrets.json` is applied to the remote database ONLY when its `app_secrets` rows are absent (a new setup generates them exactly as at first start), and a remote database that already holds application data (any row in a table other than `app_secrets`) is left untouched, which includes never seeding it from the archive's local databases. The two conditions are independent and never override one another: `app_secrets.json` is applied exactly when the remote has no `app_secrets` rows, whether or not it holds application data, and the seeding or untouched rule looks only at the application tables. An archive taken with the SQLite driver (manifest `source_driver` is `sqlite`; a manifest without the field is refused as an unsupported archive, "No Migrations") seeds an empty remote database from its `server.db`, exactly as a new setup initializes it.
 
@@ -33767,7 +33764,7 @@ Not being able to read and write an app directory is a major bug. `{backup_dir}`
    Only when neither can be written does the run abort with ONE error naming both paths and the running user (backup.failed)
 1. Pre-run sweep of the target directory of step 0: removes ONLY leftovers (partial or unverified files from an earlier failed run) and NEVER a valid backup; retention deletion happens only in step 7, after the new backups verify
 2. Check free space: if free < 2× size of most recent backup, OR disk usage
-   > disk_threshold (default 90%), log backup.skipped_disk_full (level=error)
+   above 90% (fixed), log backup.skipped_disk_full (level=error)
    and abort — do NOT create the backup
 3. Take snapshot instant T0 (start of this step); create daily incremental
    {project_name}-daily.tar.gz[.enc] = changes from the PREVIOUS full's
@@ -33882,7 +33879,7 @@ backup:
 | `backup.retention.yearly` | 0 | ≥0 | Yearly backups (Jan 1st) - 0 = disabled |
 | `backup.retention.max_size` | `"10%"` | % or bytes | Hard size cap (e.g. `"10%"`, `"50G"`); `0` = disabled; overrides count limits |
 
-**Falsey Values (all mean disabled):** `0`, the falsy words of PART 5 "Boolean Handling", and the retention-only word `none` (not a boolean anywhere else).
+**Falsey Values (all mean disabled):** `0`, the falsy words of PART 5 "Boolean Handling".
 
 **Validation (warn, don't error - server must start):**
 
@@ -33977,7 +33974,7 @@ retention:
 ```
 Backups on disk (January 15, 2026):
   myapp_backup_2026-01-15.tar.gz.enc    ← Today's run (daily full at T0)
-  myapp_backup_2026-01-12.tar.gz.enc    ← Last Sunday (weekly)
+  myapp_backup_2026-01-11.tar.gz.enc    ← Last Sunday (weekly)
   myapp_backup_2026-01-01.tar.gz.enc    ← 1st of Jan 2026 (yearly; the 2025-01-01 yearly is pruned, backup.retention.yearly is 1)
   myapp_backup_2025-12-01.tar.gz.enc    ← 1st of Dec 2025 (monthly, kept until the next 1st)
   myapp-daily.tar.gz.enc                 ← Incremental
@@ -34278,7 +34275,7 @@ update:
 | `auto_install: false` (default) | Notify only — fires the `update_available` event; never touches the binary |
 | `auto_install: true` | Stages an eligible release; a root-started server restarts and installs it as root, any other server only notifies ("Update Privileges") |
 
-**Surfacing rules (API projects have no admin UI — operator events never render in the public WebUI):**
+**Surfacing rules (operator events never render in the public WebUI):**
 
 - "Update available" surfaces ONLY to operators: a WARN log line, the `update_available` email event (off by default), and `--update check` / `--status` CLI output (see "Operator Notifications", PART 16)
 - Fires once per version — the WARN log and email are emitted when a new eligible version is first seen, not re-sent on every task run
@@ -34355,7 +34352,7 @@ import (
 )
 
 // replaceBinary replaces the running binary (Unix)
-// newBinaryPath is ALWAYS in the same directory as currentPath (the staged `.{binary}.new` copy), so both renames stay on one filesystem and never fail with EXDEV
+// newBinaryPath is ALWAYS in the same directory as currentPath (the staged `.{binary}.new*` copy), so both renames stay on one filesystem and never fail with EXDEV
 // On Unix, we can replace a running binary - the old binary stays in memory
 // until the process exits, then the new one takes over on next start
 func replaceBinary(currentPath, newBinaryPath string) error {
@@ -34671,12 +34668,48 @@ func DoUpdate(ctx context.Context, release *Release) error {
         return fmt.Errorf("failed to resolve symlinks: %w", err)
     }
 
+    // Copy the verified download beside the binary, so the swap is a same-filesystem rename
+    stagedPath, err := stageBeside(currentPath, tmpPath)
+    if err != nil {
+        return err
+    }
+
     // Replace binary (platform-specific)
-    if err := replaceBinary(currentPath, tmpPath); err != nil {
+    if err := replaceBinary(currentPath, stagedPath); err != nil {
+        os.Remove(stagedPath)
         return err
     }
 
     return nil
+}
+
+// stageBeside copies the verified file to a new executable file in currentPath's directory
+func stageBeside(currentPath, verifiedPath string) (string, error) {
+    src, err := os.Open(verifiedPath)
+    if err != nil {
+        return "", fmt.Errorf("failed to open download: %w", err)
+    }
+    defer src.Close()
+
+    dst, err := os.CreateTemp(filepath.Dir(currentPath), "."+filepath.Base(currentPath)+".new-*")
+    if err != nil {
+        return "", fmt.Errorf("failed to stage binary: %w", err)
+    }
+    _, err = io.Copy(dst, src)
+    if err == nil {
+        err = dst.Chmod(0755)
+    }
+    if err == nil {
+        err = dst.Sync()
+    }
+    if closeErr := dst.Close(); err == nil {
+        err = closeErr
+    }
+    if err != nil {
+        os.Remove(dst.Name())
+        return "", fmt.Errorf("failed to stage binary: %w", err)
+    }
+    return dst.Name(), nil
 }
 
 // getBinaryName returns the expected binary name for this platform
@@ -34784,13 +34817,13 @@ func restartService() error {
 // +build linux
 
 func restartLinuxService() error {
-    // Try systemd first
-    if _, err := exec.LookPath("systemctl"); err == nil {
-        cmd := exec.Command("systemctl", "restart", "{project_name}")
+    // Try systemd first, only when it is the running init
+    if _, err := os.Stat("/run/systemd/system"); err == nil {
+        cmd := exec.Command("systemctl", "restart", "{internal_name}")
         return cmd.Run()
     }
     // Fall back to generic service command
-    cmd := exec.Command("service", "{project_name}", "restart")
+    cmd := exec.Command("service", "{internal_name}", "restart")
     return cmd.Run()
 }
 
@@ -34811,7 +34844,7 @@ func restartDarwinService() error {
 
 func restartWindowsService() error {
     // Stop service
-    stopCmd := exec.Command("sc", "stop", "{project_name}")
+    stopCmd := exec.Command("sc", "stop", "{internal_name}")
     // Ignore error if not running
     stopCmd.Run()
 
@@ -34819,7 +34852,7 @@ func restartWindowsService() error {
     time.Sleep(2 * time.Second)
 
     // Start service
-    startCmd := exec.Command("sc", "start", "{project_name}")
+    startCmd := exec.Command("sc", "start", "{internal_name}")
     return startCmd.Run()
 }
 
@@ -34828,7 +34861,7 @@ func restartWindowsService() error {
 // +build freebsd openbsd netbsd
 
 func restartBSDService() error {
-    cmd := exec.Command("service", "{project_name}", "restart")
+    cmd := exec.Command("service", "{internal_name}", "restart")
     return cmd.Run()
 }
 ```
@@ -35027,7 +35060,7 @@ case "$1" in
         # No --chuid: the binary drops privileges itself after binding its ports (PART 8)
         start-stop-daemon --start --quiet --background --make-pidfile \
             --pidfile $PIDFILE --exec $DAEMON \
-            --no-close >> $LOGFILE 2>&1
+            --no-close -- --server system >> $LOGFILE 2>&1
         ;;
     stop)
         echo "Stopping $NAME..."
@@ -35279,7 +35312,7 @@ All gates execute inside the project Docker container (PART 6 → "Docker Rule")
 
 ## Coverage Gate
 
-`ci.yml` MUST enforce a minimum test coverage threshold. The threshold is declared in `IDEA.md ## Project variables` (`coverage_minimum: 75`). If `IDEA.md` does not specify a value, the **default is 60%**.
+`ci.yml` MUST enforce a minimum test coverage threshold. The threshold is declared in `IDEA.md ## Project variables` (`coverage_minimum: 75`). If `IDEA.md` does not specify a value, the **default is 60%**. The CI templates carry the literal `60`: a project that raises the floor edits that literal in every coverage step.
 
 - Use `go test -cover ./... -args -test.gocoverdir=DIR`, then `go tool covdata textfmt` and `go tool cover -func` — built into the Go toolchain in `casjaysdev/go:latest`, no extra tooling required
 - CI MUST fail when coverage drops below the threshold; a passing build with uncovered code is a silent regression
@@ -35336,7 +35369,7 @@ docker run --rm \
 - Keep minimal-system defaults sensible
 - Avoid unnecessary allocations and duplicate state copies in hot paths
 - Never spawn unbounded goroutines — always cap with a semaphore, worker pool, or context cancellation
-- **MUST sustain at least 500,000 concurrently OPEN connections with no degradation** (no dropped connections, unbounded latency growth, crashes, or OOM) via non-blocking I/O, bounded worker pools, backpressure, and idle-connection reaping — this is an idle-capable target (keep-alive connections mostly idle between requests), NOT 500,000 requests executing in parallel, which stays CPU-bound and must go through the same capped worker pool; scale horizontally behind a load balancer once a single instance hits its OS file-descriptor or hardware ceiling — this is why the security and resource-safety rules in this spec (bounded queues, closed handles, capped goroutines, panic/recover boundaries) are non-negotiable
+- **MUST sustain at least 500,000 concurrently OPEN connections with no degradation** (no dropped connections, unbounded latency growth, crashes, or OOM) via non-blocking I/O, bounded worker pools, backpressure, and idle-connection reaping — this is an idle-capable target (keep-alive connections mostly idle between requests), NOT 500,000 requests executing in parallel, which stays CPU-bound and must go through the same capped worker pool; a single instance is bounded by its OS file-descriptor and hardware ceiling — this is why the security and resource-safety rules in this spec (bounded queues, closed handles, capped goroutines, panic/recover boundaries) are non-negotiable
 
 **Connection-capacity acceptance contract:** Open 500,000 real HTTP/1.1 keep-alive connections to the production HTTP server. Each connection first makes `GET /server/healthz`, then sends that same existing health request at staggered intervals shorter than half the keep-alive timeout of 120 seconds. Count only connections that remain established and receive a valid response; do not count timed-out sockets or add a test-only endpoint. Hold the target for the connection-check duration of the table below (2 to 3 minutes). The 2-minute soak belongs to that acceptance run; run the 24-hour soak only when the user explicitly asks for it, as a separate, explicitly started run; neither the acceptance run nor any soak is part of routine `make test`. The load generator's source addresses are on the allowlist (`security.allowlist`) for the run, so the per-IP limiter does not distort the measurement; the limits themselves are never raised for it.
 
@@ -35481,7 +35514,7 @@ Config files are NEVER in the repository. They are generated at RUNTIME:
 
 1. **First run** - Binary auto-generates config in OS config directory with sane defaults
 2. **Flags/env override** - Command-line flags and environment variables override config
-3. **Manual edit** - Operators edit generated `server.yml` directly (there is no admin web UI)
+3. **Manual edit** - Operators edit generated `server.yml` directly (without the optional admin panel of PART 28 there is no admin web UI)
 
 **Configuration precedence (highest to lowest):**
 1. Command-line flags
@@ -35763,11 +35796,11 @@ curl -q -LSsf -H "Accept: text/html" /route
 # Returns plain text
 curl -q -LSsf -H "Accept: text/plain" /route
 
-# Example: Test user profile page
+# Example: Test an item page
 # HTML page
-curl -q -LSsf -H "Accept: text/html" /users/john
+curl -q -LSsf -H "Accept: text/html" /items/john
 # Plain text output
-curl -q -LSsf -H "Accept: text/plain" /users/john
+curl -q -LSsf -H "Accept: text/plain" /items/john
 ```
 
 **Backend/API Route Testing (ALL routes):**
@@ -35796,7 +35829,7 @@ curl -q -LSsf /.well-known/security.txt
 curl -q -LSsf /api/{api_version}/jokes/random.txt
 
 # ALL API endpoints that support .txt MUST be tested with .txt
-# User profile as text
+# Item as text
 curl -q -LSsf /api/{api_version}/items/john.txt
 # Weather as text
 curl -q -LSsf /api/{api_version}/weather/Chicago.txt
@@ -35810,8 +35843,8 @@ curl -q -LSsf /api/{api_version}/weather/Chicago.txt
 # Frontend routes - test text/html and text/plain, and application/json on the pages that show data
 frontend_routes=(
     "/"
-    "/users"
-    "/users/john"
+    "/items"
+    "/items/john"
     "/settings"
 )
 
@@ -35826,7 +35859,7 @@ done
 api_routes=(
     "/api/${API_VERSION}/status"
     "/api/${API_VERSION}/jokes/random"
-    "/api/${API_VERSION}/users/john"
+    "/api/${API_VERSION}/items/john"
 )
 
 for route in "${api_routes[@]}"; do
@@ -35841,7 +35874,7 @@ txt_endpoints=(
     "/robots.txt"
     "/.well-known/security.txt"
     "/api/${API_VERSION}/jokes/random.txt"
-    "/api/${API_VERSION}/users/john.txt"
+    "/api/${API_VERSION}/items/john.txt"
 )
 
 for endpoint in "${txt_endpoints[@]}"; do
@@ -36215,17 +36248,18 @@ The Incus preference applies to the full-app check, `tests/incus.sh`, which a de
 
 ```bash
 # 1. Prebuild: a developer or an AI session uses make when a Makefile exists; the tests/*.sh scripts never call it and build their own local-platform binary directly
+PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
 # If Makefile exists (standard for all bootstrapped projects)
-# → binaries/{project_name} for this host, plus the platform-suffixed binaries of every platform
+# → $PROJECT_TMP_DIR/go/bin/{project_name} for this host, plus the platform-suffixed binaries of every platform
 make build
 
 # If no Makefile exists yet (bootstrap or manual equivalent)
 GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"
 GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
-mkdir -p "$GO_CACHE" "$GO_BUILD"
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD:/app:ro" -w /app \
+mkdir -p "$GO_CACHE" "$GO_BUILD" "$PROJECT_TMP_DIR/go/bin"
+docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD:/app:ro" -v "$PROJECT_TMP_DIR/go/bin:/out" -w /app \
   -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o /app/binaries/{project_name} ./src
+  casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o /out/{project_name} ./src
 
 # 2. Full-app check run by the developer (prefer Incus, fallback to Docker; tests/run_tests.sh itself is Docker-only)
 if command -v incus &>/dev/null; then
@@ -36239,12 +36273,12 @@ if command -v incus &>/dev/null; then
   timeout 60 incus exec ${INSTANCE} -- chmod +x /usr/local/bin/{project_name}
   timeout 60 incus exec ${INSTANCE} -- {project_name} --help
   timeout 120 incus exec ${INSTANCE} -- {project_name} --server system --service --install
-  timeout 60 incus exec ${INSTANCE} -- systemctl status {project_name}
+  timeout 60 incus exec ${INSTANCE} -- systemctl status {internal_name}
   incus delete ${INSTANCE} --force
 else
   # FALLBACK: Quick test in Docker (alpine, no systemd)
   echo "Incus not available, testing with Docker..."
-  docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD/binaries:/app alpine:latest \
+  docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PROJECT_TMP_DIR/go/bin:/app" alpine:latest \
     /app/{project_name} --help
 fi
 ```
@@ -36280,7 +36314,7 @@ fi
 4. Copy binaries to test container
 5. Start server
 6. Run the beta test suite below (identical in both scripts: operator-token authentication and the full CLI checks are required in BOTH; only the init-system and service-lifecycle checks belong to `incus.sh` alone):
-   - Version and help checks (server, CLI)
+   - Version and help checks
    - Binary info verification
    - **Binary rename tests** (copy binary, verify --help shows new name)
    - **Operator setup** (read `server.operator_token` from `secrets.yml`)
@@ -36295,7 +36329,7 @@ fi
 
 **Every operator route (`server.operator_token`, `adm_`) is tested with five requests, in `docker.sh` and `incus.sh` alike:** no `Authorization` header → `401`; a wrong token → `401`; an owner or linked token (`own_`) → `403` (only where the project has an owner-token model, API and HYBRID; a SERVER project has no `own_` token, so that request is simply the wrong-token case); the real `server.operator_token` read from `secrets.yml` inside the test container → `200`, meaning authentication succeeds (a route that deliberately answers with another status keeps its own documented status, for example `/debug/error500` answers `500` after authenticating, and the suite asserts that status for it); and the same route with the token in a query string → `401` (a URL is never a credential). The token value is never echoed: scripts pass it through a variable and print only the route and the status. An internal route that explicitly hides itself with `404` on source or authentication failure is tested against that documented `404` for those failure cases instead of the generic `401`; a valid operator token still checks the route's documented success status.
 
-**CLI full functionality:** the built client runs against its local server through the documented local IPC contract (not just `--help`); it does not use a linked API token or remote HTTP access. Check `--version`, a status or health command, one read command and one write command when the project defines one, each with exit code `0` and expected output, plus one failure case with a non-zero exit and clear message. A project with no write command runs a second read check instead; a project with no applicable authenticated CLI call uses an unknown-command or unknown-resource failure case. Operator-token route checks remain separate and use the server-side token only on routes that require it.
+**CLI full functionality:** the built binary's CLI runs against its local server through the documented local IPC contract (not just `--help`); it does not use a linked API token or remote HTTP access. Check `--version`, a status or health command, one read command and one write command when the project defines one, each with exit code `0` and expected output, plus one failure case with a non-zero exit and clear message. A project with no write command runs a second read check instead; a project with no applicable authenticated CLI call uses an unknown-command or unknown-resource failure case. Operator-token route checks remain separate and use the server-side token only on routes that require it.
 
 #### tests/docker.sh
 
@@ -36308,6 +36342,7 @@ set -eo pipefail
 # Detect project info
 PROJECT_NAME=$(basename "$PWD")
 PROJECT_ORG=$(basename "$(dirname "$PWD")")
+INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
 # The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/go/bin)
 BIN_DIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/bin}"
 
@@ -36321,8 +36356,9 @@ docker run --rm --no-healthcheck \
   -v "$PWD:/app:ro" \
   -v $GO_CACHE:/usr/local/share/go/pkg/mod \
   -v $GO_BUILD:/usr/local/share/go/cache \
-  -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false -e BIN_OUT="${BIN_DIR}/${PROJECT_NAME}" \
-  casjaysdev/go:latest sh -c 'go build -buildvcs=false -gcflags "all=-N -l" -o "/app/${BIN_OUT}" ./src'
+  -v "$BIN_DIR:/out" \
+  -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
+  casjaysdev/go:latest go build -buildvcs=false -gcflags "all=-N -l" -o "/out/${PROJECT_NAME}" ./src
 
 echo "Testing in Docker (Alpine)..."
 docker run --rm \
@@ -36350,7 +36386,7 @@ docker run --rm \
     file /app/${PROJECT_NAME}
 
     echo '=== Starting Server for API Tests ==='
-    /app/${PROJECT_NAME} --port 64580 > /tmp/server.log 2>&1 &
+    /app/${PROJECT_NAME} --config /tmp/config --port 64580 > /tmp/server.log 2>&1 &
     SERVER_PID=\$!
     sleep 3
 
@@ -36398,6 +36434,31 @@ docker run --rm \
     curl -q -LSsf -H 'Accept: application/json' http://localhost:64580/server/healthz | grep '"status":"healthy"' >/dev/null \
         && echo '✓ Health endpoint works' \
         || fail 'Health endpoint'
+
+    echo '=== Operator Token Tests ==='
+    # The token is read from secrets.yml and never echoed
+    TOKEN=\$(awk '\$1 == \"operator_token:\" {print \$2}' /tmp/config/secrets.yml | tr -d '\"')
+    [ -n \"\$TOKEN\" ] || fail 'server.operator_token missing from secrets.yml'
+    expect() {
+        want=\$1; label=\$2; shift 2
+        got=\$(curl -q -s -o /dev/null --max-time 10 -w '%{http_code}' \"\$@\" || true)
+        [ \"\$got\" = \"\$want\" ] || fail \"\$label: got \$got, want \$want\"
+    }
+    operator_checks() {
+        url=http://localhost:64580\$1
+        expect 401 \"\$1 no token\" \"\$url\"
+        expect 401 \"\$1 wrong token\" -H 'Authorization: Bearer adm_wrong' \"\$url\"
+        [ -z \"\${OWNER_TOKEN:-}\" ] || expect 403 \"\$1 owner token\" -H \"Authorization: Bearer \$OWNER_TOKEN\" \"\$url\"
+        expect 200 \"\$1 operator token\" -H \"Authorization: Bearer \$TOKEN\" \"\$url\"
+        expect 401 \"\$1 token in query\" \"\$url?token=\$TOKEN\"
+    }
+    # Call once per operator route of IDEA.md, with OWNER_TOKEN set where the project has owner tokens:
+    #   operator_checks /api/{api_version}/{route}
+
+    echo '=== CLI Tests ==='
+    /app/${PROJECT_NAME} --config /tmp/config --status || fail '--status'
+    if /app/${PROJECT_NAME} --no-such-flag >/dev/null 2>&1; then fail 'an unknown flag must exit non-zero'; fi
+    # Add one read and one write command of IDEA.md here, each with its expected output
 
     echo '=== Binary Rename Tests ==='
     # Test that binaries show ACTUAL name in --help/--version (not hardcoded)
@@ -36489,8 +36550,9 @@ docker run --rm --no-healthcheck \
   -v "$PWD:/app:ro" \
   -v $GO_CACHE:/usr/local/share/go/pkg/mod \
   -v $GO_BUILD:/usr/local/share/go/cache \
-  -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false -e BIN_OUT="${BIN_DIR}/${PROJECT_NAME}" \
-  casjaysdev/go:latest sh -c 'go build -buildvcs=false -gcflags "all=-N -l" -o "/app/${BIN_OUT}" ./src'
+  -v "$BIN_DIR:/out" \
+  -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
+  casjaysdev/go:latest go build -buildvcs=false -gcflags "all=-N -l" -o "/out/${PROJECT_NAME}" ./src
 
 REMOTE_LIB=$(cat <<'REMOTE_LIB_EOF'
 INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
@@ -36615,6 +36677,31 @@ echo "=== Open API Smoke Test ==="
 if curl -q -LSsf -H 'Accept: application/json' http://localhost:$(port)/server/healthz | grep '"status"' >/dev/null; then pass "Health endpoint works"; else fail \
   "Health endpoint"; fi
 
+echo "=== Operator Token Tests ==="
+# The token is read from secrets.yml and never echoed
+TOKEN=$(awk '$1 == "operator_token:" {print $2}' "/etc/${INTERNAL_ORG}/${INTERNAL_NAME}/secrets.yml" | tr -d '"')
+[ -n "$TOKEN" ] || fail "server.operator_token missing from secrets.yml"
+expect() {
+    local want="$1" label="$2" got; shift 2
+    got=$(curl -q -s -o /dev/null --max-time 10 -w '%{http_code}' "$@" || true)
+    [ "$got" = "$want" ] || fail "$label: got $got, want $want"
+}
+operator_checks() {
+    local url="http://localhost:$(port)$1"
+    expect 401 "$1 no token" "$url"
+    expect 401 "$1 wrong token" -H 'Authorization: Bearer adm_wrong' "$url"
+    [ -z "${OWNER_TOKEN:-}" ] || expect 403 "$1 owner token" -H "Authorization: Bearer $OWNER_TOKEN" "$url"
+    expect 200 "$1 operator token" -H "Authorization: Bearer $TOKEN" "$url"
+    expect 401 "$1 token in query" "$url?token=$TOKEN"
+}
+# Call once per operator route of IDEA.md, with OWNER_TOKEN set where the project has owner tokens:
+#   operator_checks /api/{api_version}/{route}
+
+echo "=== CLI Tests ==="
+check "--status" ${PROJECT_NAME} --server system --status
+check_not "an unknown flag exits non-zero" ${PROJECT_NAME} --no-such-flag
+# Add one read and one write command of IDEA.md here, each with its expected output
+
 echo "=== Binary Rename Tests ==="
 # Binaries show the ACTUAL name in --help/--version (not hardcoded)
 cp /usr/local/bin/${PROJECT_NAME} /tmp/renamed-server
@@ -36624,7 +36711,7 @@ if /tmp/renamed-server --help 2>&1 | grep 'renamed-server' >/dev/null; then pass
 
 echo "=== Agent Tests (if exists) ==="
 
-check "server.yml is 0600 after start" test "$(stat -c %a "${CONF_ROOT}/server.yml")" = "600"
+check "server.yml is 0600 after start" test "$(stat -c %a "$CONFIG_FILE")" = "600"
 if healthz | grep -Eq '/(etc|var|home|config|data)/'; then fail "health response leaks a filesystem path"; else pass "health response carries no filesystem path"; fi
 [ "$FAILURES" -eq 0 ] || { echo "$FAILURES check(s) failed" >&2; exit 1; }
 echo "=== [$INIT_MODE] Main tests passed ==="
@@ -36708,7 +36795,7 @@ run_mode() {
     if [ "$init" = "systemd" ]; then
         iexec "$INCUS_INSTALL_TIMEOUT" "$container" bash -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl jq file' >/dev/null
     else
-        iexec "$INCUS_INSTALL_TIMEOUT" "$container" sh -c 'apk add --no-cache bash curl jq file tzdata ca-certificates' >/dev/null
+        iexec "$INCUS_INSTALL_TIMEOUT" "$container" sh -c 'apk add --no-cache bash curl jq file tzdata ca-certificates procps-ng' >/dev/null
     fi
 
     echo "=== [$init] Copying binaries to container ==="
@@ -36743,7 +36830,7 @@ echo "Incus tests completed successfully ($MODES)"
 | `systemd` | `images:debian/trixie` (latest Debian stable) | `/etc/systemd/system/{internal_name}.service` | `systemctl is-active`, `is-enabled`, `show -p MainPID` |
 | `openrc` | `images:alpine/{latest_stable}` (the newest numbered Alpine release, `3.25` since 2026-12-03; never `edge`. A script pins it once as `ALPINE_STABLE` and the project bumps that one value when Alpine publishes a new stable branch) | `/etc/init.d/{internal_name}` (`#!/sbin/openrc-run`) | `rc-service {internal_name} status`, `rc-update show default`, the pid file |
 
-**Every mode runs the same steps (the `--service` commands with `--server system`), in this order:** init identity (PID 1, and no foreign init) → `--service --install` (file exists, enabled, active, health answers) → `--service restart` (new PID) → `--service stop` (stopped, port closed) → `--service start` → API, project-specific, rename and client tests → `incus restart` of the container (service still enabled and back by itself, health answers) → `--service --disable` (not enabled, not active, file kept) → `--service --install` again → `--service --uninstall` (file removed, not enabled, not active, data removed).
+**Every mode runs the same steps (the `--service` commands with `--server system`), in this order:** init identity (PID 1, and no foreign init) → `--service --install` (file exists, enabled, active, health answers) → `--service restart` (new PID) → `--service stop` (stopped, port closed) → `--service start` → API, project-specific, operator-token, CLI and rename tests → `incus restart` of the container (service still enabled and back by itself, health answers) → `--service --disable` (not enabled, not active, file kept) → `--service --install` again → `--service --uninstall` (file removed, not enabled, not active, data removed).
 
 
 | Test | Expected |
@@ -36788,6 +36875,7 @@ probe_libvirt() {
 }
 probe_virtualbox() {
     command -v VBoxManage >/dev/null 2>&1 || { echo "VBoxManage (VirtualBox) is not installed"; return 1; }
+    command -v xorriso >/dev/null 2>&1 || command -v genisoimage >/dev/null 2>&1 || command -v mkisofs >/dev/null 2>&1 || { echo "none of xorriso, genisoimage or mkisofs is installed"; return 1; }
     [ "$(uname -s)" != "Linux" ] || [ -c /dev/vboxdrv ] || { echo "the vboxdrv kernel module is not loaded (/dev/vboxdrv is missing)"; return 1; }
 }
 
@@ -36810,6 +36898,8 @@ detect_backend
 
 # Detect project info
 PROJECT_NAME=$(basename "$PWD")
+PROJECT_ORG=$(basename "$(dirname "$PWD")")
+INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
 # The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/go/bin)
 BIN_DIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/bin}"
 GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"
@@ -36951,7 +37041,7 @@ fi
 | **Build location** | `$(PROJECT_TMP_DIR)/go/bin/` (same output as `make build`; outside the checkout) |
 | **Build all components** | Build the binary |
 | **Test container tools** | Docker alpine MUST install: `apk add --no-cache curl bash file jq tzdata ca-certificates` |
-| **Test all binaries** | Test `--version` and `--help` for server and client if built |
+| **Test all binaries** | Test `--version` and `--help` of the binary (and of the agent when declared) |
 | **Binary rename test** | Copy binary with new name, verify `--help` shows renamed name (not hardcoded) |
 | **Operator setup** | Read `server.operator_token` from `secrets.yml` |
 | **CLI full functionality** | Test CLI through the documented local IPC contract (not just --help); no linked API token or remote HTTP access |
@@ -36969,7 +37059,7 @@ fi
 
 ### Shell Completions (Built-in)
 
-**ALL binaries (server, client) support shell completions - built into binary, no separate files.**
+**The binary (and the agent when declared) supports shell completions - built into binary, no separate files.**
 
 See PART 8, "Shell Completions (Built-in, NON-NEGOTIABLE)" above, for full implementation details.
 
@@ -36978,7 +37068,6 @@ See PART 8, "Shell Completions (Built-in, NON-NEGOTIABLE)" above, for full imple
 {project_name} --shell completions bash > /etc/bash_completion.d/{project_name}
 
 # Or use eval in shell rc file
-eval "$({project_name} --shell init)"
 eval "$({project_name} --shell init)"
 ```
 
@@ -37130,7 +37219,7 @@ docker run --rm \
 
 The web frontend (PART 15) is verified end to end by driving the real frontend in a real headless browser. This suite is the project's beta-testing harness: it is built alongside the frontend and run **on demand** — when the user asks for beta testing, before a release, or after major frontend work. It is **NOT part of the commit gate** (`make test` does not run it). When it does run, every requirement in this section is non-negotiable: route unit tests and `curl` smoke tests are not a substitute for verifying what a user actually sees and does, with and without JavaScript.
 
-**Engine:** `github.com/chromedp/chromedp` driving headless Chromium over CDP — pure Go, no Node toolchain. Test code lives in `tests/e2e/` behind the `e2e` build tag, so `make test` never sees it; the entry point is `./tests/e2e.sh`, which Docker-wraps `go test -tags e2e ./tests/e2e/...` and joins the existing manual `./tests/*.sh` script family (this PART → "Testing Strategy"). No new Makefile target — the six-target set is fixed. Everything runs inside Docker like every other test (this PART → "Host System Safety Applies to All Testing & Debugging").
+**Engine:** `github.com/chromedp/chromedp` driving headless Chromium over CDP — pure Go, no Node toolchain. Test code lives in `tests/e2e/` behind the `e2e` build tag, so `make test` never sees it; the entry point is `./tests/e2e.sh`, which Docker-wraps `go test -tags e2e ./tests/e2e/...` and joins the existing manual `./tests/*.sh` script family (this PART → "Testing Strategy"). No new Makefile target — the seven-target set is fixed. Everything runs inside Docker like every other test (this PART → "Host System Safety Applies to All Testing & Debugging").
 
 ### Three Mandatory Tiers
 
@@ -37227,23 +37316,25 @@ In addition to the committed suite, AI-driven exploratory testing with a real br
 
 ```bash
 # If Makefile exists (standard for all bootstrapped projects)
-# → $PROJECT_TMP_DIR/go/bin/{project_name}-{os}-{arch} (all 8 platforms)
+# → $PROJECT_TMP_DIR/go/bin/{project_name}-{os}-{arch} (all 8 platforms), plus {project_name} for this host
+PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
 make build
 
 # If no Makefile exists yet (bootstrap or manual equivalent)
 GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"
 GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
-mkdir -p "$GO_CACHE" "$GO_BUILD"
+mkdir -p "$GO_CACHE" "$GO_BUILD" "$PROJECT_TMP_DIR/go/bin"
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v "$PWD:/app:ro" \
+  -v "$PROJECT_TMP_DIR/go/bin:/out" \
   -v $GO_CACHE:/usr/local/share/go/pkg/mod \
   -v $GO_BUILD:/usr/local/share/go/cache \
   -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o /app/binaries/{project_name} ./src
+  casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o /out/{project_name} ./src
 
 # Test in Docker (quick) - install tools first
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD/binaries:/app alpine:latest sh -c "
+docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PROJECT_TMP_DIR/go/bin:/app" alpine:latest sh -c "
   apk add --no-cache curl bash file jq tzdata ca-certificates >/dev/null
   /app/{project_name} --help
 "
@@ -37270,15 +37361,16 @@ incus delete ${INSTANCE}-openrc --force
 ```bash
 # Build (Makefile-first)
 # If Makefile exists (standard for all bootstrapped projects)
-# → binaries/{project_name}
+# → $PROJECT_TMP_DIR/go/bin/{project_name}
+PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
 make build
 # If no Makefile exists yet (bootstrap or manual equivalent)
 # GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}";
 #   GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
-# mkdir -p "$GO_CACHE" "$GO_BUILD" binaries
-# docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD:/app:ro" -v $GO_CACHE:/usr/local/share/go/pkg/mod \
+# mkdir -p "$GO_CACHE" "$GO_BUILD" "$PROJECT_TMP_DIR/go/bin"
+# docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD:/app:ro" -v "$PROJECT_TMP_DIR/go/bin:/out" -v $GO_CACHE:/usr/local/share/go/pkg/mod \
 #   -v $GO_BUILD:/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-#   casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o /app/binaries/{project_name} ./src
+#   casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o /out/{project_name} ./src
 
 # Create prefixed temp dir for test data
 mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
@@ -37286,7 +37378,7 @@ TEST_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME
 mkdir -p $TEST_DIR/{config,data,logs}
 
 # Quick test in Docker (install tools first)
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD/binaries:/app alpine:latest sh -c "
+docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PROJECT_TMP_DIR/go/bin:/app" alpine:latest sh -c "
   apk add --no-cache curl bash file jq tzdata ca-certificates >/dev/null
   /app/{project_name} --help
   /app/{project_name} --version
@@ -37295,7 +37387,7 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
 # Full test with config/data in Docker
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v $PWD/binaries:/app \
+  -v "$PROJECT_TMP_DIR/go/bin:/app" \
   -v $TEST_DIR:/test \
   alpine:latest /app/{project_name} \
     --config /test/config \
@@ -37318,11 +37410,12 @@ mkdir -p $TEST_DIR/{config,data,logs}
 
 # Build (Makefile-first)
 # If Makefile exists (standard for all bootstrapped projects)
-# → binaries/{project_name}
+# → $PROJECT_TMP_DIR/go/bin/{project_name}
+PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
 make build
 # If no Makefile exists yet:
-# docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD:/app:ro" -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-#   casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o /app/binaries/{project_name} ./src
+# docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD:/app:ro" -v "$PROJECT_TMP_DIR/go/bin:/out" -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
+#   casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o /out/{project_name} ./src
 
 # Launch Incus container (use latest Debian stable)
 INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
@@ -37337,7 +37430,7 @@ incus exec ${INSTANCE} -- mkdir -p /etc/{internal_org}/{internal_name} /var/lib/
 incus exec ${INSTANCE} -- {project_name} --help
 incus exec ${INSTANCE} -- {project_name} --version
 incus exec ${INSTANCE} -- {project_name} --server system --service --install
-incus exec ${INSTANCE} -- systemctl status {project_name}
+incus exec ${INSTANCE} -- systemctl status {internal_name}
 
 # Cleanup
 incus delete ${INSTANCE} --force
@@ -37543,7 +37636,7 @@ Set `contents: read` at the workflow level as the read-only baseline. Grant writ
 |------------|-------|-----|
 | `contents: read` | All jobs (baseline) | Checkout |
 | `contents: write` | Release job only | Create GitHub release, upload assets |
-| `packages: write` | Release job only | Push images to `ghcr.io` |
+| `packages: write` | Release and image publish jobs only | Push images to `ghcr.io` |
 | `id-token: write` | Release job only | OIDC token for Sigstore/cosign artifact signing |
 | `attestations: write` | Release job only | GitHub artifact attestation (SBOM, provenance) |
 
@@ -37578,7 +37671,7 @@ Third-party registry publishing uses repository secrets, not GitHub token permis
 
 Every external action (`uses: owner/action@...`) MUST be pinned to a full commit SHA — never a mutable tag or branch:
 
-Repository-local actions and reusable workflows (`uses: ./path`) are not external: they are versioned with the commit that uses them and need no SHA, and the workflow policy check skips them. The same holds for an image the pipeline builds itself (the `local/` namespace, such as `local/scan-target:ci`): the third-party digest rule covers pulled images only.
+Repository-local actions and reusable workflows (`uses: ./path`) are not external: they are versioned with the commit that uses them and need no SHA, and the workflow policy check skips them. The same holds for an image the pipeline builds itself (the `local/` namespace, such as `local/{internal_name}-scan-target:ci`): the third-party digest rule covers pulled images only.
 
 
 ```yaml
@@ -37650,7 +37743,7 @@ In addition to the workflows, every repository ships:
 **GitHub Actions job ordering (`needs:`):**
 - `ci.yml`: `lint` and `test` run in parallel → `build` needs: lint and test; coverage collection and the 60% enforcement are steps of the `test` job, never a separate job; security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) run in parallel with each other
 - `licenses.yml` (recommended, not required): the one `check-licenses` job, independent of `ci.yml` (on GitLab and Jenkins a project that automates the check runs the same `scripts/verify-licenses.sh` in the `security` stage and the `Security` stage); it is the GitHub, Gitea and Forgejo form of the check
-- `release.yml`: `build` → `release` (needs: build); the release job downloads and packages the verified build artifacts and does not rebuild release binaries
+- `release.yml`: `build` and `sbom` → `release` (needs both); the release job downloads and packages the verified build artifacts and does not rebuild release binaries
 - Cross-workflow ordering via branch protection; never `workflow_run`
 
 **GitLab CI**: security jobs run in the `security` stage (parallel by default). Release stage triggered by `$CI_COMMIT_TAG`.
@@ -37734,17 +37827,15 @@ jobs:
 
   vuln-scan:
     runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
     steps:
       # hashFiles() is not valid in a job-level if — checkout first, then gate each step
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: govulncheck (inside casjaysdev/go:latest)
+      - name: govulncheck
         if: hashFiles('go.mod') != ''
-        env:
-          CONTEXT_REPOSITORY_NAME: ${{ github.event.repository.name }}
-        run: |
-          docker run --rm -i \
-            --name "${CONTEXT_REPOSITORY_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-            -v "$PWD":/work -w /work -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false casjaysdev/go:latest govulncheck ./...
+        run: govulncheck ./...
 
   image-scan:
     runs-on: ubuntu-26.04
@@ -37756,12 +37847,12 @@ jobs:
       - name: Build local image for scanning
         if: hashFiles('docker/Dockerfile') != ''
         run: |
-          docker build --pull --no-cache --build-arg PROJECT_ORG="${GITHUB_REPOSITORY_OWNER}" --build-arg PROJECT_NAME="${GITHUB_REPOSITORY#*/}" -f docker/Dockerfile -t scan-target:ci .
+          docker build --pull --no-cache --build-arg PROJECT_ORG="${GITHUB_REPOSITORY_OWNER}" --build-arg PROJECT_NAME="${GITHUB_REPOSITORY#*/}" -f docker/Dockerfile -t "local/{internal_name}-scan-target:ci" .
       - name: Trivy image scan
         if: hashFiles('docker/Dockerfile') != ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
-          image-ref: scan-target:ci
+          image-ref: local/{internal_name}-scan-target:ci
           severity: CRITICAL,HIGH
           exit-code: '1'
 ```
@@ -37833,36 +37924,21 @@ Every `actions/upload-artifact` step MUST set a finite `retention-days`:
 ```
 
 ```bash
+# Every command below is a `run:` step of a job whose `container:` is casjaysdev/go:latest; no step starts a toolchain container
+export CGO_ENABLED=0 GOFLAGS=-buildvcs=false
+
 # Prepare output directory for release artifacts (binaries, checksums, SBOM)
 mkdir -p binaries
 
-# Run quality gates inside casjaysdev/go:latest
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest gofmt -l .
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest golangci-lint run ./...
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest go test ./...
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest go vet ./...
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest govulncheck ./...
+# Quality gates
+test -z "$(gofmt -l .)"
+golangci-lint run ./...
+go test ./...
+go vet ./...
+govulncheck ./...
 
-# License enumeration and attribution-drift check:
-# Regenerate the GENERATED region and compare to committed.
-mkdir -p "${PROJECT_TMP_DIR:?set to the stable project temp root}/runs"
-LICENSE_CHECK_DIR="$(mktemp -d "$PROJECT_TMP_DIR/runs/license-check-XXXXXX")"
-trap 'rm -rf "$LICENSE_CHECK_DIR"' EXIT
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest go-licenses report ./... > "$LICENSE_CHECK_DIR/LICENSE.generated.md"
-sed -n '/<!-- GENERATED:/,$p' LICENSE.md > "$LICENSE_CHECK_DIR/LICENSE.committed-generated.md"
-diff "$LICENSE_CHECK_DIR/LICENSE.committed-generated.md" "$LICENSE_CHECK_DIR/LICENSE.generated.md"
+# License enumeration and attribution-drift check
+scripts/verify-licenses.sh
 
 # VERSION comes from the CI version rule (release = pushed tag with a leading v or V stripped); never from release.txt
 # Build statically linked release binaries (one per supported target).
@@ -37873,33 +37949,24 @@ for TARGET in "linux/amd64" "linux/arm64" "darwin/amd64" "darwin/arm64" "windows
   [ "$GOOS" = "windows" ] && EXT=".exe"
   ARTIFACT="{project_name}-${GOOS}-${GOARCH}${EXT}"
 
-  docker run --rm \
-    --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-    -v "$PWD":/app:ro -w /app \
-    -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false -e GOOS="$GOOS" -e GOARCH="$GOARCH" \
-    casjaysdev/go:latest \
-    go build -buildvcs=false -trimpath \
-      -ldflags="-s -w -X main.Version=${VERSION} -X main.CommitID=$(git rev-parse --short=7 HEAD) -X main.BuildEpoch=$(date -u +%s)" \
-      -o "binaries/$ARTIFACT" ./src
+  GOOS="$GOOS" GOARCH="$GOARCH" go build -buildvcs=false -trimpath \
+    -ldflags="-s -w -X main.Version=${VERSION} -X main.CommitID=$(git rev-parse --short=7 HEAD) -X main.BuildEpoch=$(date -u +%s)" \
+    -o "binaries/$ARTIFACT" ./src
 
   # Verify static linkage on Linux
   if [ "$GOOS" = "linux" ]; then
-    docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-      -v "$PWD":/app:ro -w /app casjaysdev/go:latest \
-      sh -c "ldd binaries/$ARTIFACT 2>&1 | grep -qE 'not a dynamic executable|statically linked'"
+    ldd "binaries/$ARTIFACT" 2>&1 | grep -E 'not a dynamic executable|statically linked' >/dev/null
   fi
 done
+
+# Generate the SBOM (CycloneDX JSON) — published alongside the release artifacts.
+cyclonedx-gomod app -json -output "binaries/{project_name}-bom.json"
 
 # Consolidated sha256.txt/sha512.txt over every release asset in the dir — the file
 # list is pre-captured so both checksum files cover the identical asset set and
 # never hash each other or themselves; the updater downloads sha256.txt and
 # verifies the matching line before installing
 ( cd binaries && FILES="$(ls)" && sha256sum $FILES > sha256.txt && sha512sum $FILES > sha512.txt )
-
-# Generate the SBOM (CycloneDX JSON) — published alongside the release artifacts.
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-  casjaysdev/go:latest cyclonedx-gomod app -json -output "binaries/{project_name}-bom.json"
 ```
 
 For GUI smoke tests in CI, use a virtual X server (e.g., `Xvfb`) and a headless Wayland compositor (e.g., `cage`, `weston --backend=headless`) **inside** the container or as a sidecar service — both backends MUST be exercised, not just one.
@@ -38041,7 +38108,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 | `docker.yml` | Eligible code-changing push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images (`build-standard` + `build-devel` jobs) |
 | `docs.yml` | Push to `main` that changes `docs/**`, `mkdocs.yml` or the workflow itself, and `workflow_dispatch` (GitHub only) | MkDocs build; GitHub Pages deploy while the repository variable `DOCS_PAGES` is `true` (PART 25) |
 | `licenses.yml` | Code-changing push and pull request (documentation-only filtered), `workflow_dispatch` | Dependency license check (recommended, not required) |
-> **Note:** `ci.yml` and `release.yml` are required on every project. Go projects have no `build-toolchain.yml` by default — `casjaysdev/go:latest` is maintained externally and needs no per-project rebuild workflow; the workflow exists only beside a justified `docker/Dockerfile.build`. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 27): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and eligible code-changing pushes to `main`, and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
+> **Note:** `ci.yml` and `release.yml` are required on every project. Go projects have no `build-toolchain.yml` by default — `casjaysdev/go:latest` is maintained externally and needs no per-project rebuild workflow; the workflow exists only beside a justified `docker/Dockerfile.build`. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 24 → "Minimum Public Repo Workflows"): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and eligible code-changing pushes to `main`, and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
 
 **Branch push auto-cancel policy:** Any workflow triggered by pushes to `main` MUST use workflow concurrency to cancel older in-progress runs for the same ref. This applies to branch-based CI (for example `devel.yml`, `docker.yml`, and any project-specific branch-push workflow; `release.yml` and `beta.yml` run on tags and follow the tag policy below, not this one).
 
@@ -38049,7 +38116,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 
 **Pull requests and merges:** a pull request (from a fork or a bot branch, the only kind there is) with code or non-documentation changes runs `ci.yml` only (build, test, lint, coverage, secret scan, workflow policy); markdown-only/documentation-only PRs are filtered and start no workflow — it never publishes an image or a release, and a fork PR receives no secrets. Merging into `main` is simply a push to that branch, so code-changing merges trigger `ci.yml`, `devel.yml` (the rolling `devel` release) and `docker.yml` (the `{commit_id}` image and the `:devel` image). A beta is a pushed `-beta` tag (`YYYYMMDDHHMMSS-beta` or `MAJOR.MINOR.PATCH-beta`, created by the maintainer), a stable release is a pushed `MAJOR.MINOR.PATCH` tag with or without a leading `v` or `V`, and neither is ever a merge. A PR and its target branch have different refs, so their concurrency groups never cancel each other.
 
-**Markdown-only changes start no branch workflow.** The branch triggers of `ci.yml`, `devel.yml`, `docker.yml` and `docker-aio.yml` carry `paths-ignore` for `**.md`, `docs/**` and `.claude/**`; therefore markdown-only/documentation-only pushes and pull requests skip the entire workflow, including build, test, workflow-policy and secret-scan jobs. Tag pushes, `workflow_dispatch` and scheduled runs are not filtered, so the weekly full-history secret scan remains the backstop; a commit that also changes code still runs CI. GitLab CI and Jenkins have no negated path filter, so on a project hosted there markdown-only commit messages end with `[skip ci]` (GitLab honors it natively, Jenkins through the SCM Skip plugin). A project hosted on GitHub, Gitea or Forgejo does NOT add `[skip ci]`: its `paths-ignore` already skips the code workflows, and on GitHub the marker would also suppress `docs.yml`, so a commit that changes `docs/**` or `mkdocs.yml` would never run the docs build gate. A project that syncs its spec from a template therefore adds no CI load. This only skips provider workflows; local test and lint gates remain mandatory for every task and commit, regardless of the files changed.
+**Markdown-only changes start no branch workflow.** The branch triggers of `ci.yml`, `devel.yml` and `docker.yml` carry `paths-ignore` for `**.md`, `docs/**` and `.claude/**`; therefore markdown-only/documentation-only pushes and pull requests skip the entire workflow, including build, test, workflow-policy and secret-scan jobs. Tag pushes, `workflow_dispatch` and scheduled runs are not filtered, so the weekly full-history secret scan remains the backstop; a commit that also changes code still runs CI. GitLab CI and Jenkins have no negated path filter, so on a project hosted there markdown-only commit messages end with `[skip ci]` (GitLab honors it natively, Jenkins through the SCM Skip plugin). A project hosted on GitHub, Gitea or Forgejo does NOT add `[skip ci]`: its `paths-ignore` already skips the code workflows, and on GitHub the marker would also suppress `docs.yml`, so a commit that changes `docs/**` or `mkdocs.yml` would never run the docs build gate. A project that syncs its spec from a template therefore adds no CI load. This only skips provider workflows; local test and lint gates remain mandatory for every task and commit, regardless of the files changed.
 
 **Artifact retention:** Every `actions/upload-artifact` step MUST set a finite `retention-days` — no infinite retention of build outputs:
 
@@ -38114,6 +38181,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
+env:
+  INTERNAL_NAME: {internal_name}
+
 jobs:
   lint:
     if: github.event_name != 'schedule'
@@ -38123,6 +38193,8 @@ jobs:
       options: "--user 0:0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: test -z "$(gofmt -l .)"
+      - run: golangci-lint run ./...
       - run: go vet ./...
       - run: staticcheck ./...
       - run: if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi
@@ -38238,12 +38310,12 @@ jobs:
       - name: Build local image for scanning
         if: hashFiles('docker/Dockerfile') != ''
         run: |
-          docker build --pull --no-cache --build-arg PROJECT_ORG="${GITHUB_REPOSITORY_OWNER}" --build-arg PROJECT_NAME="${GITHUB_REPOSITORY#*/}" -f docker/Dockerfile -t scan-target:ci .
+          docker build --pull --no-cache --build-arg PROJECT_ORG="${GITHUB_REPOSITORY_OWNER}" --build-arg PROJECT_NAME="${GITHUB_REPOSITORY#*/}" -f docker/Dockerfile -t "local/{internal_name}-scan-target:ci" .
       - name: Trivy image scan
         if: hashFiles('docker/Dockerfile') != ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
-          image-ref: scan-target:ci
+          image-ref: local/{internal_name}-scan-target:ci
           severity: CRITICAL,HIGH
           exit-code: '1'
 ```
@@ -38274,7 +38346,7 @@ jobs:
 | **Excluded paths** | `.github/trufflehog-exclude.txt` (the same path on every provider), passed as `--exclude-paths=.github/trufflehog-exclude.txt`. One regex per line; truffleHog skips blank lines and lines that start with `#`. It lists ONLY files that are not production code: `^go\.sum$` (dependency hashes), `(^|/)testdata/` (test fixtures) and `^AI\.md$` (the read-only copy of this specification, which carries example values; the template repository scans the original itself) and `(^|/)\.env\.(example|sample)$` (placeholder values by design). Source, test code, docs, configuration and the exclude file itself are never listed. Adding a path needs a reason in the commit message. Everything else is handled by the placeholder rule or the allowlist below |
 | **Test fixtures** | Fixtures live ONLY in `testdata/` (the one directory the exclude file lists). Their values are obviously fake (`EXAMPLE`, `xxxx`, `{placeholder}`) and never a real credential, because that directory is not scanned. A test that needs a credential-shaped string builds it at run time in the test code, which IS scanned |
 | **Allowlist** | Only a reviewed true false positive. In project code or a test fixture: truffleHog's inline `trufflehog:ignore` comment on that line. In content that cannot carry a comment without changing it (a binary such as an embedded SQLite database, generated output, imported upstream text, vendored files): its exact path in `.github/trufflehog-exclude.txt` (truffleHog `--exclude-paths`), one path or anchored regex per line with a `#` comment above naming the source and why it is safe; the generator's or importer's own inputs stay scanned. Hand-written project source is never path-excluded, and no root config file exists for this |
-| **Other providers** | GitLab and Jenkins run the same contract in Docker: `trufflehog git file://. --since-commit HEAD~1 --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail` for a range, `trufflehog git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail` for the full history. A GitLab merge-request pipeline is a range scan from `$CI_MERGE_REQUEST_DIFF_BASE_SHA` (`--since-commit`, `verified,unknown`), because GitLab sets `CI_COMMIT_BEFORE_SHA` to all zeros in every merge-request pipeline; only scheduled and new-branch pipelines fall back to the full-history scan |
+| **Other providers** | GitLab and Jenkins run the same contract in Docker: `trufflehog git file://. --since-commit {base} --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail` for a range (`{base}` is `$CI_COMMIT_BEFORE_SHA` on GitLab and `$GIT_PREVIOUS_SUCCESSFUL_COMMIT` on Jenkins; the full history when Jenkins has none), `trufflehog git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail` for the full history. A GitLab merge-request pipeline is a range scan from `$CI_MERGE_REQUEST_DIFF_BASE_SHA` (`--since-commit`, `verified,unknown`), because GitLab sets `CI_COMMIT_BEFORE_SHA` to all zeros in every merge-request pipeline; only scheduled and new-branch pipelines fall back to the full-history scan |
 
 ## Release Workflow — Stable (GitHub Actions)
 
@@ -38390,13 +38462,27 @@ jobs:
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
-
-          # release-job artifacts may use up to 30; build-job CI artifacts use 7
+  sbom:
+    needs: [test]
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Generate SBOM
+        run: cyclonedx-gomod app -json -output "${{ env.PROJECT_NAME }}-bom.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: ${{ env.PROJECT_NAME }}-bom
+          path: ${{ env.PROJECT_NAME }}-bom.json
           retention-days: 7
 
-
   release:
-    needs: build
+    needs: [build, sbom]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -38445,7 +38531,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           # VERSION for version.txt (strip v if present)
           echo "VERSION=${TAG#[vV]}" >> $GITHUB_ENV
-          # RELEASE_TAG: a stable tag already starts with v (the trigger is v*); a beta tag is kept as written
+          # RELEASE_TAG: the tag exactly as written, with or without a leading v or V
           echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
 
       - name: Create version.txt
@@ -38457,15 +38543,9 @@ jobs:
             --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      - name: Generate SBOM
-        run: |
-          docker run --rm --name "${{ env.PROJECT_NAME }}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-            -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-            casjaysdev/go:latest cyclonedx-gomod app -json -output "binaries/${{ env.PROJECT_NAME }}-bom.json"
-
       - name: Generate checksums
         run: |
-          # Consolidated sha256.txt/sha512.txt over every release asset (server + CLI
+          # Consolidated sha256.txt/sha512.txt over every release asset (the
           # binaries, version.txt, source tarball, SBOM) — the file list is pre-captured
           # so both checksum files cover the identical asset set and never hash each
           # other or themselves; the updater downloads sha256.txt and verifies the
@@ -38548,6 +38628,8 @@ jobs:
         id: v
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
+          # The tag name reaches shell text and release notes: only the two beta forms pass
+          printf '%s' "$TAG" | grep -Eq '^([0-9]{14}|[vV]?[0-9]+\.[0-9]+\.[0-9]+)-beta$' || { echo "::error::not a beta tag (YYYYMMDDHHMMSS-beta or MAJOR.MINOR.PATCH-beta)"; exit 1; }
           VERSION="${TAG#[vV]}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -38586,8 +38668,9 @@ jobs:
       - name: Set build info
         env:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
+          CONTEXT_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
+          echo "VERSION=${CONTEXT_VERSION}" >> $GITHUB_ENV
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           BUILD_EPOCH="$(date -u +%s)"
           echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
@@ -38627,13 +38710,27 @@ jobs:
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
-
-          # release-job artifacts may use up to 30; build-job CI artifacts use 7
+  sbom:
+    needs: [test]
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Generate SBOM
+        run: cyclonedx-gomod app -json -output "${{ env.PROJECT_NAME }}-bom.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: ${{ env.PROJECT_NAME }}-bom
+          path: ${{ env.PROJECT_NAME }}-bom.json
           retention-days: 7
 
-
   release:
-    needs: [build, version]
+    needs: [build, version, sbom]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -38650,8 +38747,10 @@ jobs:
           merge-multiple: true
 
       - name: Set version
+        env:
+          CONTEXT_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
+          echo "VERSION=${CONTEXT_VERSION}" >> $GITHUB_ENV
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -38662,15 +38761,9 @@ jobs:
             --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      - name: Generate SBOM
-        run: |
-          docker run --rm --name "${{ env.PROJECT_NAME }}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-            -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-            casjaysdev/go:latest cyclonedx-gomod app -json -output "binaries/${{ env.PROJECT_NAME }}-bom.json"
-
       - name: Generate checksums
         run: |
-          # Consolidated sha256.txt/sha512.txt over every release asset (server + CLI
+          # Consolidated sha256.txt/sha512.txt over every release asset (the
           # binaries, version.txt, source tarball, SBOM) — the file list is pre-captured
           # so both checksum files cover the identical asset set and never hash each
           # other or themselves; the updater downloads sha256.txt and verifies the
@@ -38686,11 +38779,13 @@ jobs:
           subject-path: binaries/*
 
       - name: Generate breaking-changes callout
+        env:
+          CONTEXT_TAG: ${{ needs.version.outputs.tag }}
         run: |
           # GitHub generates the change set; this adds the explicit breaking-changes section in front of it (BREAKING CHANGE in a commit message, otherwise "None")
           git fetch --quiet --tags --unshallow 2>/dev/null || git fetch --quiet --tags
-          PREV="$(git describe --tags --abbrev=0 --match '*-beta' "${{ needs.version.outputs.tag }}^" 2>/dev/null || true)"
-          RANGE="${PREV:+$PREV..}${{ needs.version.outputs.tag }}"
+          PREV="$(git describe --tags --abbrev=0 --match '*-beta' "${CONTEXT_TAG}^" 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..}${CONTEXT_TAG}"
           BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
           { echo "## Breaking changes"; echo "${BREAKING:-None.}"; echo; } > release-notes.md
 
@@ -38838,13 +38933,27 @@ jobs:
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
-
-          # release-job artifacts may use up to 30; build-job CI artifacts use 7
+  sbom:
+    needs: [test]
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Generate SBOM
+        run: cyclonedx-gomod app -json -output "${{ env.PROJECT_NAME }}-bom.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: ${{ env.PROJECT_NAME }}-bom
+          path: ${{ env.PROJECT_NAME }}-bom.json
           retention-days: 7
 
-
   release:
-    needs: [build, version]
+    needs: [build, version, sbom]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -38873,15 +38982,9 @@ jobs:
             --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      - name: Generate SBOM
-        run: |
-          docker run --rm --name "${{ env.PROJECT_NAME }}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-            -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-            casjaysdev/go:latest cyclonedx-gomod app -json -output "binaries/${{ env.PROJECT_NAME }}-bom.json"
-
       - name: Generate checksums
         run: |
-          # Consolidated sha256.txt/sha512.txt over every release asset (server + CLI
+          # Consolidated sha256.txt/sha512.txt over every release asset (the
           # binaries, version.txt, source tarball, SBOM) — the file list is pre-captured
           # so both checksum files cover the identical asset set and never hash each
           # other or themselves; the updater downloads sha256.txt and verifies the
@@ -38977,6 +39080,7 @@ jobs:
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
+    env:
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -39110,6 +39214,19 @@ jobs:
             manifest:org.opencontainers.image.vcs-type=Git
             manifest:com.github.containers.toolbox=false
 
+      - name: Image check
+        run: |
+          IMAGE="${REGISTRY}/${IMAGE_NAME}:${COMMIT_ID}"
+          N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
+          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+          ok=1
+          for i in $(seq 1 36); do
+            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
+            sleep 5
+          done
+          docker rm -fv "$N" >/dev/null
+          [ "$ok" -eq 0 ]
+
       - name: Log in to third-party registry
         if: vars.DOCKER_USERNAME != ''
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
@@ -39162,6 +39279,7 @@ jobs:
           # ghcr.io requires a lowercase image path
           echo "IMAGE_NAME=$(echo "${CONTEXT_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
@@ -39182,6 +39300,7 @@ jobs:
           provenance: false
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:devel
           build-args: |
+            VERSION=${{ env.VERSION }}
             BUILD_DATE=${{ env.BUILD_DATE }}
             BUILD_EPOCH=${{ env.BUILD_EPOCH }}
             COMMIT_ID=${{ env.COMMIT_ID }}
@@ -39220,6 +39339,19 @@ jobs:
             manifest:org.opencontainers.image.schema-version=${{ env.VERSION }}
             manifest:org.opencontainers.image.vcs-type=Git
             manifest:com.github.containers.toolbox=false
+
+      - name: Image check
+        run: |
+          IMAGE="${REGISTRY}/${IMAGE_NAME}:devel"
+          N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
+          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+          ok=1
+          for i in $(seq 1 36); do
+            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
+            sleep 5
+          done
+          docker rm -fv "$N" >/dev/null
+          [ "$ok" -eq 0 ]
 
       - name: Log in to third-party registry
         if: vars.DOCKER_USERNAME != ''
@@ -39343,6 +39475,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
+env:
+  INTERNAL_NAME: {internal_name}
+
 jobs:
   lint:
     if: github.event_name != 'schedule'
@@ -39352,6 +39487,8 @@ jobs:
       options: "--user 0:0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: test -z "$(gofmt -l .)"
+      - run: golangci-lint run ./...
       - run: go vet ./...
       - run: staticcheck ./...
       - run: if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi
@@ -39467,12 +39604,12 @@ jobs:
       - name: Build local image for scanning
         if: hashFiles('docker/Dockerfile') != ''
         run: |
-          docker build --pull --no-cache --build-arg PROJECT_ORG="${GITHUB_REPOSITORY_OWNER}" --build-arg PROJECT_NAME="${GITHUB_REPOSITORY#*/}" -f docker/Dockerfile -t scan-target:ci .
+          docker build --pull --no-cache --build-arg PROJECT_ORG="${GITHUB_REPOSITORY_OWNER}" --build-arg PROJECT_NAME="${GITHUB_REPOSITORY#*/}" -f docker/Dockerfile -t "local/{internal_name}-scan-target:ci" .
       - name: Trivy image scan
         if: hashFiles('docker/Dockerfile') != ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
-          image-ref: scan-target:ci
+          image-ref: local/{internal_name}-scan-target:ci
           severity: CRITICAL,HIGH
           exit-code: '1'
 ```
@@ -39593,13 +39730,27 @@ jobs:
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
-
-          # release-job artifacts may use up to 30; build-job CI artifacts use 7
+  sbom:
+    needs: [test]
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Generate SBOM
+        run: cyclonedx-gomod app -json -output "${{ env.PROJECT_NAME }}-bom.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: ${{ env.PROJECT_NAME }}-bom
+          path: ${{ env.PROJECT_NAME }}-bom.json
           retention-days: 7
 
-
   release:
-    needs: build
+    needs: [build, sbom]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -39646,7 +39797,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           # VERSION for version.txt (strip v if present)
           echo "VERSION=${TAG#[vV]}" >> $GITHUB_ENV
-          # RELEASE_TAG: a stable tag already starts with v (the trigger is v*); a beta tag is kept as written
+          # RELEASE_TAG: the tag exactly as written, with or without a leading v or V
           echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
 
       - name: Create version.txt
@@ -39658,15 +39809,9 @@ jobs:
             --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      - name: Generate SBOM
-        run: |
-          docker run --rm --name "${{ env.PROJECT_NAME }}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-            -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-            casjaysdev/go:latest cyclonedx-gomod app -json -output "binaries/${{ env.PROJECT_NAME }}-bom.json"
-
       - name: Generate checksums
         run: |
-          # Consolidated sha256.txt/sha512.txt over every release asset (server + CLI
+          # Consolidated sha256.txt/sha512.txt over every release asset (the
           # binaries, version.txt, source tarball, SBOM) — the file list is pre-captured
           # so both checksum files cover the identical asset set and never hash each
           # other or themselves; the updater downloads sha256.txt and verifies the
@@ -39746,6 +39891,8 @@ jobs:
         id: v
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
+          # The tag name reaches shell text and release notes: only the two beta forms pass
+          printf '%s' "$TAG" | grep -Eq '^([0-9]{14}|[vV]?[0-9]+\.[0-9]+\.[0-9]+)-beta$' || { echo "::error::not a beta tag (YYYYMMDDHHMMSS-beta or MAJOR.MINOR.PATCH-beta)"; exit 1; }
           VERSION="${TAG#[vV]}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -39784,8 +39931,9 @@ jobs:
       - name: Set build info
         env:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
+          CONTEXT_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
+          echo "VERSION=${CONTEXT_VERSION}" >> $GITHUB_ENV
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           BUILD_EPOCH="$(date -u +%s)"
           echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
@@ -39825,13 +39973,27 @@ jobs:
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
-
-          # release-job artifacts may use up to 30; build-job CI artifacts use 7
+  sbom:
+    needs: [test]
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Generate SBOM
+        run: cyclonedx-gomod app -json -output "${{ env.PROJECT_NAME }}-bom.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: ${{ env.PROJECT_NAME }}-bom
+          path: ${{ env.PROJECT_NAME }}-bom.json
           retention-days: 7
 
-
   release:
-    needs: [build, version]
+    needs: [build, version, sbom]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -39846,8 +40008,10 @@ jobs:
           merge-multiple: true
 
       - name: Set version
+        env:
+          CONTEXT_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
+          echo "VERSION=${CONTEXT_VERSION}" >> $GITHUB_ENV
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -39858,15 +40022,9 @@ jobs:
             --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      - name: Generate SBOM
-        run: |
-          docker run --rm --name "${{ env.PROJECT_NAME }}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-            -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-            casjaysdev/go:latest cyclonedx-gomod app -json -output "binaries/${{ env.PROJECT_NAME }}-bom.json"
-
       - name: Generate checksums
         run: |
-          # Consolidated sha256.txt/sha512.txt over every release asset (server + CLI
+          # Consolidated sha256.txt/sha512.txt over every release asset (the
           # binaries, version.txt, source tarball, SBOM) — the file list is pre-captured
           # so both checksum files cover the identical asset set and never hash each
           # other or themselves; the updater downloads sha256.txt and verifies the
@@ -39877,11 +40035,13 @@ jobs:
           sha512sum $FILES > sha512.txt
 
       - name: Generate release notes
+        env:
+          CONTEXT_TAG: ${{ needs.version.outputs.tag }}
         run: |
           # the change set since the previous tag of the same kind, plus a breaking-changes section (BREAKING CHANGE in a commit message)
           git fetch --quiet --tags --unshallow 2>/dev/null || git fetch --quiet --tags
-          PREV="$(git describe --tags --abbrev=0 --match '*-beta' "${{ needs.version.outputs.tag }}^" 2>/dev/null || true)"
-          RANGE="${PREV:+$PREV..}${{ needs.version.outputs.tag }}"
+          PREV="$(git describe --tags --abbrev=0 --match '*-beta' "${CONTEXT_TAG}^" 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..}${CONTEXT_TAG}"
           {
             echo "## Changes"
             git log --no-merges --format='- %s (%h)' "$RANGE"
@@ -40032,13 +40192,27 @@ jobs:
           # release-job artifacts may use up to 30; build-job CI artifacts use 7
           retention-days: 7
 
-
-          # release-job artifacts may use up to 30; build-job CI artifacts use 7
+  sbom:
+    needs: [test]
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Generate SBOM
+        run: cyclonedx-gomod app -json -output "${{ env.PROJECT_NAME }}-bom.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: ${{ env.PROJECT_NAME }}-bom
+          path: ${{ env.PROJECT_NAME }}-bom.json
           retention-days: 7
 
-
   release:
-    needs: [build, version]
+    needs: [build, version, sbom]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -40065,15 +40239,9 @@ jobs:
             --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
-      - name: Generate SBOM
-        run: |
-          docker run --rm --name "${{ env.PROJECT_NAME }}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-            -v "$PWD":/app:ro -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-            casjaysdev/go:latest cyclonedx-gomod app -json -output "binaries/${{ env.PROJECT_NAME }}-bom.json"
-
       - name: Generate checksums
         run: |
-          # Consolidated sha256.txt/sha512.txt over every release asset (server + CLI
+          # Consolidated sha256.txt/sha512.txt over every release asset (the
           # binaries, version.txt, source tarball, SBOM) — the file list is pre-captured
           # so both checksum files cover the identical asset set and never hash each
           # other or themselves; the updater downloads sha256.txt and verifies the
@@ -40146,6 +40314,7 @@ jobs:
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
+    env:
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -40294,6 +40463,19 @@ jobs:
             manifest:org.opencontainers.image.vcs-type=Git
             manifest:com.github.containers.toolbox=false
 
+      - name: Image check
+        run: |
+          IMAGE="${REGISTRY}/${IMAGE_NAME}:${COMMIT_ID}"
+          N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
+          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+          ok=1
+          for i in $(seq 1 36); do
+            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
+            sleep 5
+          done
+          docker rm -fv "$N" >/dev/null
+          [ "$ok" -eq 0 ]
+
       - name: Log in to third-party registry
         if: vars.DOCKER_USERNAME != ''
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
@@ -40355,6 +40537,7 @@ jobs:
           # ghcr.io requires a lowercase image path
           echo "IMAGE_NAME=$(echo "${CONTEXT_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
@@ -40375,6 +40558,7 @@ jobs:
           provenance: false
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:devel
           build-args: |
+            VERSION=${{ env.VERSION }}
             BUILD_DATE=${{ env.BUILD_DATE }}
             BUILD_EPOCH=${{ env.BUILD_EPOCH }}
             COMMIT_ID=${{ env.COMMIT_ID }}
@@ -40413,6 +40597,19 @@ jobs:
             manifest:org.opencontainers.image.schema-version=${{ env.VERSION }}
             manifest:org.opencontainers.image.vcs-type=Git
             manifest:com.github.containers.toolbox=false
+
+      - name: Image check
+        run: |
+          IMAGE="${REGISTRY}/${IMAGE_NAME}:devel"
+          N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
+          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+          ok=1
+          for i in $(seq 1 36); do
+            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
+            sleep 5
+          done
+          docker rm -fv "$N" >/dev/null
+          [ "$ok" -eq 0 ]
 
       - name: Log in to third-party registry
         if: vars.DOCKER_USERNAME != ''
@@ -40552,6 +40749,8 @@ lint:
   <<: *go-build
   stage: lint
   script:
+    - test -z "$(gofmt -l .)"
+    - golangci-lint run ./...
     - go vet ./...
     - staticcheck ./...
     - if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi
@@ -40617,9 +40816,9 @@ image-build:
   services:
     - docker:dind
   script:
-    - docker build --pull --no-cache --build-arg PROJECT_ORG="${CI_PROJECT_NAMESPACE}" --build-arg PROJECT_NAME="${CI_PROJECT_NAME}" -t local/scan-target:ci -f docker/Dockerfile .
+    - docker build --pull --no-cache --build-arg PROJECT_ORG="${CI_PROJECT_NAMESPACE}" --build-arg PROJECT_NAME="${CI_PROJECT_NAME}" -t "local/${INTERNAL_NAME}-scan-target:ci" -f docker/Dockerfile .
     - mkdir -p binaries
-    - docker save local/scan-target:ci -o binaries/image.tar
+    - docker save "local/${INTERNAL_NAME}-scan-target:ci" -o binaries/image.tar
   artifacts:
     paths:
       - binaries/image.tar
@@ -40652,7 +40851,7 @@ build:check:
     - if [ -d "src/agent" ]; then go build -buildvcs=false -trimpath -o /dev/null ./src/agent; fi
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
 # RELEASE BUILDS (stable tag push: MAJOR.MINOR.PATCH with an optional leading v or V)
@@ -40812,7 +41011,7 @@ test:
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_TAG =~ /^(\d{14}|[vV]?\d+\.\d+\.\d+)-beta$/
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "image"
@@ -40855,7 +41054,8 @@ release:
         echo "## Breaking changes"
         echo "${BREAKING:-None.}"
       } > binaries/release-notes.md
-    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
+    - |
+      tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
         --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
         -czf binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
     # Consolidated sha256.txt/sha512.txt over every release asset (version.txt,
@@ -40972,7 +41172,8 @@ release:beta:
     # so the release identity always matches the version embedded via LDFLAGS
     - echo "Creating beta release ${RELEASE_VERSION}"
     - echo "${RELEASE_VERSION}" > binaries/version.txt
-    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
+    - |
+      tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
         --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
         -czf binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
     # Consolidated sha256.txt/sha512.txt over every release asset (version.txt,
@@ -41073,7 +41274,7 @@ build:devel:
     expire_in: 1 day
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
 
 release:devel:
   stage: release
@@ -41095,7 +41296,8 @@ release:devel:
     # Devel identity is the commit itself, matching the version embedded via
     # LDFLAGS in build:devel - never a stamped release.txt or timestamp value
     - echo "${CI_COMMIT_SHA:0:7}" > binaries/version.txt
-    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
+    - |
+      tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
         --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
         -czf binaries/${PROJECT_NAME}-${CI_COMMIT_SHA:0:7}-source.tar.gz .
     # Consolidated sha256.txt/sha512.txt over every release asset (version.txt,
@@ -41146,7 +41348,7 @@ release:devel:
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-freebsd-arm64?job=build:devel"
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
 # SBOM (CycloneDX) - shared by stable/beta/devel release jobs; runs in the Go
@@ -41159,7 +41361,7 @@ sbom:stable:
   image: $BUILD_IMAGE
   script:
     - mkdir -p binaries
-    - cyclonedx-gomod app -json -output ${PROJECT_NAME}-bom.json
+    - cyclonedx-gomod app -json -output binaries/${PROJECT_NAME}-bom.json
     # Export the #[vV]-stripped version via dotenv so the stable release job (which
     # only sees predefined CI variables or dotenv-exported ones in its declarative
     # release: block) can reference it without shell parameter expansion - mirrors
@@ -41179,7 +41381,7 @@ sbom:beta:
   image: $BUILD_IMAGE
   script:
     - mkdir -p binaries
-    - cyclonedx-gomod app -json -output ${PROJECT_NAME}-bom.json
+    - cyclonedx-gomod app -json -output binaries/${PROJECT_NAME}-bom.json
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-bom.json
@@ -41192,14 +41394,14 @@ sbom:devel:
   image: $BUILD_IMAGE
   script:
     - mkdir -p binaries
-    - cyclonedx-gomod app -json -output ${PROJECT_NAME}-bom.json
+    - cyclonedx-gomod app -json -output binaries/${PROJECT_NAME}-bom.json
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-bom.json
     expire_in: 1 day
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
 # DOCKER BUILDS
@@ -41288,9 +41490,20 @@ docker:build:
         DEST="$(printf '%s' "${DOCKER_REGISTRY:-docker.io}/${DOCKER_ORG:-$DOCKER_USERNAME}/$CI_PROJECT_NAME" | tr '[:upper:]' '[:lower:]')"
         for ref in $TAGS; do [ "$ref" = -t ] || docker buildx imagetools create -t "$DEST:${ref##*:}" "$ref"; done
       fi
+    - |
+      IMAGE="$CI_REGISTRY_IMAGE:${CI_COMMIT_SHA:0:7}"
+      N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
+      docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+      ok=1
+      for i in $(seq 1 36); do
+        if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
+        sleep 5
+      done
+      docker rm -fv "$N" >/dev/null
+      [ "$ok" -eq 0 ]
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_TAG =~ /^(\d{14}|[vV]?\d+\.\d+\.\d+)-beta$/
 
 # =============================================================================
@@ -41366,6 +41579,17 @@ docker:build:devel:
         DEST="$(printf '%s' "${DOCKER_REGISTRY:-docker.io}/${DOCKER_ORG:-$DOCKER_USERNAME}/$CI_PROJECT_NAME" | tr '[:upper:]' '[:lower:]')"
         for ref in $CI_REGISTRY_IMAGE:devel; do [ "$ref" = -t ] || docker buildx imagetools create -t "$DEST:${ref##*:}" "$ref"; done
       fi
+    - |
+      IMAGE="$CI_REGISTRY_IMAGE:devel"
+      N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
+      docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+      ok=1
+      for i in $(seq 1 36); do
+        if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
+        sleep 5
+      done
+      docker rm -fv "$N" >/dev/null
+      [ "$ok" -eq 0 ]
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "image"
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG == null && ($CI_COMMIT_BRANCH == "main")
@@ -41444,7 +41668,7 @@ Jenkins provides equivalent functionality to GitHub Actions, Gitea Actions, and 
 |---------|-------|
 | Agents | `arm64`, `amd64` (both required) |
 | Build | All 8 platforms in parallel |
-| Triggers | Tag push, beta branch, main, scheduled daily, scheduled devel |
+| Triggers | Tag push, beta tag, main, scheduled daily, scheduled devel |
 
 ## Triggers (Matching GitHub Actions)
 
@@ -41572,9 +41796,10 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker run --rm \
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${BINDIR}:${BINDIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
                                 -w /app \
@@ -41584,9 +41809,10 @@ pipeline {
                                 casjaysdev/go:latest \
                                 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-linux-amd64 ./src
                             if [ -d src/agent ]; then
-                                docker run --rm \
+                                docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                     --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                     -v ${WORKSPACE}:/app \
+                                    -v ${BINDIR}:${BINDIR} \
                                     -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                     -v ${GO_BUILD}:/usr/local/share/go/cache \
                                     -w /app \
@@ -41603,9 +41829,10 @@ pipeline {
                     agent { label 'arm64' }
                     steps {
                         sh '''
-                            docker run --rm \
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${BINDIR}:${BINDIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
                                 -w /app \
@@ -41615,9 +41842,10 @@ pipeline {
                                 casjaysdev/go:latest \
                                 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-linux-arm64 ./src
                             if [ -d src/agent ]; then
-                                docker run --rm \
+                                docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                     --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                     -v ${WORKSPACE}:/app \
+                                    -v ${BINDIR}:${BINDIR} \
                                     -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                     -v ${GO_BUILD}:/usr/local/share/go/cache \
                                     -w /app \
@@ -41635,9 +41863,10 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker run --rm \
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${BINDIR}:${BINDIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
                                 -w /app \
@@ -41647,9 +41876,10 @@ pipeline {
                                 casjaysdev/go:latest \
                                 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-darwin-amd64 ./src
                             if [ -d src/agent ]; then
-                                docker run --rm \
+                                docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                     --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                     -v ${WORKSPACE}:/app \
+                                    -v ${BINDIR}:${BINDIR} \
                                     -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                     -v ${GO_BUILD}:/usr/local/share/go/cache \
                                     -w /app \
@@ -41666,9 +41896,10 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker run --rm \
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${BINDIR}:${BINDIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
                                 -w /app \
@@ -41678,9 +41909,10 @@ pipeline {
                                 casjaysdev/go:latest \
                                 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-darwin-arm64 ./src
                             if [ -d src/agent ]; then
-                                docker run --rm \
+                                docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                     --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                     -v ${WORKSPACE}:/app \
+                                    -v ${BINDIR}:${BINDIR} \
                                     -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                     -v ${GO_BUILD}:/usr/local/share/go/cache \
                                     -w /app \
@@ -41698,9 +41930,10 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker run --rm \
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${BINDIR}:${BINDIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
                                 -w /app \
@@ -41710,9 +41943,10 @@ pipeline {
                                 casjaysdev/go:latest \
                                 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-windows-amd64.exe ./src
                             if [ -d src/agent ]; then
-                                docker run --rm \
+                                docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                     --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                     -v ${WORKSPACE}:/app \
+                                    -v ${BINDIR}:${BINDIR} \
                                     -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                     -v ${GO_BUILD}:/usr/local/share/go/cache \
                                     -w /app \
@@ -41729,9 +41963,10 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker run --rm \
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${BINDIR}:${BINDIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
                                 -w /app \
@@ -41741,9 +41976,10 @@ pipeline {
                                 casjaysdev/go:latest \
                                 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-windows-arm64.exe ./src
                             if [ -d src/agent ]; then
-                                docker run --rm \
+                                docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                     --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                     -v ${WORKSPACE}:/app \
+                                    -v ${BINDIR}:${BINDIR} \
                                     -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                     -v ${GO_BUILD}:/usr/local/share/go/cache \
                                     -w /app \
@@ -41761,9 +41997,10 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker run --rm \
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${BINDIR}:${BINDIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
                                 -w /app \
@@ -41773,9 +42010,10 @@ pipeline {
                                 casjaysdev/go:latest \
                                 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-freebsd-amd64 ./src
                             if [ -d src/agent ]; then
-                                docker run --rm \
+                                docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                     --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                     -v ${WORKSPACE}:/app \
+                                    -v ${BINDIR}:${BINDIR} \
                                     -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                     -v ${GO_BUILD}:/usr/local/share/go/cache \
                                     -w /app \
@@ -41792,9 +42030,10 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker run --rm \
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${BINDIR}:${BINDIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
                                 -w /app \
@@ -41804,9 +42043,10 @@ pipeline {
                                 casjaysdev/go:latest \
                                 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-freebsd-arm64 ./src
                             if [ -d src/agent ]; then
-                                docker run --rm \
+                                docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                                     --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                     -v ${WORKSPACE}:/app \
+                                    -v ${BINDIR}:${BINDIR} \
                                     -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                     -v ${GO_BUILD}:/usr/local/share/go/cache \
                                     -w /app \
@@ -41827,13 +42067,13 @@ pipeline {
             agent { label 'amd64' }
             steps {
                 sh '''
-                    docker run --rm \
+                    docker run --rm --memory=4g --cpus=2 --cpu-shares=256 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                         -v ${WORKSPACE}:/app \
                         -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                         -v ${GO_BUILD}:/usr/local/share/go/cache \
                         -w /app \
                         casjaysdev/go:latest \
-                        sh -c 'go vet ./... && staticcheck ./... && if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi'
+                        sh -c 'test -z "$(gofmt -l .)" && golangci-lint run ./... && go vet ./... && staticcheck ./... && if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi'
                 '''
             }
         }
@@ -41842,7 +42082,7 @@ pipeline {
             agent { label 'amd64' }
             steps {
                 sh '''
-                    docker run --rm \
+                    docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                         --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                         -v ${WORKSPACE}:/app \
                         -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
@@ -41855,8 +42095,11 @@ pipeline {
                 sh '''
                     mkdir -p "${PROJECT_TMP_DIR}/runs"
                     COVDIR=$(mktemp -d "${PROJECT_TMP_DIR}/runs/${INTERNAL_NAME}-XXXXXX")
-                    docker run --rm -v ${WORKSPACE}:/app -v ${COVDIR}:/cov -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -w /app casjaysdev/go:latest sh -c 'mkdir -p /cov/data && TMPDIR=/cov go test -cover ./... -args -test.gocoverdir=/cov/data && go tool covdata textfmt -i=/cov/data -o=/cov/coverage.out'
-                    PCT=$(docker run --rm -v ${WORKSPACE}:/app -v ${COVDIR}:/cov -w /app casjaysdev/go:latest go tool cover -func=/cov/coverage.out | awk '/^total:/ {gsub("%","",$3); print int($3)}')
+                    PCT=$(docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
+                        --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
+                        -v ${WORKSPACE}:/app -v ${COVDIR}:/cov -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -w /app casjaysdev/go:latest \
+                        sh -c 'mkdir -p /cov/data && TMPDIR=/cov go test -cover ./... -args -test.gocoverdir=/cov/data >&2 && go tool covdata textfmt -i=/cov/data -o=/cov/coverage.out && go tool cover -func=/cov/coverage.out; rc=$?; rm -rf /cov/*; exit $rc' \
+                        | awk '/^total:/ {gsub("%","",$3); print int($3)}')
                     rm -rf "$COVDIR"
                     [ "$PCT" -ge 60 ] || { echo "coverage ${PCT}% < 60%"; exit 1; }
                 '''
@@ -41869,18 +42112,18 @@ pipeline {
                 stage('Secret scan') {
                     agent { label 'amd64' }
                     steps {
-                        // Scheduled (timer) and manual (user) builds scan the full history with verified results only;
-                        // every other build scans the new commit with verified,unknown (the same contract as ci.yml)
+                        // Scheduled (timer) and manual (user) builds scan the full history with verified results only; every other build scans
+                        // from the last successful build's commit with verified,unknown (the same contract as ci.yml), full history when there is none
                         script {
                             env.SCAN_FULL = (currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause') || currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause')) ? 'true' : 'false'
                         }
                         sh '''
-                            if [ "${SCAN_FULL}" = true ] || ! git rev-parse -q --verify HEAD~1 >/dev/null 2>&1; then
+                            if [ "${SCAN_FULL}" = true ] || ! git rev-parse -q --verify "${GIT_PREVIOUS_SUCCESSFUL_COMMIT:-none}^{commit}" >/dev/null 2>&1; then
                                 SCAN_ARGS="--results=verified"
                             else
-                                SCAN_ARGS="--since-commit HEAD~1 --results=verified,unknown"
+                                SCAN_ARGS="--since-commit ${GIT_PREVIOUS_SUCCESSFUL_COMMIT} --results=verified,unknown"
                             fi
-                            docker run --rm -v ${WORKSPACE}:/repo -w /repo trufflesecurity/trufflehog:latest \
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v ${WORKSPACE}:/repo -w /repo trufflesecurity/trufflehog:latest \
                                 git file://. ${SCAN_ARGS} --exclude-paths=.github/trufflehog-exclude.txt --fail
                         '''
                     }
@@ -41911,7 +42154,7 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker run --rm \
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
@@ -41926,14 +42169,14 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker build --pull --no-cache --build-arg PROJECT_ORG="${PROJECT_ORG}" --build-arg PROJECT_NAME="${PROJECT_NAME}" -t local/scan-target:ci -f docker/Dockerfile .
-                            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest \
-                                image --exit-code 1 --severity CRITICAL,HIGH local/scan-target:ci
+                            docker build --pull --no-cache --build-arg PROJECT_ORG="${PROJECT_ORG}" --build-arg PROJECT_NAME="${PROJECT_NAME}" -t "local/${INTERNAL_NAME}-scan-target:ci" -f docker/Dockerfile .
+                            docker run --rm --memory=4g --cpus=2 --cpu-shares=256 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest \
+                                image --exit-code 1 --severity CRITICAL,HIGH "local/${INTERNAL_NAME}-scan-target:ci"
                         '''
                     }
                     post {
                         always {
-                            sh 'docker rmi local/scan-target:ci || true'
+                            sh 'docker rmi "local/${INTERNAL_NAME}-scan-target:ci" || true'
                         }
                     }
                 }
@@ -41961,9 +42204,10 @@ pipeline {
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
                 sh '''
-                    docker run --rm \
+                    docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                         --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                         -v ${WORKSPACE}:/app \
+                        -v ${RELDIR}:${RELDIR} \
                         -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                         -v ${GO_BUILD}:/usr/local/share/go/cache \
                         -w /app \
@@ -42003,9 +42247,10 @@ pipeline {
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
                 sh '''
-                    docker run --rm \
+                    docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                         --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                         -v ${WORKSPACE}:/app \
+                        -v ${RELDIR}:${RELDIR} \
                         -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                         -v ${GO_BUILD}:/usr/local/share/go/cache \
                         -w /app \
@@ -42045,9 +42290,10 @@ pipeline {
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
                 sh '''
-                    docker run --rm \
+                    docker run --rm --memory=4g --cpus=2 --cpu-shares=256 \
                         --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                         -v ${WORKSPACE}:/app \
+                        -v ${RELDIR}:${RELDIR} \
                         -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                         -v ${GO_BUILD}:/usr/local/share/go/cache \
                         -w /app \
@@ -42149,6 +42395,18 @@ pipeline {
                             --push \
                             .
                     """
+                    sh '''
+                        IMAGE="${REGISTRY}:${COMMIT_ID}"
+                        N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
+                        docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+                        ok=1
+                        for i in $(seq 1 36); do
+                          if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
+                          sleep 5
+                        done
+                        docker rm -fv "$N" >/dev/null
+                        [ "$ok" -eq 0 ]
+                    '''
                     if (env.DOCKER_USERNAME) {
                         withCredentials([string(credentialsId: 'DOCKER_TOKEN', variable: 'DOCKER_TOKEN')]) {
                             sh """
@@ -42226,6 +42484,18 @@ pipeline {
                             --push \
                             .
                     """
+                    sh '''
+                        IMAGE="${REGISTRY}:devel"
+                        N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
+                        docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+                        ok=1
+                        for i in $(seq 1 36); do
+                          if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
+                          sleep 5
+                        done
+                        docker rm -fv "$N" >/dev/null
+                        [ "$ok" -eq 0 ]
+                    '''
                     if (env.DOCKER_USERNAME) {
                         withCredentials([string(credentialsId: 'DOCKER_TOKEN', variable: 'DOCKER_TOKEN')]) {
                             sh """
@@ -42524,8 +42794,9 @@ Embedded license data MUST be reachable by the user at runtime, not just shipped
 - **CLI**: `--licenses` (alias: `--credits`) prints the full embedded `LICENSE.md` to stdout
 - **TUI**: a "Licenses" / "Credits" entry in the help / about screen, scrollable
 - **GUI**: an "About → Open Source Licenses" entry that opens a scrollable view of the full text
+- **Web**: the `/server/about` page
 
-All three surfaces read the same `LICENSE.md` blob embedded at compile time via `//go:embed` (PART 0 → "Self-Contained Assets"). The version, commit ID, and build date (PART 6) are shown alongside.
+All surfaces read the same `LICENSE.md` blob embedded at compile time via `//go:embed` (PART 0 → "Self-Contained Assets"). The version, commit ID, and build date (PART 6) are shown alongside.
 
 ### CI Gate (mandatory)
 
@@ -42623,7 +42894,7 @@ site_url: https://{project_org}-{project_name}.readthedocs.io
 site_description: "{Project description}"
 site_author: {project_org}
 
-repo_name: {project_org}/{internal_name}
+repo_name: {project_org}/{project_name}
 repo_url: {PLATFORM_REPO_URL}
 # Adjust path format for GitLab/Gitea if needed
 edit_uri: edit/main/docs/
@@ -43123,7 +43394,7 @@ docker run -d --name "{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr 
   {PLATFORM_CONTAINER_REGISTRY}/{project_org}/{internal_name}:latest
 
 # Binary
-./{project_name}-linux-amd64 --config server.yml
+./{project_name}-linux-amd64
 ```
 
 ## Features
@@ -43165,6 +43436,7 @@ Source: MIT. Binaries: GPL-3.0-or-later. See [LICENSE.md]({PLATFORM_REPO_URL}/bl
 docker run -d \
   --name {project_name} \
   -p 172.17.0.1:64580:80 \
+  -v {project_name}-config:/config \
   -v {project_name}-data:/data \
   {PLATFORM_CONTAINER_REGISTRY}/{project_org}/{internal_name}:latest
 ```
@@ -43183,11 +43455,8 @@ chmod +x {project_name}-linux-amd64
 ## Systemd Service
 
 ```bash
+# operator action on the target machine — not an AI-executed command during development; it also enables and starts the service
 sudo ./{project_name} --server system --service --install
-# operator action on the target machine — not an AI-executed command during development
-sudo systemctl start {project_name}
-# operator action on the target machine — not an AI-executed command during development
-sudo systemctl enable {project_name}
 ```
 
 ## Configuration
@@ -43201,7 +43470,7 @@ See [Configuration](configuration.md) for all options.
 
 | Section | Must state |
 |---------|------------|
-| **Files** | Where `{config_dir}` is on each platform and in the container; the three places: `server.yml` (the base, created on the first run), `server.d/*.yml` (optional overrides, any names, byte-wise order, which files are ignored) and `secrets.yml` (credentials only, one file) |
+| **Files** | The application's `cli.yml` and the optional system file `/etc/{internal_org}/cli/{internal_name}.yml` below it; where the server's `{config_dir}` is on each platform and in the container; the three server places: `server.yml` (the base, created on the first run), `server.d/*.yml` (optional overrides, any names, byte-wise order, which files are ignored) and `secrets.yml` (credentials only, one file) |
 | **Precedence** | The full order, lowest to highest: built-in defaults, `server.yml`, `server.d/` drop-ins in name order, `secrets.yml`, every-start environment variables, flags; with one worked example of one key set in three places |
 | **Missing, empty and invalid values** | That a missing, `null`, empty or invalid value falls through to the next lower layer (with the warning an invalid value logs), and the list of the keys of THIS project for which empty is a real value, with what empty means for each |
 | **Where changes are saved** | That the admin panel (when the project implements it), the CLI and setup write a change to the file that supplies the key (`server.yml` when only the default applies, `secrets.yml` for a credential), keep the rest of that file and its comments, and refuse when that file is read-only; that the server never moves settings between files (except a credential, which moves to `secrets.yml`) |
@@ -43218,6 +43487,8 @@ See [Configuration](configuration.md) for all options.
 | `{config_dir}/server.yml` | Base configuration (created on the first run) |
 | `{config_dir}/server.d/*.yml` | Optional overrides, applied in name order |
 | `{config_dir}/secrets.yml` | Credentials only |
+| `cli.yml` (user configuration directory) | Application settings |
+| `/etc/{internal_org}/cli/{internal_name}.yml` | Optional system-wide application settings, below `cli.yml` |
 
 ## Precedence (lowest to highest)
 
@@ -43341,7 +43612,7 @@ make build
 
 ```bash
 docker run --rm --name "{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD/binaries:/app:ro" -v \
-  "$PWD/server.yml:/config/server.yml:ro" alpine:latest /app/{project_name} --config /config/server.yml --debug
+  "$PWD/server.yml:/config/server.yml:ro" alpine:latest /app/{project_name} --config /config --debug
 ```
 
 ## Testing
@@ -43419,7 +43690,7 @@ make test
 
 ### Supported Languages
 
-**All languages below are supported by ALL binaries (server, CLI). No partial support.**
+**All languages below are supported by the binary, server and CLI output alike. No partial support.**
 
 | Code | Language | Direction | Plural Categories |
 |------|----------|-----------|-------------------|
@@ -43535,7 +43806,7 @@ func LanguageMiddleware(next http.Handler) http.Handler {
 
 **Location:** `src/common/i18n/locales/{lang}.json`
 
-**ALL binaries (server, CLI) embed the SAME translation files.** Translations are a shared `src/common/i18n` package — not duplicated, not subsetted.
+**The binary's server and CLI output use the SAME translation files.** Translations are a shared `src/common/i18n` package — not duplicated, not subsetted.
 
 ```go
 // src/common/i18n/i18n.go
@@ -43551,7 +43822,7 @@ var localeFS embed.FS
 | Rule | Description |
 |------|-------------|
 | **Single source of truth** | `src/common/i18n/locales/` — one set of translation files |
-| **All binaries embed all locales** | Server and CLI both import `common/i18n` and get the same translations |
+| **The binary embeds all locales** | Server and CLI output both come from `common/i18n` with the same translations |
 | **Same supported languages** | If the server supports `es`, the CLI also supports `es` — no partial support |
 | **Same translation keys** | All binaries use the same key namespace — CLI help text and server errors all in one file per language |
 | **No external locale files at runtime** | Translations are compiled into the binary via `go:embed` — no filesystem dependency |
@@ -43654,7 +43925,7 @@ var localeFS embed.FS
     "degraded_reasons_title": "Motivos del estado degradado",
     "degraded_reasons": {
       "server_token_invalid": "El token del operador no es válido",
-      "secrets_unreadable": "No se puede leer el archivo de secretos",
+      "secrets_unreadable": "No se puede leer el archivo de secretos"
     },
     "unhealthy": "No saludable",
     "healthy": "Saludable",
@@ -43899,56 +44170,6 @@ var localeFS embed.FS
     }
   },
 
-  "users": {
-    "registration": {
-      "title": "Registrarse",
-      "username": "Nombre de usuario",
-      "email": "Correo electrónico",
-      "password": "Contraseña",
-      "confirm_password": "Confirmar contraseña",
-      "register_button": "Registrarse",
-      "already_have_account": "¿Ya tiene una cuenta? Inicie sesión"
-    },
-    "profile": {
-      "title": "Perfil",
-      "name": "Nombre",
-      "avatar": "Avatar",
-      "bio": "Biografía",
-      "security": "Seguridad",
-      "sessions": "Sesiones",
-      "login_history": "Historial de inicio de sesión",
-      "api_usage": "Uso de API"
-    },
-    "tokens": {
-      "title": "Tokens de API",
-      "create_new": "Crear nuevo token",
-      "name": "Nombre",
-      "scopes": "Alcances",
-      "scope_read": "Lectura",
-      "scope_write": "Escritura",
-      "expiry": "Expiración",
-      "revoke": "Revocar",
-      "last_used": "Última vez: hace {duration}"
-    },
-    "moderation": {
-      "title": "Moderación de usuarios",
-      "delete_user": "Eliminar usuario",
-      "disable_user": "Deshabilitar usuario",
-      "enable_user": "Habilitar usuario",
-      "revoke_sessions": "Revocar sesiones",
-      "profile_tab": "Perfil",
-      "security_tab": "Seguridad",
-      "activity_tab": "Actividad",
-      "actions_tab": "Acciones"
-    },
-    "roles": {
-      "title": "Gestión de roles",
-      "public": "Público",
-      "private": "Privado",
-      "disabled": "Deshabilitado"
-    }
-  },
-
   "cli": {
     "description": "{project_name} {project_version} - {project_description}",
     "usage": "Uso:",
@@ -44036,7 +44257,7 @@ var localeFS embed.FS
 | **API responses** | All error/status messages in JSON responses MUST use translation keys |
 | **Config defaults** | Config values shown to users (e.g., `security.blocklists.message`) MUST fall back to translated keys while the value is empty; a non-empty value is operator text and is not translated |
 | **Wireframes** | ASCII wireframes in this spec show English for documentation only — actual UI renders via `t()` |
-| **Key naming** | Use dot-separated lowercase: `health.status.title` |
+| **Key naming** | Use dot-separated lowercase: `health.title` |
 | **Interpolation** | Named `{variable}` tokens only: `"Hello, {name}"` — substituted by LITERAL string replacement (`TranslateFormat`), never by `fmt.Sprintf` (a translation is not a format string); `%s`/`%d` verbs and positional `{0}` placeholders are forbidden in locale files |
 | **Plurals** | Nested under key with `zero`, `one`, `two`, `few`, `many`, `other` |
 | **HTML content** | Store plain text in translations, apply HTML in templates |
@@ -44145,7 +44366,7 @@ func TranslateFormat(lang, key string, args map[string]string) string {
 
 ```html
 <!-- Simple translation -->
-<h1>{{t .Lang "health.status.title"}}</h1>
+<h1>{{t .Lang "health.title"}}</h1>
 
 <!-- With interpolation -->
 <p>{{tf .Lang "health.ssl_expires_in" "days" .Days}}</p>
@@ -44329,7 +44550,7 @@ LANG=es_ES.UTF-8 {project_name} --help
 3. Register the language: add it to the language registry (code, native name, direction, CLDR plural categories) and to `i18n.available_languages`
 4. Language automatically appears in the language selector (WebUI) and `--lang` flag (CLI)
 5. Run `make test` (or the raw Docker command below) to verify all keys are present
-6. Rebuild ALL binaries — server and CLI both get the new language via `go:embed`
+6. Rebuild the binary — server and CLI output both get the new language via `go:embed`
 7. Update the project's README language list and `docs/translating.md` credits (the count MUST equal the number of locale files)
 
 ### Translating (Guide for Translators)
@@ -44360,7 +44581,7 @@ LANG=es_ES.UTF-8 {project_name} --help
 
 No standalone `cmd/i18n-validate` binary — PART 3's allowed-directories list bans a
 root `cmd/` directory. Validation instead lives in `src/common/i18n/*_test.go` as
-ordinary Go tests, run like every other test inside Docker (this PART →
+ordinary Go tests, run like every other test inside Docker (PART 23 →
 "Host System Safety Applies to All Testing & Debugging"):
 
 ```bash
@@ -44390,11 +44611,11 @@ separate Makefile target is needed.
 ```css
 /* Use logical properties */
 .element {
-  /* Not margin-inline-start */
+  /* Not margin-left */
   margin-inline-start: 1rem;
-  /* Not padding-inline-end */
+  /* Not padding-right */
   padding-inline-end: 1rem;
-  /* Not text-align: start */
+  /* Not text-align: left */
   text-align: start;
 }
 
@@ -44464,7 +44685,8 @@ var pluralKeys = map[plural.Form]string{
 
 func Pluralize(key string, count int, lang string) string {
     tag := language.MustParse(lang)
-    texts := translations[lang][key]
+    // Plural messages load into their own map: language, key, CLDR category, text
+    texts := plurals[lang][key]
     // An explicit zero text, when the language provides one, wins for a count of 0
     if count == 0 {
         if text, ok := texts["zero"]; ok {
@@ -44509,7 +44731,7 @@ i18n:
 | **WCAG 2.1 AA** | Mandatory | Full compliance required |
 | **Keyboard navigation** | Mandatory | All functionality via keyboard |
 | **Screen readers** | Mandatory | Full support for NVDA, JAWS, VoiceOver on the WebUI and on the CLI output (plain, line-oriented text in reading order). The full-screen TUI redraws the screen and is not the screen-reader path; there is no separate accessible TUI mode or setting. The desktop GUI mode of the client is covered by the interim rule in the next row |
-| **Screen readers, GUI mode (interim rule)** | Mandatory while the GUI toolkit has no native accessibility bridge | A GUI toolkit that has no platform accessibility adapter (UI Automation, AT-SPI2, NSAccessibility) cannot expose its widgets to a screen reader, so the GUI mode is never the only way to do anything: every GUI and TUI function also exists as a CLI command, the client's help says that the CLI commands are the screen-reader path, and the GUI is never forced on a user: a command always runs in CLI mode ("Automatic Mode Detection"), and for the launch without a command `display.mode: tui` in `cli.yml` opens the TUI instead of the GUI. That setting only avoids the GUI; the TUI is still not the screen-reader path, and there is no CLI or headless value for it because the CLI path is simply running a command. When the toolkit ships its adapters, the GUI meets the full requirement of the previous row and this row is removed |
+| **Screen readers, GUI mode (interim rule)** | Mandatory while the GUI toolkit has no native accessibility bridge | A GUI toolkit that has no platform accessibility adapter (UI Automation, AT-SPI2, NSAccessibility) cannot expose its widgets to a screen reader, so the GUI mode is never the only way to do anything: every GUI and TUI function also exists as a CLI command, the CLI help says that the CLI commands are the screen-reader path, and the GUI is never forced on a user: a command always runs in CLI mode ("Automatic Mode Detection"), and for the launch without a command `display.mode: tui` in `cli.yml` opens the TUI instead of the GUI. That setting only avoids the GUI; the TUI is still not the screen-reader path, and there is no CLI or headless value for it because the CLI path is simply running a command. When the toolkit ships its adapters, the GUI meets the full requirement of the previous row and this row is removed |
 | **Color contrast** | 4.5:1 minimum | Text against background |
 | **Focus indicators** | Visible | Clear focus styles on all interactive elements |
 | **Touch targets** | 44x44px minimum | Mobile accessibility |
@@ -44863,7 +45085,7 @@ HYBRID has no application-level Normal User account type (identity is the OS per
 | **`/server/{admin_path}/{admin_username}/*`** | Admin's OWN account/profile/preferences/notifications only |
 | **`/server/{admin_path}/{section}/*`** | ALL server management goes here; `{section}` is a fixed name from `validAdminRootPaths` (the admin section set) |
 | **No other direct children** | ONLY `{admin_username}` and the names in `validAdminRootPaths` under `/server/{admin_path}/`. There is NO `config` (or any other grouping) segment |
-| **Admin usernames never collide** | An admin username MUST NOT equal any name in `validAdminRootPaths`; the check runs when an admin is created (setup, invite, external-identity first login) and when a username changes. Adding a section name in a later spec version moves the reset cutoff |
+| **Admin usernames never collide** | An admin username MUST NOT equal any name in `validAdminRootPaths`; the check runs when the admin is created (setup) and when the username changes. Adding a section name in a later spec version moves the reset cutoff |
 | **Router registration** | `net/http`'s `ServeMux` rejects, when the pattern is registered, two patterns that overlap with neither one more specific: `/server/{admin_path}/agents/{name}` and `/server/{admin_path}/{admin_username}/profile` both match `/server/x/agents/profile`. The registry therefore registers each `validAdminRootPaths` section as literal patterns and the whole own-account family as ONE pattern `/server/{admin_path}/{admin_username}/{rest...}`, which every literal section pattern is strictly more specific than; its handler is the registry's own matcher over the registered own-account routes (`profile`, `preferences`, `notifications`, and so on) and answers `404` for a path no route matches. Every inventory row still has its own `Route` value; only the mux registration is grouped. A startup test builds the full route set into a fresh `ServeMux` and fails on the registration panic. The username rule above is what makes the grouping safe |
 | **Project-specific sections** | A project with admin pages beyond the template sections declares each one in `IDEA.md` (name, purpose); it is then added to `validAdminRootPaths` and served at `/server/{admin_path}/{section}/*` like any template section, including the admin-username collision rule above. Such pages never go under `{admin_username}` and never at any other path; an undeclared name is rejected by the route validator |
 
@@ -44916,7 +45138,9 @@ var validAdminRootPaths = map[string]bool{
     // Server management sections: every one is a fixed first segment, never a user-chosen name
     "announcements": true,
     "backup": true,
+    "billing": true,
     "branding": true,
+    "compliance": true,
     "email": true,
     "footer": true,
     "info": true,
@@ -45005,7 +45229,8 @@ func validateAdminRoute(path string) error {
 
 ```go
 // Check if new admin path conflicts with existing routes
-func validateAdminPath(newPath string, router *mux.Router) error {
+// publicRoutes are the paths of the route registry outside the admin panel
+func validateAdminPath(newPath string, publicRoutes []string) error {
     // Normalize first
     newPath = normalizePath(newPath)
     // 1. Check reserved paths
@@ -45024,9 +45249,10 @@ func validateAdminPath(newPath string, router *mux.Router) error {
     }
 
     // 2. Check existing routes
-    existingRoutes := getRegisteredRoutes(router)
-    for _, route := range existingRoutes {
-        if strings.HasPrefix(route, "/"+newPath) {
+    // The panel is mounted at /server/{admin_path}, so the conflicts are the /server/ routes
+    prefix := "/server/" + newPath
+    for _, route := range publicRoutes {
+        if route == prefix || strings.HasPrefix(route, prefix+"/") {
             return fmt.Errorf("'%s' conflicts with existing route: %s", newPath, route)
         }
     }
@@ -45037,41 +45263,19 @@ func validateAdminPath(newPath string, router *mux.Router) error {
 
 ### WebUI Change Flow
 
-**When admin path changed via WebUI (`/server/{admin_path}/settings`):**
+**When admin path changed via WebUI (`/server/{admin_path}/security`, no JavaScript needed):**
 
 ```
-1. User submits new admin path
+1. The security settings form posts `server.admin_path` to POST /server/{admin_path}/security/settings
 2. Server validates (no conflicts, valid format)
-3. If invalid → Show error, keep current path
+3. If invalid → 422 page with the error, current path kept
 4. If valid:
    a. Save to config
-   b. Return success with new path
-   c. Frontend shows "Reloading..." overlay
-   d. Server triggers graceful reload
-   e. After reload, frontend redirects to new path
+   b. Server triggers graceful reload
+   c. Answer 303 to /server/{new_admin_path}/security
 ```
 
-**Frontend JavaScript:**
-```javascript
-async function changeAdminPath(newPath) {
-    const response = await fetch(`/api/{api_version}/server/{admin_path}/settings`, {
-        method: 'PATCH',
-        body: JSON.stringify({ admin_path: newPath })
-    });
-
-    if (response.ok) {
-        const data = await response.json();
-        // Show reload overlay
-        showOverlay("Applying changes...");
-        // Wait for server reload
-        await waitForServerReady();
-        // Redirect to new admin path
-        window.location.href = `/server/${data.new_admin_path}`;
-    } else {
-        showError(await response.json());
-    }
-}
-```
+The API equivalent is `PATCH /api/{api_version}/server/{admin_path}/security/settings` with `{ "server": { "admin_path": "…" } }`.
 
 ### Internal Systems Update
 
@@ -45107,15 +45311,15 @@ func APIBasePath() string {
 }
 
 // Use in route registration
-func RegisterAdminRoutes(r *mux.Router) {
-    adminPath := AdminPath()
-    apiBase := APIBasePath()
+func RegisterAdminRoutes(mux *http.ServeMux) {
+    admin := "/server/" + AdminPath()
+    api := APIBasePath() + "/server/" + AdminPath()
 
-    admin := r.PathPrefix("/" + adminPath).Subrouter()
-    // ... register routes
+    mux.Handle("GET "+admin, adminDashboard)
+    // ... register the other routes under admin+"/..."
 
-    api := r.PathPrefix(apiBase + "/" + adminPath).Subrouter()
-    // ... register API routes
+    mux.Handle("GET "+api, adminAPIRoot)
+    // ... register the other API routes under api+"/..."
 }
 
 // Use in templates
@@ -45356,7 +45560,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | Step | Action |
 |------|--------|
 | 1 | Server generates one-time setup token (shown once on an interactive operator TTY; never logged or written to a file) |
-| 2 | User navigates to `/server/{admin_path}` |
+| 2 | User navigates to `/server/{admin_path}/setup` |
 | 3 | User enters setup token |
 | 4 | The token form POSTs to `/server/{admin_path}/setup`; validate it and render the first wizard page with `200` at that same URL (do not redirect) |
 
@@ -45391,7 +45595,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | Setting | Default | Recommended | Description |
 |---------|---------|-------------|-------------|
 | Backup encryption passphrase (`backup.encryption.password`) | (none) | **SET ONE** | Encrypts all backups (AES-256-GCM); not an account credential |
-| Enable 2FA for this admin | No | Yes | Adds TOTP to the admin account. Choosing Yes opens the enrollment panel in the wizard, the same flow and routes as the profile security page: `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/setup` returns the secret and QR payload; `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/verify` verifies the 6-digit code and returns recovery keys ONCE plus an opaque `acknowledgement_id` while TOTP remains pending; the admin must acknowledge saving them with the checkbox, which posts to `/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` before TOTP becomes active and login enforcement begins. Unverified or unacknowledged enrollment leaves 2FA off |
+| Enable 2FA for this admin | No | Yes | Adds TOTP to the admin account. Choosing Yes opens the enrollment panel in the wizard, the same flow as the profile security page over the setup routes: `POST /api/{api_version}/server/{admin_path}/setup/totp/setup` returns the secret and QR payload; `POST /api/{api_version}/server/{admin_path}/setup/totp/verify` verifies the 6-digit code and returns recovery keys ONCE plus an opaque `acknowledgement_id` while TOTP remains pending; the admin must acknowledge saving them with the checkbox, which posts to `/server/{admin_path}/setup/totp/recovery-keys/ack` before TOTP becomes active and login enforcement begins. Unverified or unacknowledged enrollment leaves 2FA off |
 
 **Step 5: Optional Services**
 | Setting | Description |
@@ -45484,11 +45688,11 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | Route | `data` |
 |-------|--------|
 | `GET /api/{api_version}/server/{admin_path}/{admin_username}/profile/security` | `{ "two_factor": { "enabled": bool, "totp": bool, "passkeys": int, "pending": "totp" \| "passkey" \| null }, "recovery_keys": { "remaining": int, "size": 10, "low": bool, "pending_ack": bool, "generated_at": RFC 3339 UTC \| null }, "passkeys": [ { "passkey_id", "name", "created_at", "last_used_at" } ] }`. `enabled` is true when any activated second factor exists; `low` is true at 3 or fewer remaining keys; `pending_ack` is true while an enrolment waits for its acknowledgement; `generated_at` is `null` when the account has no set. The array never holds a credential ID, a public key or a secret; `passkey_id` is the opaque UUID the routes take |
-| `POST …/2fa/start` (user) and `POST …/profile/security/totp/setup` (admin) | `{ "secret": "…", "qr_code": "…", "status": "pending_setup" }` (`qr_code` is the base64 PNG, `secret` the manual key) |
-| `POST …/2fa/verify` and `POST …/totp/verify` | `{ "recovery_keys": [ 10 strings ], "acknowledgement_id": "…", "status": "pending_ack" }`, once |
+| `POST …/profile/security/totp/setup` | `{ "secret": "…", "qr_code": "…", "status": "pending_setup" }` (`qr_code` is the base64 PNG, `secret` the manual key) |
+| `POST …/totp/verify` | `{ "recovery_keys": [ 10 strings ], "acknowledgement_id": "…", "status": "pending_ack" }`, once |
 | `POST …/recovery-keys/ack` | `{ "status": "active" }` |
-| `POST …/passkeys/registration/start` (user) and `POST …/passkey/setup` (admin) | `{ "challenge_id": "…", "expires_in": 300, "options": { … } }`: `options` is the WebAuthn `PublicKeyCredentialCreationOptionsJSON` object (the inner `publicKey` object that go-webauthn serializes: `rp` `{ "id", "name" }`, `user` `{ "id", "name", "displayName" }` with `id` the base64url user handle, `challenge` base64url, `pubKeyCredParams` `[ { "type": "public-key", "alg": -7 }, { "type": "public-key", "alg": -257 } ]`, `timeout`, `excludeCredentials` for the account's existing passkeys `[ { "type": "public-key", "id": base64url } ]`, `authenticatorSelection` `{ "residentKey": "preferred", "userVerification": "required" }`, `attestation` `"none"`). Every binary field is base64url without padding, so the page script passes the object to `PublicKeyCredential.parseCreationOptionsFromJSON` unchanged |
-| `POST …/passkeys/registration/complete` and `POST …/passkey/register` | `{ "passkey_id": "…", "recovery_keys": [ 10 strings ], "acknowledgement_id": "…", "status": "pending_ack" }`, once |
+| `POST …/passkey/setup` | `{ "challenge_id": "…", "expires_in": 300, "options": { … } }`: `options` is the WebAuthn `PublicKeyCredentialCreationOptionsJSON` object (the inner `publicKey` object that go-webauthn serializes: `rp` `{ "id", "name" }`, `user` `{ "id", "name", "displayName" }` with `id` the base64url user handle, `challenge` base64url, `pubKeyCredParams` `[ { "type": "public-key", "alg": -7 }, { "type": "public-key", "alg": -257 } ]`, `timeout`, `excludeCredentials` for the account's existing passkeys `[ { "type": "public-key", "id": base64url } ]`, `authenticatorSelection` `{ "residentKey": "preferred", "userVerification": "required" }`, `attestation` `"none"`). Every binary field is base64url without padding, so the page script passes the object to `PublicKeyCredential.parseCreationOptionsFromJSON` unchanged |
+| `POST …/passkey/register` | `{ "passkey_id": "…", "recovery_keys": [ 10 strings ], "acknowledgement_id": "…", "status": "pending_ack" }`, once |
 
 The web pages render the same values from the same service calls; a field never appears on a page that is missing from this schema.
 
@@ -45527,9 +45731,9 @@ The web pages render the same values from the same service calls; a field never 
 **Rules:**
 - Account email is set during setup (required)
 - Notification email is optional (defaults to account email if not set)
-- Both emails must be verified before use, while SMTP works; otherwise they are auto-verified (PART 18)
-- Account email changes require the current password + 2FA (if enabled)
-- Notification email changes require the current password (no 2FA step)
+- Both emails must be verified before use, while SMTP works; otherwise they are auto-verified (PART 16)
+- Account email changes require the admin token, re-entered, plus a TOTP code when 2FA is enabled
+- Notification email changes require the admin token, re-entered (no 2FA step)
 - **All email features require working SMTP** - if SMTP unavailable, no emails sent
 
 **Admin Profile Email Settings:**
@@ -45743,6 +45947,9 @@ The web pages render the same values from the same service calls; a field never 
 | `/server/{admin_path}/announcements` | GET | Announcements | The announcements form: the message list (no separate switch: an empty list shows no banner); its `POST` action is the same path and pairs with `PATCH /api/{api_version}/server/{admin_path}/announcements` |
 | `/server/{admin_path}/footer` | GET | Footer | The custom footer HTML with its sanitized and rendered previews; its `POST` action is the same path and pairs with `PATCH /api/{api_version}/server/{admin_path}/footer` |
 | `/server/{admin_path}/web` | GET | Web Settings | Web section index (CORS preview, `/server/{admin_path}/web/security`, `/server/{admin_path}/web/robots`, `/server/{admin_path}/web/well-known`) |
+| `/server/{admin_path}/web/security` | GET | security.txt | The security.txt inputs |
+| `/server/{admin_path}/web/robots` | GET | robots.txt | The robots.txt fields |
+| `/server/{admin_path}/web/well-known` | GET | Well-known | Read-only well-known metadata |
 | `/server/{admin_path}/url` | GET | URL Detection | Detected domains and the resolved public origin with its sources (read only) |
 | `/server/{admin_path}/metrics` | GET | Metrics | Metrics dashboard |
 | `/server/{admin_path}/logs/audit` | GET | Audit Log | Searchable audit entries |
@@ -45751,7 +45958,7 @@ The web pages render the same values from the same service calls; a field never 
 | `/server/{admin_path}/{admin_username}/preferences` | GET | Admin Preferences | The signed-in admin's own preferences (appearance; the interface language is the `/server/preferences` setting, not an admin preference) |
 | `/server/{admin_path}/notifications` | GET | Notifications | Admin push settings (only when IDEA.md requires closed-app notifications) |
 
-**Page registry and HTML action registry are distinct.** This table and the "Nested admin pages" table below it are together the exhaustive registry of mounted HTML admin pages; every listed page route is `GET`. The "Admin downloads" table lists the attachment routes, which are not pages. A `{kind}` or `{page}` placeholder in a route stands for each value its row names, one registered route per value, and the route test expands it before comparing. The IP Check control of the Blocklists page is a `GET` form to the same page with the query `ip={address}`: it renders the result of `GET /api/{api_version}/server/{admin_path}/network/blocklists/check/{ip}` and changes nothing. The union of explicit-method HTML action rows in the owning feature contracts is the canonical action registry: each non-`GET`/`HEAD` server-rendered action is a separate row with its exact path and method, owning page/action, form fields, CSRF requirement, content type/encoding, and paired API route (or `N/A` only for the working-copy exception defined by the frontend response-mapping rule; browser-only controls are not HTTP routes). A form may `POST` to the same path as its `GET` page; list both methods as separate rows. Every mutating HTML form is `POST` and CSRF-protected. No action may be prose-only or inferred from an API route, and no unlisted action route may be mounted. The admin pages and actions of a feature the project defines in IDEA.md (billing plans and providers, federation, and so on) are not template routes: they are listed in the IDEA.md `### Page routes` and `### API routes` subsections, and the route test compares the router with the union of the template inventories and those subsections; the Billing row of the page registry is only that feature's index page, present when billing is enabled. Route tests compare all mounted page and action registrations with their respective inventories. **Auth and body format — these WEB routes are NOT the same handler as the API mirror below.** Every page and action is session-cookie authenticated (admin login session, see "Authentication Methods by Route Family" above); mutations use plain HTML `<form method="post" enctype="application/x-www-form-urlencoded">` submissions (a form that carries a file, such as the Branding image upload, uses `enctype="multipart/form-data"` and is still a plain form) — never JSON-only (no `ShouldBindJSON`-only handler), per PART 16 "No-JS-first": the admin panel MUST be fully usable with JavaScript disabled. The separate `/api/{api_version}/server/{admin_path}/{section}/*` routes are the machine-readable mirror: JSON body, `Authorization: Bearer adm_*` token, no session cookie. Do not point a WEB form at the Bearer-only API route or reuse one handler for both — a browser form POST has no `Authorization` header and will 401 against a Bearer-only endpoint.
+**Page registry and HTML action registry are distinct.** This table and the "Nested admin pages" table below it are together the exhaustive registry of mounted HTML admin pages; every listed page route is `GET`. The "Admin downloads" table lists the attachment routes, which are not pages. A `{kind}` or `{page}` placeholder in a route stands for each value its row names, one registered route per value, and the route test expands it before comparing. The IP Check control of the Blocklists page is a `GET` form to the same page with the query `ip={address}`: it renders the result of `GET /api/{api_version}/server/{admin_path}/network/blocklists/check/{ip}` and changes nothing. The union of explicit-method HTML action rows in the owning feature contracts is the canonical action registry: each non-`GET`/`HEAD` server-rendered action is a separate row with its exact path and method, owning page/action, form fields, CSRF requirement, content type/encoding, and paired API route (or `N/A` only for the working-copy exception defined by the frontend response-mapping rule; browser-only controls are not HTTP routes). A form may `POST` to the same path as its `GET` page; list both methods as separate rows. Every mutating HTML form is `POST` and CSRF-protected. No action may be prose-only or inferred from an API route, and no unlisted action route may be mounted. The admin pages and actions of a feature the project defines in IDEA.md (billing plans and providers, federation, and so on) are not template routes: they are listed in the IDEA.md `### Page routes` and `### API routes` subsections, and the route test compares the router with the union of the template inventories and those subsections; the Billing row of the page registry is only that feature's index page, present when billing is enabled. Route tests compare all mounted page and action registrations with their respective inventories. **Auth and body format — these WEB routes are NOT the same handler as the API mirror below.** Every page and action is session-cookie authenticated (admin login session); mutations use plain HTML `<form method="post" enctype="application/x-www-form-urlencoded">` submissions (a form that carries a file, such as the Branding image upload, uses `enctype="multipart/form-data"` and is still a plain form) — never JSON-only (no `ShouldBindJSON`-only handler), per PART 15 "No-JS-first": the admin panel MUST be fully usable with JavaScript disabled. The separate `/api/{api_version}/server/{admin_path}/{section}/*` routes are the machine-readable mirror: JSON body, `Authorization: Bearer adm_*` token, no session cookie. Do not point a WEB form at the Bearer-only API route or reuse one handler for both — a browser form POST has no `Authorization` header and will 401 against a Bearer-only endpoint.
 #### Nested admin pages
 
 Pages that live under a page of the table above. Every row is an HTML `GET` page (`text/html`), mounted under the same admin session, and counts in the route inventory like any row of that table.
@@ -45764,7 +45971,7 @@ Pages that live under a page of the table above. Every row is an HTML `GET` page
 | `/server/{admin_path}/{admin_username}/profile/security` | GET | Admin Profile Security | Two-factor, passkeys, recovery keys and the admin's own sessions |
 | `/server/{admin_path}/email/templates` | GET | Email Templates | The template list with the default or custom state of each |
 | `/server/{admin_path}/email/templates/{name}` | GET | Edit Email Template | The editor of one template: subject, body, variable reference, preview and Send Test |
-| `/server/{admin_path}/{admin_username}/profile/security/totp/setup` | GET | TOTP Setup | The authenticator-app enrollment flow (password, then QR code and manual key, then the 6-digit code) |
+| `/server/{admin_path}/{admin_username}/profile/security/totp/setup` | GET | TOTP Setup | The authenticator-app enrollment flow (the admin token re-entered, then the QR code and manual key, then the 6-digit code) |
 | `/server/{admin_path}/{admin_username}/profile/security/passkey/setup` | GET | Passkey Setup | The passkey enrollment flow |
 
 #### Admin downloads
@@ -45799,7 +46006,7 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 | `POST /server/{admin_path}/network/blocklists/sources/{id}` | `url`, `type`, `format`, `enabled` (a checkbox preceded by a hidden `0`; this one row also enables and disables a source; the `id` is the path segment and is never editable) | `PATCH /api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` |
 | `POST /server/{admin_path}/network/blocklists/sources/{id}/remove` | `confirm` (the source id, typed) | `DELETE /api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` |
 | `POST /server/{admin_path}/ssl` | the SSL settings (`enabled`, `letsencrypt.*`, domains) | `PATCH /api/{api_version}/server/{admin_path}/ssl` |
-| `POST /server/{admin_path}/metrics` | the `metric.*` fields of the Metrics page (enable, root aliases, system metrics and the other controls of "Admin Panel (/server/{admin_path}/metrics)") | `PATCH /api/{api_version}/server/{admin_path}/metrics` |
+| `POST /server/{admin_path}/metrics` | the `metric.*` fields of the Metrics page (enable, root aliases, system metrics and the other `metric.*` keys of the "Configuration Key Reference") | `PATCH /api/{api_version}/server/{admin_path}/metrics` |
 | `POST /server/{admin_path}/ssl/renew` | none | `POST /api/{api_version}/server/{admin_path}/ssl/renew` |
 | `POST /server/{admin_path}/ssl/dns-credentials` | one password-type field per variable name of the chosen provider (blank means unchanged; the values are never shown), the checkbox `clear` (removes every value), and `admin_token` | `PATCH /api/{api_version}/server/{admin_path}/ssl/dns-credentials` |
 | `POST /server/{admin_path}/email` | the SMTP settings | `PATCH /api/{api_version}/server/{admin_path}/email` |
@@ -45984,11 +46191,13 @@ Every `Setting` below is a key of the "Configuration Key Reference" (the full do
 | `opengraph.enabled`, `.type`, `.site_name` | Toggle, text | On, `website`, (empty) | No | `og:*` tags |
 | `twitter.enabled`, `.card`, `.creator` | Toggle, dropdown, text | On, `summary_large_image`, (empty) | No | `twitter:*` tags |
 
+**Field mapping.** Every name is a `seo.*` key: `og_image` is `seo.opengraph.image`, `twitter_handle` is `seo.twitter.site`, `canonical` is `seo.canonical_url`, and every other name is the same name under `seo.`.
+
 #### Security Section (`/server/{admin_path}/security`)
 
 | Setting | Control | Default | Restart | Description |
 |---------|---------|---------|---------|-------------|
-| `admin_path` | Text | `administration` | Reload | Custom admin panel path (see PART 28) |
+| `server.admin_path` | Text | `administration` | Reload | Custom admin panel path (see PART 28) |
 | `limit.rate.read.requests` | Number | `120` | No | Read (GET/HEAD) requests per window, per IP |
 | `limit.rate.write.requests` | Number | `10` | No | Write (POST/PUT/PATCH/DELETE) requests per window, per IP |
 | `limit.rate.health.requests` | Number | `120` | No | Health/status requests per window, per IP |
@@ -46023,9 +46232,9 @@ Every `Setting` below is a key of the "Configuration Key Reference" (the full do
 | Setting | Control | Default | Restart | Description |
 |---------|---------|---------|---------|-------------|
 | `ssl.enabled` | Dropdown | `auto` | ⚠️ Yes | `auto`, `true` or `false` |
-| `ssl.cert` | File/Text | (auto) | ⚠️ Yes | Certificate path or upload |
-| `ssl.key` | File/Text | (auto) | ⚠️ Yes | Private key path or upload |
-| `ssl.min_version` | Dropdown | `TLS 1.2` | ⚠️ Yes | Minimum TLS version |
+| `ssl.cert` | Readonly | (auto) | ⚠️ Yes | Certificate path (file-managed) |
+| `ssl.key` | Readonly | (auto) | ⚠️ Yes | Private key path (file-managed) |
+| `ssl.min_version` | Readonly | `TLS 1.2` | ⚠️ Yes | Minimum TLS version (file-managed) |
 | `ssl.letsencrypt.enabled` | Toggle | Off | No | Use Let's Encrypt |
 | `ssl.letsencrypt.email` | Text | (`contact.admin.email`) | No | Contact email |
 | `ssl.letsencrypt.staging` | Toggle | Off | No | Use LE staging server |
@@ -46108,7 +46317,7 @@ The paired API routes are inventoried in this table:
 | `notify.email.events` | Checkbox group | the list of the key table | No | One checkbox per listable event; required Security events are always sent and are not listed |
 | `notify.disk_low.threshold` | Number | `85` | No | Warn when the disk is this percent full; `0` turns the warning off |
 
-**SSL expiry reminders.** The daily `ssl_renewal` task checks every managed or supplied certificate. The reminder ladder is fixed at 30, 14, 7, 3 and 1 days before expiry, one reminder per rung per certificate (never repeated). The 30- and 14-day rungs are early warnings: a WARN log line and the notification center, never an email. The 7, 3 and 1-day rungs are urgent: at or below 7 days, and only while `notify.email.events` lists `ssl_expiring`, every Server Admin receives the email through the channels of their own `ssl_expiring` preference (PART 18), to their notification address, and the admin panel shows the urgent banner. A successful renewal ends the ladder and sends `ssl_renewed`. Renewal itself starts when 30 days remain (fixed) and is not an alert threshold; a failed renewal is its own event (`ssl_renewal_failed`).
+**SSL expiry reminders.** The daily `ssl_renewal` task checks every managed or supplied certificate. The reminder ladder is fixed at 30, 14, 7, 3 and 1 days before expiry, one reminder per rung per certificate (never repeated). The 30- and 14-day rungs are early warnings: a WARN log line and the notification center, never an email. The 7, 3 and 1-day rungs are urgent: at or below 7 days, and only while `notify.email.events` lists `ssl_expiring`, every Server Admin receives the email through the channels of their own `ssl_expiring` preference (PART 16), to their notification address, and the admin panel shows the urgent banner. A successful renewal ends the ladder and sends `ssl_renewed`. Renewal itself starts when 30 days remain (fixed) and is not an alert threshold; a failed renewal is its own event (`ssl_renewal_failed`).
 
 **The exact key set of the page and the API.** The Notifications page and `/api/{api_version}/server/{admin_path}/notifications` read and write exactly the `notify.*` keys of this table and no others. The SMTP and sender keys (`notify.email.smtp.*`, `notify.email.from.*`) belong to the Email page and its API: the secret `notify.email.smtp.password` is never returned or written through the notifications resource, and a PATCH that names an unknown or Email-page key answers `422`.
 
@@ -46160,7 +46369,7 @@ URL detection has no settings ("Fixed Values"). The page shows what was detected
 
 **Comment lines** (starting with `#`) and blank lines are ignored in all formats.
 
-**Config** (`enabled`, `message` and `sources` are the keys of `security.blocklists`; each `sources` entry has `id`, `type`, `url`, `format`, and `enabled`, PART 19): `auto_update: false` disables only the recurring scheduled refresh: a source with no usable copy on disk is still downloaded once at startup (the feature is required and cannot run on nothing), and a manual refresh always works.
+**Config** (`enabled`, `message` and `sources` are the keys of `security.blocklists`; each `sources` entry has `id`, `type`, `url`, `format`, and `enabled`, PART 19): A source with no usable copy on disk is downloaded once at startup (the feature is required and cannot run on nothing), and a manual refresh always works.
 
 ```yaml
 security:
@@ -46295,22 +46504,22 @@ func BlocklistMiddleware(lookup *BlocklistLookup, cfg BlocklistConfig) func(http
 ```
 
 **Middleware Order (see PART 5 for canonical chain):**
-1. URL normalization
-2. Path security (traversal blocking)
-3. Security headers
-4. Allowlist check (set flag — bypasses blocklist/ratelimit/geoip, NOT auth)
-5. **Blocklist check** (reject before any processing)
-6. Rate limiting
-7. GeoIP country blocking
-8. Authentication
-9. Logging
+1. Logging (outside every other layer, after the request ID)
+2. URL normalization
+3. Path security (traversal blocking)
+4. Security headers
+5. Allowlist check (set flag — bypasses blocklist/ratelimit/geoip, NOT auth)
+6. **Blocklist check** (reject before any processing)
+7. Rate limiting
+8. GeoIP country blocking
+9. Authentication
 
 **API Endpoints:**
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/{api_version}/server/{admin_path}/network/blocklists` | GET | List all blocklist sources with stats |
-| `/api/{api_version}/server/{admin_path}/network/blocklists` | PATCH | Update blocklist settings (enabled, action, etc.) |
+| `/api/{api_version}/server/{admin_path}/network/blocklists` | PATCH | Update blocklist settings (`enabled`, `message`) |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/sources` | POST | Add source with required `id`, `type`, and HTTPS `url`; optional persisted `format` and `enabled` |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` | PATCH | Update a source: any of `url`, `type`, `format`, `enabled`; an `id` in the body answers `422` (the id is immutable) |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` | DELETE | Remove blocklist source |
@@ -46380,8 +46589,8 @@ Response `data` (inside the standard `{"ok": true, "data": ...}` envelope) for `
 │                                                                         │
 │ ┌─ Status ──────────────────────────────────────────────────────────┐   │
 │ │ Blocklists:     [ON ▪ OFF]           Total rules: 482,731         │   │
-│ │ Auto-update:    [ON ▪ OFF]           Blocked today: 147           │   │
-│ │ Action:         [Reject ▼]           Last updated: 2 hours ago    │   │
+│ │                                      Blocked today: 147           │   │
+│ │                                      Last updated: 2 hours ago    │   │
 │ │                              [Update All Now]  [Check IP...]      │   │
 │ └───────────────────────────────────────────────────────────────────┘   │
 │                                                                         │
@@ -46394,10 +46603,6 @@ Response `data` (inside the standard `{"ok": true, "data": ...}` envelope) for `
 │ │ ☑ spamhaus_drop               84,520 rules    Updated 2 hours ago  │   │
 │ │   https://www.spamhaus.org/drop/drop.txt                           │   │
 │ │   Format: cidr  Size: 12 kilobytes              [Update] [Remove]  │   │
-│ │                                                                    │   │
-│ │ ☐ dshield                          0 rules    Never updated        │   │
-│ │   https://www.dshield.org/block.txt                                │   │
-│ │   Format: cidr  (disabled)                      [Update] [Remove]  │   │
 │ │                                                                    │   │
 │ └───────────────────────────────────────────────────────────────────┘   │
 │                                                                         │
@@ -46617,7 +46822,10 @@ The admin panel MUST include a scheduler section with:
 | `/api/{api_version}/server/{admin_path}/setup/account` | POST | Create admin account (Step 1) |
 | `/api/{api_version}/server/{admin_path}/setup/token` | POST | Generate API token (Step 2) |
 | `/api/{api_version}/server/{admin_path}/setup/config` | POST | Save server config (Step 3) |
-| `/api/{api_version}/server/{admin_path}/setup/security` | POST | Security settings (Step 4: the backup password and the 2FA choice; TOTP enrollment itself uses the profile security routes) |
+| `/api/{api_version}/server/{admin_path}/setup/security` | POST | Security settings (Step 4: the backup password and the 2FA choice; TOTP enrollment itself uses the `setup/totp/*` routes) |
+| `/api/{api_version}/server/{admin_path}/setup/totp/setup` | POST | Start TOTP enrollment; returns the secret and QR payload (Step 4) |
+| `/api/{api_version}/server/{admin_path}/setup/totp/verify` | POST | Verify the 6-digit code; returns the recovery keys once (Step 4) |
+| `/api/{api_version}/server/{admin_path}/setup/totp/recovery-keys/ack` | POST | Acknowledge the recovery keys; activates TOTP (Step 4) |
 | `/api/{api_version}/server/{admin_path}/setup/services` | POST | Configure services (Step 5) |
 | `/api/{api_version}/server/{admin_path}/setup/complete` | POST | Complete setup wizard (Step 6) |
 
@@ -46669,7 +46877,7 @@ Setup writes every choice to the file that supplies that key, which on a fresh i
 | `/api/{api_version}/server/{admin_path}/system-users` | GET | List system users (username, uid, token status, last_used_at, rotated_at) |
 | `/api/{api_version}/server/{admin_path}/system-users/{username}` | GET | Get one system user's token status details |
 
-**No write endpoints exist under `/config/system-users` — the view is strictly read-only.**
+**No write endpoints exist under `/server/{admin_path}/system-users` — the view is strictly read-only.**
 
 ### Admin - Profile (`/api/{api_version}/server/{admin_path}/{admin_username}/profile/`)
 
@@ -46705,7 +46913,7 @@ Setup writes every choice to the file that supplies that key, which on a fresh i
 
 `GET /api/{api_version}/server/{admin_path}/ssl` returns writable settings `enabled`, `letsencrypt.enabled`, `letsencrypt.email`, `letsencrypt.challenge`, `letsencrypt.dns.provider` (the canonical key; the lego provider name, meaningful only for the `dns-01` challenge; its `ssl.letsencrypt.dns.credentials` are never readable or writable here: they have their own write-only resource `ssl/dns-credentials` below, and live in `secrets.yml`), and `letsencrypt.domains` (a list of valid host names, at most 100, no duplicates; `[]` means the resolved FQDN plus every `DOMAIN` value), plus read-only `certificate_source`, `expires_at`, `last_attempt_at`, and sanitized `last_error_code`. The read-only fields are derived, not configured: `certificate_source` is `app` (certificate under `{config_dir}/ssl/letsencrypt/{fqdn}/`), `system` (`/etc/letsencrypt`), `user` (local certificate files) or `none`, read from the active certificate path; `expires_at` is the active certificate's `NotAfter` in RFC 3339 (`null` when none); `last_attempt_at` (UTC) and `last_error_code` (the ACME error class, `null` after a success) are server-written values kept like `validated_at` in PART 15, never in YAML, set by every issuance or renewal attempt. It never returns private keys, DNS credentials, or certificate PEM. `PATCH` accepts only the writable fields; omitted fields are unchanged, unknown/read-only/secret fields return `400`, invalid domains/provider/challenge return `422`, and saving validates the complete merged configuration before atomic persistence. A change of `enabled` (the TLS listener) returns `202 { "saved": true, "restart_required": true }`; other changes return `200 { "saved": true, "restart_required": false }`. A failed save leaves active settings unchanged.
 
-SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` and the domains; read-only certificate fields); `ssl.cert`, `ssl.key` and `ssl.min_version` are file-managed and NOT writable through this API (a `PATCH` naming one is `400`). Rate-limit `GET` returns the current `rate_limit` values (the one canonical path; the keys of the Security settings table are full keys); ``PATCH` accepts only declared numeric limits and windows, validates positive bounded values (counts 1 to 1,000,000) before atomic persistence. Both PATCH handlers reject unknown fields, return the updated redacted resource, and use the canonical error envelope with `422` validation (`400` for a body that is not valid JSON), `401`, `403`, `404` and `500` outcomes as applicable.
+SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` and the domains; read-only certificate fields); `ssl.cert`, `ssl.key` and `ssl.min_version` are file-managed and NOT writable through this API (a `PATCH` naming one is `400`). Rate-limit `GET` returns the current `limit.rate.*` values (the one canonical path; the keys of the Security settings table are full keys); ``PATCH` accepts only declared numeric limits and windows, validates positive bounded values (counts 1 to 1,000,000) before atomic persistence. Both PATCH handlers reject unknown fields, return the updated redacted resource, and use the canonical error envelope with `422` validation (`400` for a body that is not valid JSON), `401`, `403`, `404` and `500` outcomes as applicable.
 
 ### Admin - Web (`/api/{api_version}/server/{admin_path}/web/`)
 
@@ -46856,7 +47064,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 - [ ] Dependencies are pure Go where a viable pure-Go package exists (PART 6 → "Pure-Go Library Stack"); each C-dependent package is justified in IDEA.md
 - [ ] `go mod graph` was reviewed — no surprise transitive C or CGO dependencies
 - [ ] Every AGPL code dependency has the required license review and scoped exception; `distribution_license` reflects the actual application distribution license only when that license changes (PART 25 → "License Compliance")
-- [ ] User-visible licenses surface exists: CLI `--licenses`, TUI "Licenses" entry, GUI "About → Open Source Licenses", and the server's `/about` or health page — all reading the same embedded `LICENSE.md`
+- [ ] User-visible licenses surface exists: CLI `--licenses`, TUI "Licenses" entry, GUI "About → Open Source Licenses", and the server's `/server/about` or health page — all reading the same embedded `LICENSE.md`
 - [ ] App/server runs end-to-end from the binary alone on an air-gapped machine — no first-run downloads
 - [ ] No plugin or runtime extension loading from disk unless IDEA.md defines a hardened plugin contract
 - [ ] `release.txt` / `site.txt` precedence is preserved
@@ -46866,7 +47074,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 - [ ] The schema bootstrap is tested both from an empty database (empty → latest) and idempotently (latest → latest, no-op)
 - [ ] SSL/TLS certificate flow (self-signed, provided cert, and Let's Encrypt if enabled) was exercised at least once end-to-end when TLS is in scope
 - [ ] Server never refers to itself as an "API server" in code, docs, logs, or CLI output — it is "the server"
-- [ ] Optional server features (PARTs 28–29) are implemented ONLY when IDEA.md declares them — verified by requesting an undeclared feature's routes (expect 404, not 401/403) and checking its tables do not exist
+- [ ] Optional server features (PART 28) are implemented ONLY when IDEA.md declares them — verified by requesting an undeclared feature's routes (expect 404, not 401/403) and checking its tables do not exist
 - [ ] If the project implements server admin: admin user and admin routes both exist (one feature), the main server admin account is provisioned via the token-based setup wizard, and the admin token authenticates as that account (PART 28)
 - [ ] The instance model of "Instance Models" is implemented: single instance hands a second launch to the running one; many instances get their own names
 - [ ] Every running instance registers over `{internal_name}_server.sock` (system one when the service runs, else the user one); the web instance switcher lists and attaches to the authenticated system user's instances only (PARTs 4, 15)
@@ -46955,7 +47163,7 @@ All gates run inside the project Docker image — never on the host.
 - [ ] Packaging metadata matches supported GUI/TUI/CLI/server surfaces
 - [ ] Backup and restore were exercised against a built release binary, not just in-tree via `go test`
 - [ ] `--status` / the healthz endpoint were verified against the release binary before publishing
-- [ ] A single release binary was smoke-tested standalone as the server (web frontend reachable, `/healthz` OK, database auto-created) with no other files present alongside it
+- [ ] A single release binary was smoke-tested standalone as the server (web frontend reachable, `/server/healthz` OK, database auto-created) with no other files present alongside it
 
 ## Review Gates
 
@@ -47138,7 +47346,7 @@ The six examples below are carried forward from the two source templates this HY
 ```markdown
 ## Project description
 
-A local-first notes application with a native GUI for devel use and a CLI for scripting.
+A local-first notes application with a native GUI for desktop use and a CLI for scripting.
 Notes are stored on the user's machine — no cloud sync, no telemetry, fully offline.
 
 ## Project variables
@@ -47192,7 +47400,7 @@ maintainer_email: jane@example.com
 
 **Stored data location (per-user):**
 - Notes database: `~/.local/share/casjay/notes/notes.db`
-- Config: `~/.config/casjay/notes/config.toml`
+- Config: `~/.config/casjay/notes/cli.yml`
 - Cache: `~/.cache/casjay/notes/`
 
 **License exceptions:**
@@ -47260,7 +47468,7 @@ maintainer_email: jane@example.com
 
 **Stored data location (per-user):**
 - Feed / item database: `~/.local/share/casjay/feeds/feeds.db`
-- Config: `~/.config/casjay/feeds/config.toml`
+- Config: `~/.config/casjay/feeds/cli.yml`
 - Cache (article bodies, images): `~/.cache/casjay/feeds/`
 
 **License exceptions:**
@@ -47317,12 +47525,12 @@ maintainer_email: jane@example.com
 - Symlinks are created relative to the dotfiles repo so the home directory remains portable
 
 **Platform constraints:**
-- POSIX-style filesystem operations; Windows support uses junction-style links via the Go standard library (`os.Symlink` on Windows creates junctions where appropriate)
+- POSIX-style filesystem operations; Windows support uses symbolic links via the Go standard library (`os.Symlink`)
 
 **Outbound network use:** none
 
 **Stored data location (per-user — PART 3 → "OS-Specific Paths"):**
-- Config: `~/.config/casjay/dotctl/config.toml`
+- Config: `~/.config/casjay/dotctl/cli.yml`
 - State (last known link map): `~/.local/share/casjay/dotctl/state.json`
 
 **License exceptions:** none
