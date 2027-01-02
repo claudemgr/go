@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701021542
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701021556
 
 **Name**: {project_name}
 
@@ -1281,6 +1281,7 @@ on:
 jobs:
   check-licenses:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -7294,7 +7295,7 @@ CI workflows reference this image directly: `container: image: casjaysdev/go:lat
 | Meta labels | All OCI annotations (see below) — never Dockerfile `LABEL` blocks |
 | Required packages | git, curl, bash, tini, tzdata, ca-certificates |
 | Image contract | EVERY image the project ships (release, `:devel`, the all-in-one Debian image, any variant) installs `bash`, `curl`, `tini`, `tzdata` and `ca-certificates` in its FINAL stage. A missing package is an image bug, never a runtime fallback. A project may ADD packages and never remove these |
-| Image check | After every image build (`make docker`) and in CI, run `docker run --rm --entrypoint sh {image} -c 'for c in bash curl tini; do command -v "$c" || exit 1; done'` and fail on any missing command; the container\'s `/api/{api_version}/server/healthz` must then report `healthy` within a fixed 180 seconds |
+| Image check | After every image build (`make docker`) and in CI, run `docker run --rm --entrypoint sh {image} -c 'for c in bash curl tini; do command -v "$c" || exit 1; done'` and fail on any missing command; the container\'s `/api/{api_version}/server/healthz` must then report `healthy` within a fixed 180 seconds; in CI it runs on the locally loaded image, before anything is pushed |
 | Binary location | `/usr/local/bin/{project_name}` |
 | Entrypoint script | `/usr/local/bin/entrypoint.sh` |
 | Init system | **tini** |
@@ -7318,7 +7319,8 @@ Every production image MUST satisfy:
 # =============================================================================
 # Build Stage - Compile Go binary
 # =============================================================================
-FROM casjaysdev/go:latest AS builder
+# The build stage runs natively on the runner and cross-compiles: an emulated compiler turns minutes into an hour
+FROM --platform=$BUILDPLATFORM casjaysdev/go:latest AS builder
 
 # Install git and bash (git: required for go mod download; bash: for build scripts)
 RUN apk add --no-cache git bash
@@ -8234,6 +8236,7 @@ Canonical job pattern for `ci.yml` / `release.yml`:
 jobs:
   build:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -37649,6 +37652,7 @@ jobs:
   build:
     # Inherits read-only — no overrides needed
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     ...
 
   release:
@@ -37777,6 +37781,7 @@ concurrency:
 jobs:
   secret-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -37813,6 +37818,7 @@ jobs:
 
   workflow-policy:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Verify all third-party actions are pinned to a 40-char SHA
@@ -37827,6 +37833,7 @@ jobs:
 
   vuln-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -37839,6 +37846,7 @@ jobs:
 
   image-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       # hashFiles() is not valid in a job-level if — checkout first, then gate each step
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -37892,6 +37900,7 @@ Canonical job pattern for `ci.yml` / `release.yml`:
 jobs:
   build:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38151,6 +38160,8 @@ Runs on push and pull requests; security jobs (`secret-scan`, `workflow-policy`,
 
 **Host-runner jobs:** `secret-scan` and `image-scan` run directly on the host runner (`runs-on: ubuntu-26.04`, NO `container:`): the docker-based truffleHog action and the image build need the host Docker daemon, which a job inside the Go container does not have. They install no tool inline either (pinned actions only). `image-scan` has no `needs`: it builds its own image, so the weekly schedule, where `build` is skipped, still runs it.
 
+**A run never wastes build time:** every job sets a time limit (`timeout-minutes`, GitLab `timeout`, Jenkins `timeout`), so a hung step ends the run instead of holding a runner for hours. The cheap gates (format, lint, secret scan, vulnerability check) finish before any long build or publish starts. The Dockerfile build stage runs on `$BUILDPLATFORM` and cross-compiles; a compiler never runs under emulation. On every provider, an image is built for the runner's platform, loaded and checked BEFORE the multi-architecture push, never after it.
+
 ```yaml
 name: CI
 
@@ -38188,6 +38199,7 @@ jobs:
   lint:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38202,6 +38214,7 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38232,6 +38245,7 @@ jobs:
     if: github.event_name != 'schedule'
     needs: [lint, test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38243,6 +38257,7 @@ jobs:
 
   secret-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -38279,6 +38294,7 @@ jobs:
 
   workflow-policy:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Verify all third-party actions are pinned to a 40-char SHA
@@ -38293,6 +38309,7 @@ jobs:
 
   vuln-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38302,6 +38319,7 @@ jobs:
 
   image-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       # hashFiles() is not valid in a job-level if — checkout first, then gate each step
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -38377,6 +38395,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38390,6 +38409,7 @@ jobs:
   build:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38465,6 +38485,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38484,6 +38505,7 @@ jobs:
   release:
     needs: [build, sbom]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write
@@ -38607,6 +38629,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38619,6 +38642,7 @@ jobs:
 
   version:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
@@ -38637,6 +38661,7 @@ jobs:
   build:
     needs: [test, version]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38713,6 +38738,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38732,6 +38758,7 @@ jobs:
   release:
     needs: [build, version, sbom]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write
@@ -38835,6 +38862,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38847,6 +38875,7 @@ jobs:
 
   version:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
@@ -38861,6 +38890,7 @@ jobs:
   build:
     needs: [test, version]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38936,6 +38966,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38955,6 +38986,7 @@ jobs:
   release:
     needs: [build, version, sbom]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write
@@ -39077,6 +39109,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39090,6 +39123,7 @@ jobs:
   build-standard:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     if: github.event_name != 'schedule'
     permissions:
       contents: read
@@ -39162,6 +39196,37 @@ jobs:
 
           echo "tags=$TAGS" >> $GITHUB_OUTPUT
 
+      - name: Build the image for the check
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+            BUILD_EPOCH=${{ env.BUILD_EPOCH }}
+            COMMIT_ID=${{ env.COMMIT_ID }}
+            OFFICIAL_SITE=${{ env.OFFICIAL_SITE }}
+            PROJECT_ORG=${{ github.repository_owner }}
+            PROJECT_NAME=${{ github.event.repository.name }}
+          platforms: linux/amd64
+          load: true
+          tags: local/check:${{ github.run_id }}-build-standard
+
+      - name: Image check (nothing is pushed until this passes)
+        run: |
+          IMAGE="local/check:${{ github.run_id }}-build-standard"
+          N="check-$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+          ok=1
+          for i in $(seq 1 36); do
+            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | tr -d ' \n' | grep -oE '"status":"[a-z]+"' | head -1 | grep -E '"healthy"' >/dev/null; then ok=0; break; fi
+            sleep 5
+          done
+          [ "$ok" -eq 0 ] || docker logs --tail 100 "$N"
+          docker rm -fv "$N" >/dev/null
+          [ "$ok" -eq 0 ]
+
       - name: Build and push (standard)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
@@ -39214,19 +39279,6 @@ jobs:
             manifest:org.opencontainers.image.vcs-type=Git
             manifest:com.github.containers.toolbox=false
 
-      - name: Image check
-        run: |
-          IMAGE="${REGISTRY}/${IMAGE_NAME}:${COMMIT_ID}"
-          N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
-          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
-          ok=1
-          for i in $(seq 1 36); do
-            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
-            sleep 5
-          done
-          docker rm -fv "$N" >/dev/null
-          [ "$ok" -eq 0 ]
-
       - name: Log in to third-party registry
         if: vars.DOCKER_USERNAME != ''
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
@@ -39250,6 +39302,7 @@ jobs:
   build-devel:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (github.ref == 'refs/heads/main')
     permissions:
       contents: read
@@ -39289,6 +39342,37 @@ jobs:
           BUILD_EPOCH="$(date -u +%s)"
           echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
           echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+
+      - name: Build the image for the check
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile.dev
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+            BUILD_EPOCH=${{ env.BUILD_EPOCH }}
+            COMMIT_ID=${{ env.COMMIT_ID }}
+            OFFICIAL_SITE=${{ env.OFFICIAL_SITE }}
+            PROJECT_ORG=${{ github.repository_owner }}
+            PROJECT_NAME=${{ github.event.repository.name }}
+          platforms: linux/amd64
+          load: true
+          tags: local/check:${{ github.run_id }}-build-devel
+
+      - name: Image check (nothing is pushed until this passes)
+        run: |
+          IMAGE="local/check:${{ github.run_id }}-build-devel"
+          N="check-$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+          ok=1
+          for i in $(seq 1 36); do
+            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | tr -d ' \n' | grep -oE '"status":"[a-z]+"' | head -1 | grep -E '"healthy"' >/dev/null; then ok=0; break; fi
+            sleep 5
+          done
+          [ "$ok" -eq 0 ] || docker logs --tail 100 "$N"
+          docker rm -fv "$N" >/dev/null
+          [ "$ok" -eq 0 ]
 
       - name: Build and push (devel)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -39339,19 +39423,6 @@ jobs:
             manifest:org.opencontainers.image.schema-version=${{ env.VERSION }}
             manifest:org.opencontainers.image.vcs-type=Git
             manifest:com.github.containers.toolbox=false
-
-      - name: Image check
-        run: |
-          IMAGE="${REGISTRY}/${IMAGE_NAME}:devel"
-          N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
-          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
-          ok=1
-          for i in $(seq 1 36); do
-            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
-            sleep 5
-          done
-          docker rm -fv "$N" >/dev/null
-          [ "$ok" -eq 0 ]
 
       - name: Log in to third-party registry
         if: vars.DOCKER_USERNAME != ''
@@ -39482,6 +39553,7 @@ jobs:
   lint:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39496,6 +39568,7 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39526,6 +39599,7 @@ jobs:
     if: github.event_name != 'schedule'
     needs: [lint, test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39537,6 +39611,7 @@ jobs:
 
   secret-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -39573,6 +39648,7 @@ jobs:
 
   workflow-policy:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Verify all third-party actions are pinned to a 40-char SHA
@@ -39587,6 +39663,7 @@ jobs:
 
   vuln-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39596,6 +39673,7 @@ jobs:
 
   image-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       # hashFiles() is not valid in a job-level if — checkout first, then gate each step
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -39645,6 +39723,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39658,6 +39737,7 @@ jobs:
   build:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39733,6 +39813,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39752,6 +39833,7 @@ jobs:
   release:
     needs: [build, sbom]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     permissions:
       contents: write
 
@@ -39870,6 +39952,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39882,6 +39965,7 @@ jobs:
 
   version:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
@@ -39900,6 +39984,7 @@ jobs:
   build:
     needs: [test, version]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39976,6 +40061,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39995,6 +40081,7 @@ jobs:
   release:
     needs: [build, version, sbom]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     permissions:
       contents: write
 
@@ -40094,6 +40181,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -40106,6 +40194,7 @@ jobs:
 
   version:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
@@ -40120,6 +40209,7 @@ jobs:
   build:
     needs: [test, version]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -40195,6 +40285,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -40214,6 +40305,7 @@ jobs:
   release:
     needs: [build, version, sbom]
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     permissions:
       contents: write
 
@@ -40311,6 +40403,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -40324,6 +40417,7 @@ jobs:
   build-standard:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     if: github.event_name != 'schedule'
     permissions:
       contents: read
@@ -40411,6 +40505,37 @@ jobs:
 
           echo "tags=$TAGS" >> $GITHUB_OUTPUT
 
+      - name: Build the image for the check
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+            BUILD_EPOCH=${{ env.BUILD_EPOCH }}
+            COMMIT_ID=${{ env.COMMIT_ID }}
+            OFFICIAL_SITE=${{ env.OFFICIAL_SITE }}
+            PROJECT_ORG=${{ github.repository_owner }}
+            PROJECT_NAME=${{ github.event.repository.name }}
+          platforms: linux/amd64
+          load: true
+          tags: local/check:${{ github.run_id }}-build-standard
+
+      - name: Image check (nothing is pushed until this passes)
+        run: |
+          IMAGE="local/check:${{ github.run_id }}-build-standard"
+          N="check-$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+          ok=1
+          for i in $(seq 1 36); do
+            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | tr -d ' \n' | grep -oE '"status":"[a-z]+"' | head -1 | grep -E '"healthy"' >/dev/null; then ok=0; break; fi
+            sleep 5
+          done
+          [ "$ok" -eq 0 ] || docker logs --tail 100 "$N"
+          docker rm -fv "$N" >/dev/null
+          [ "$ok" -eq 0 ]
+
       - name: Build and push (standard)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
@@ -40463,19 +40588,6 @@ jobs:
             manifest:org.opencontainers.image.vcs-type=Git
             manifest:com.github.containers.toolbox=false
 
-      - name: Image check
-        run: |
-          IMAGE="${REGISTRY}/${IMAGE_NAME}:${COMMIT_ID}"
-          N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
-          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
-          ok=1
-          for i in $(seq 1 36); do
-            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
-            sleep 5
-          done
-          docker rm -fv "$N" >/dev/null
-          [ "$ok" -eq 0 ]
-
       - name: Log in to third-party registry
         if: vars.DOCKER_USERNAME != ''
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
@@ -40499,6 +40611,7 @@ jobs:
   build-devel:
     needs: [test]
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (github.ref == 'refs/heads/main')
     permissions:
       contents: read
@@ -40547,6 +40660,37 @@ jobs:
           BUILD_EPOCH="$(date -u +%s)"
           echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
           echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+
+      - name: Build the image for the check
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile.dev
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+            BUILD_EPOCH=${{ env.BUILD_EPOCH }}
+            COMMIT_ID=${{ env.COMMIT_ID }}
+            OFFICIAL_SITE=${{ env.OFFICIAL_SITE }}
+            PROJECT_ORG=${{ github.repository_owner }}
+            PROJECT_NAME=${{ github.event.repository.name }}
+          platforms: linux/amd64
+          load: true
+          tags: local/check:${{ github.run_id }}-build-devel
+
+      - name: Image check (nothing is pushed until this passes)
+        run: |
+          IMAGE="local/check:${{ github.run_id }}-build-devel"
+          N="check-$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
+          ok=1
+          for i in $(seq 1 36); do
+            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | tr -d ' \n' | grep -oE '"status":"[a-z]+"' | head -1 | grep -E '"healthy"' >/dev/null; then ok=0; break; fi
+            sleep 5
+          done
+          [ "$ok" -eq 0 ] || docker logs --tail 100 "$N"
+          docker rm -fv "$N" >/dev/null
+          [ "$ok" -eq 0 ]
 
       - name: Build and push (devel)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -40597,19 +40741,6 @@ jobs:
             manifest:org.opencontainers.image.schema-version=${{ env.VERSION }}
             manifest:org.opencontainers.image.vcs-type=Git
             manifest:com.github.containers.toolbox=false
-
-      - name: Image check
-        run: |
-          IMAGE="${REGISTRY}/${IMAGE_NAME}:devel"
-          N="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
-          docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
-          ok=1
-          for i in $(seq 1 36); do
-            if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | grep '"status":"healthy"' >/dev/null; then ok=0; break; fi
-            sleep 5
-          done
-          docker rm -fv "$N" >/dev/null
-          [ "$ok" -eq 0 ]
 
       - name: Log in to third-party registry
         if: vars.DOCKER_USERNAME != ''
@@ -40708,6 +40839,9 @@ variables:
   GOARCH: amd64
   # Go CI defaults to casjaysdev/go:latest — a docker/Dockerfile.build only for a genuine custom need, and then FROM casjaysdev/go:latest.
   BUILD_IMAGE: "casjaysdev/go:latest"
+
+default:
+  timeout: 45m
 
 stages:
   - lint
@@ -41689,6 +41823,10 @@ All projects MUST have a `Jenkinsfile` in the repository root.
 
 ```groovy
 pipeline {
+    options {
+        timeout(time: 90, unit: 'MINUTES')
+    }
+
     agent none
 
     triggers {
@@ -43060,6 +43198,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -43079,6 +43218,7 @@ jobs:
     needs: build
     if: ${{ vars.DOCS_PAGES == 'true' }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write

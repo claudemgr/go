@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202701010237
+# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202701021556
 
 **Name**: {project_name}
 
@@ -1326,6 +1326,7 @@ Canonical job pattern for `ci.yml` / `release.yml`:
 jobs:
   build:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -2210,6 +2211,8 @@ No hidden telemetry. Any analytics, crash reporting, or update pings must be doc
 
 ## CI/CD Rules
 
+**A run never wastes build time:** every job sets a time limit (`timeout-minutes`, GitLab `timeout`, Jenkins `timeout`), so a hung step ends the run instead of holding a runner for hours. The cheap gates (format, lint, secret scan, vulnerability check) finish before any long build or publish starts.
+
 | Rule | Description |
 |------|-------------|
 | Run history cleanup | After a successful run, the AI has standing permission to delete every older completed failed run and its logs for the same workflow and ref, without asking. If no successful run exists for that workflow/ref, retain failures for diagnosis. Preserve running and successful runs, tags, releases and published artifacts. The provider is the one `git remote get-url origin` names (GitHub, Gitea, Forgejo, GitLab and so on); use existing authenticated access to it only; never add credentials, secrets or permissions. Artifact retention remains separate. |
@@ -2254,6 +2257,7 @@ jobs:
   build:
     # Inherits read-only — no overrides needed
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     ...
 
   release:
@@ -2417,6 +2421,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -2567,6 +2572,7 @@ concurrency:
 jobs:
   secret-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -2600,6 +2606,7 @@ jobs:
 
   workflow-policy:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Verify all third-party actions are pinned to a 40-char SHA
@@ -2653,6 +2660,7 @@ jobs:
 
   vuln-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # step-level gate: hashFiles() is not valid in a job-level if
@@ -2667,6 +2675,7 @@ jobs:
 
   image-scan:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # step-level gates: hashFiles() is not valid in a job-level if
