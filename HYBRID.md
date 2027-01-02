@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701021556
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701021616
 
 **Name**: {project_name}
 
@@ -1281,7 +1281,7 @@ on:
 jobs:
   check-licenses:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -1430,7 +1430,7 @@ Both personas may make outbound network calls to remote services they consume (a
 They use the same compiled `internal`/`src` package tree — not separate client and server products. That one binary contains CLI, TUI, the GUI when declared and the full server. Runtime mode selection (fully specified in PART 4) decides, per-invocation, which persona is active:
 
 - **Interactive start** (a terminal or desktop session is attached) → the binary behaves as the native application: it auto-detects GUI vs. TUI vs. CLI per PART 4's detection rules. A long-running instance also holds `{internal_name}_server.sock` when no instance does, and the holder runs the web UI while `web.enabled` is truthy.
-- **Headless start** (a service manager, or no TTY, no display and no command) → the binary presents no GUI/TUI/CLI session: it holds `{internal_name}_server.sock`, runs the web UI while `web.enabled` is truthy, and shows the status banner/log stream of a long-running service (see Binary-Specific Behavior below). There is no `serve` command; `--server {user|system}` chooses the server (PART 4 → "`--server {user|system}`").
+- **Headless start** (a service manager, or no TTY, no display and no command) → the binary presents no GUI/TUI/CLI session: it holds `{internal_name}_server.sock`, runs the web UI while `web.enabled` is truthy, and shows the status banner/log stream of a long-running service (see Binary-Specific Behavior below). There is no `serve` command; `--server [user|system]` chooses the server (PART 4 → "`--server [user|system]`").
 
 PART 4 owns the authoritative detection priority, override rules (flag > config > env > auto-detect) and exact flag/subcommand names. The web UI is not a separate program or mode to start: it is part of whichever instance holds `{internal_name}_server.sock`, and every surface, the web UI included, reaches the other instances through the sockets.
 
@@ -1531,7 +1531,7 @@ Gate rules:
 - **Server admin is one feature** — the server admin user and the server admin routes are implemented together or not at all. The main server admin account is provisioned through the same token-based setup wizard that provisions the server token (PART 8).
 - **Token auth is the baseline and always present.** Per-system-user `sys_` tokens (PART 8 → "Per-System-User Tokens") are core and map 1:1 to system user accounts. When the project implements server admin, the admin token maps to (authenticates as) the main server admin account — it is not a separate credential with its own identity.
 - **IDEA.md is the only declaration** — no runtime flag, env var, or config key may add a feature block that IDEA.md has not declared in scope, and none may switch an implemented block off.
-- **The gate applies to every passage that names an admin feature**, whether or not the passage repeats the condition: admin routes and pages, the setup wizard and `--maintenance setup` and `setup-token`, the `admin_welcome` e-mail, admin accounts and their addresses, the notification center and the admin banner. Without server admin, operator notices (SSL expiry included) go to the logs and, when SMTP works, to the operator contact address; a test or notice recipient that would be an admin's address is that contact address.
+- **The gate applies to every passage that names an admin feature**, whether or not the passage repeats the condition: admin routes and pages, the setup wizard and `--server --maintenance setup` and `setup-token`, the `admin_welcome` e-mail, admin accounts and their addresses, the notification center and the admin banner. Without server admin, operator notices (SSL expiry included) go to the logs and, when SMTP works, to the operator contact address; a test or notice recipient that would be an admin's address is that contact address.
 - **Conditional routes:** a route table that lists routes of an optional component (the agent, owner-managed resources, server admin) is read with that component's condition: the routes exist, and the route inventory tests expect them, only when IDEA.md declares it.
 
 There is deliberately no application-level multi-user account system, no organizations/teams, no custom-domain hosting, and no clustering in a HYBRID project: HYBRID targets desktop-class applications where the operating system's user accounts ARE the accounts. Identity is always a system user, proven by socket ownership/peer credentials (PART 4 → "Instance Registry & Sockets") or a `sys_` token (PART 8). A project that needs app-level accounts, orgs, or multi-node clustering is a SERVER project, not a HYBRID project.
@@ -2679,7 +2679,7 @@ Before proceeding, confirm you understand:
 **Override priority is:**
 A service manager always runs headless ("Headless"); nothing overrides that. Otherwise:
 
-1. An explicit `--server {user|system}` selects the server persona; the agent is the separate `{project_name}-agent` program (PART 4 → "Agent")
+1. An explicit `--server [user|system]` selects the server persona; the agent is the separate `{project_name}-agent` program (PART 4 → "Agent")
 2. `display.mode` in `cli.yml` (`auto`, `gui` or `tui`; the global file, then the user's; "CLI Display Mode Hierarchy")
 3. automatic detection using the priority above
 
@@ -2749,7 +2749,7 @@ CLI is the **required** fallback and the default for non-interactive work.
 
 ## Reference Detection Logic
 
-Server-persona selection has three inputs: an explicit `--server {user|system}` CLI flag; launch by a detected service manager; or headless detection (no TTY, no display and no command). There is no server-persona environment variable or config key. The separate application mode uses `--mode` / `MODE` or `server.mode` and only selects `production`, `development` or `debug`; it never selects the server persona.
+Server-persona selection has three inputs: an explicit `--server [user|system]` CLI flag; launch by a detected service manager; or headless detection (no TTY, no display and no command). There is no server-persona environment variable or config key. The separate application mode uses `--mode` / `MODE` or `server.mode` and only selects `production`, `development` or `debug`; it never selects the server persona.
 
 ```go
 type UIMode int
@@ -2926,17 +2926,17 @@ ON --service --install:
    │   ├─ Enable service (auto-start on boot)
    │   └─ Start service
    │
-   └─ Otherwise (root included): Install user service
+   └─ Otherwise (never root, which is switched to `system`): Install user service
        ├─ Install user service (systemd --user, launchctl user agent)
        ├─ Enable service
        └─ Start service
 
 **Note:** The server binary handles user/group creation, privilege escalation,
 directory setup, and permissions during NORMAL STARTUP (see Server Startup
-Sequence). `--service --install` runs the same user/group and directory routine first (idempotent: an existing account or directory is left alone), because init scripts that create directories for the service user (OpenRC `checkpath -o`, SysV `chown`) need the account to exist before the first start. The startup routine then finds nothing left to do. A user service (install without `--server system`) creates no account.
+Sequence). `--server --service --install` runs the same user/group and directory routine first (idempotent: an existing account or directory is left alone), because init scripts that create directories for the service user (OpenRC `checkpath -o`, SysV `chown`) need the account to exist before the first start. The startup routine then finds nothing left to do. A user service (install without `--server system`) creates no account.
 ```
 
-**Init system detection (install time).** `--service --install` and the other `--service` commands look at the HOST, not at how this process was started, and pick the FIRST match:
+**Init system detection (install time).** `--server --service --install` and the other `--service` commands look at the HOST, not at how this process was started, and pick the FIRST match:
 
 | Order | Init system | Detected when |
 |-------|-------------|---------------|
@@ -2993,7 +2993,7 @@ ON --service --disable:
 The output blocks in this section are the English default-locale renderings. At runtime, every human-readable heading, description, status label and explanatory phrase in service, maintenance, shell and update help is resolved through the `cli.*` translation keys in PART 26. Command syntax, flags, subcommands, paths, configuration keys and exit codes stay literal.
 
 ```bash
-$ {project_name} --service --help
+$ {project_name} --server --service --help
 Service management commands:
 
 start                                 - Start the service
@@ -3018,7 +3018,7 @@ Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this command can retu
 ## Maintenance Help Output
 
 ```bash
-$ {project_name} --maintenance --help
+$ {project_name} --server --maintenance --help
 Maintenance commands:
 
 backup [file] [--include-ssl] [--include-data]
@@ -3073,13 +3073,13 @@ email test [--to ADDRESS] [--dry-run] - Send a test message (--dry-run sends not
                                         server.operator_token OR root
 
 Examples:
-  {project_name} --maintenance backup
-  {project_name} --maintenance backup /path/to/backup.tar.gz
-  {project_name} --maintenance restore /path/to/backup.tar.gz
-  {project_name} --maintenance update check
-  {project_name} --maintenance update yes
-  {project_name} --maintenance mode development
-  {project_name} --maintenance setup
+  {project_name} --server --maintenance backup
+  {project_name} --server --maintenance backup /path/to/backup.tar.gz
+  {project_name} --server --maintenance restore /path/to/backup.tar.gz
+  {project_name} --server --maintenance update check
+  {project_name} --server --maintenance update yes
+  {project_name} --server --maintenance mode development
+  {project_name} --server --maintenance setup
 
 Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this command can return):
 65  invalid input data              66  input not found
@@ -3301,7 +3301,7 @@ adduser -S -D -H -u {id} -G {internal_name} -h /var/lib/{internal_org}/{internal
 | Drop | root→`{internal_name}` | Broker starts the web server child, which drops privileges |
 | Run | root (broker), `{internal_name}` (web server) | The web server serves requests as the unprivileged user |
 
-**The `{internal_name}` user is created automatically by the binary: by its startup routine, which `--service --install` also runs before the first start.**
+**The `{internal_name}` user is created automatically by the binary: by its startup routine, which `--server --service --install` also runs before the first start.**
 
 macOS uses `dscl` (Directory Service Command Line) to create system users. The user is hidden from login screen and has no shell access.
 
@@ -3551,7 +3551,7 @@ An instance is one running application with its own `{name}.sock`. IDEA.md `## B
 
 - **Single instance:** IDEA.md declares one default name (for example `Default`) and no other name is created; `instance.create` returns an error while it runs.
 - **Many instances:** each instance has its own name. A launch with no name takes the declared default name when no live instance holds it, else a random one.
-- **The model covers the application persona only.** The server persona (`--server {user|system}` or any headless start, "`--server {user|system}`") is always one per scope whatever the model: one system server for the machine, else one per user, the holder of `{internal_name}_server.sock`, serving every instance of either model. It presents no session, so it never counts as the running app: a `--server` or headless start is never handed over or refused because an app instance runs, and a launch of a single-instance app is never handed to it. An interactive instance that holds `{internal_name}_server.sock` is still the app and follows the model.
+- **The model covers the application persona only.** The server persona (`--server [user|system]` or any headless start, "`--server [user|system]`") is always one per scope whatever the model: one system server for the machine, else one per user, the holder of `{internal_name}_server.sock`, serving every instance of either model. It presents no session, so it never counts as the running app: a `--server` or headless start is never handed over or refused because an app instance runs, and a launch of a single-instance app is never handed to it. An interactive instance that holds `{internal_name}_server.sock` is still the app and follows the model.
 
 ### `{internal_name}_server.sock`
 
@@ -3721,7 +3721,7 @@ To reach that user's sockets the holder starts a **relay**: the same binary, run
 | `{project_name} agent list` | The user's machines: name, created, last connected |
 | `{project_name} agent revoke NAME` | Revokes the machine |
 
-A user service runs only while its user has a session. `--service --install` and `enroll` say so: on Linux they check lingering and name `loginctl enable-linger` when it is off; on macOS and Windows the agent runs while the user is logged in, and no password is stored to get around that.
+A user service runs only while its user has a session. `--server --service --install` and `enroll` say so: on Linux they check lingering and name `loginctl enable-linger` when it is off; on macOS and Windows the agent runs while the user is logged in, and no password is stored to get around that.
 
 `agent.yml` keys (the complete list): `app.spec_version` (the version record, "No Migrations"), `server.url` (the central server URL, set at enrollment; `server.*` here always names the REMOTE server) and `name` (the machine name shown centrally, default the host name).
 
@@ -3765,20 +3765,24 @@ An agent's record (`name`, `created_at`, `last_seen_at`) lives with its token ha
 
 ## System Service Mode (Root Service, Single/Dual Port Bind)
 
-The server persona runs in one of two deployment modes, selected by `--server` ("`--server {user|system}`" below); there is no config key for it:
+The server persona runs in one of two deployment modes, selected by `--server` ("`--server [user|system]`" below); there is no config key for it:
 
 | Mode | Who starts it | Network binding | Serves |
 |---|---|---|---|
 | **Per-user mode** (`--server user`) | A user's instance that holds the user `{internal_name}_server.sock` (interactive or user-level service) | That user's own port, on the addresses of `server.address` | Only that user's instances and `sys_` token |
 | **System service mode** (`--server system`) | The system service manager starts the binary as root per PART 22's service rules | ONE shared listener for the whole machine (a single port, or dual ports per PART 14) | Every enrolled system user |
 
-### `--server {user|system}`
+### `--server [user|system]`
 
-`--server` says which server this process runs as or acts on. It never takes a URL. **Everything about running or administering a server belongs under it** (`--service`, `--maintenance`, `--update`, `--status`, `--daemon`, `--pid`, `--port`, `--address`, `--baseurl`, `--mode` and the directory flags, listed under `--server` in `--help`); without `--server` they act as `--server user`. A command without any of these is CLI, TUI or GUI.
+`--server` marks a command as a server command and says which server this process runs as or acts on. It never takes a URL, and its value is optional (default `user`). **Every server command and server flag is given with `--server`**, so the command line shows what is server and what is application: `--service`, `--maintenance`, `--status`, `--daemon`, `--pid`, `--port`, `--address` and `--baseurl` (listed under `--server` in `--help`). Without `--server` each of these is a usage error (exit `2`) that names the `--server` form. `--update`, `--mode`, `--debug` and the directory flags belong to the one binary: they work without `--server`, and with it they apply to the server.
+
+The value follows `--server` (`--server system --service --install`); for a `--service` command it may instead be the last argument (`--server --service --install system`). Two different values are a usage error.
+
+**Root and Administrator have no user server:** a `--server` command run by them with no value or with `user` runs as `system`, and says so on stderr.
 
 | Value | Meaning |
 |---|---|
-| `user` (default) | The invoking user's own configuration, data and directories, root and Administrator included: they are that user |
+| `user` (default) | The invoking user's own configuration, data and directories. Root and Administrator are switched to `system` |
 | `system` | Requires root or Administrator (otherwise exit `77` with the reason on stderr). Uses the system `{config_dir}`, data and log directories of PART 3, holds the system `{internal_name}_server.sock`, and runs the broker and the web server |
 
 **The system scope covers the server only:** `{internal_name}_server.sock`, the socket registry, the token store, the one web server and their own configuration, TLS certificates, logs and state. It never makes users' sockets, instances, data or `cli.yml` system level, and CLI, TUI and GUI stay user level.
@@ -3812,7 +3816,7 @@ Restarting or upgrading the service never ends instances: an instance started th
 | Rule | Detail |
 |---|---|
 | **Account checks** | In System Service Mode the broker checks at every login and before every relay start that the account still exists, that the username still maps to the stored UID or SID, that the account is not expired (Windows: not disabled) and that its login shell is not `nologin` or `false`. A failed check starts nothing, closes that user's relays and is audited; a changed UID or SID also revokes the token. A locked password alone does not fail the check, just as it does not stop an SSH key login |
-| **Escalation** | A local administration command that a person runs in a terminal (for example `--service --install`) may escalate with `sudo`, `doas` and the like, as PART 5 → "Privileged Port Binding (<1024)" describes. The application never escalates from the web UI, an API request, a relay or for an instance, and never stores or logs an operating-system password. Inside an instance, higher privileges come only from the operating system's own tools (`sudo`, `su`, `doas`), whose prompts are ordinary terminal input and output |
+| **Escalation** | A local administration command that a person runs in a terminal (for example `--server --service --install`) may escalate with `sudo`, `doas` and the like, as PART 5 → "Privileged Port Binding (<1024)" describes. The application never escalates from the web UI, an API request, a relay or for an instance, and never stores or logs an operating-system password. Inside an instance, higher privileges come only from the operating system's own tools (`sudo`, `su`, `doas`), whose prompts are ordinary terminal input and output |
 | **Instances are never confined** | Nothing an instance inherits carries a restriction a login shell would not have: no `NoNewPrivileges`, `RestrictSUIDSGID`, `ProtectSystem`, `ProtectHome`, capability bounding set, seccomp filter or namespace on the service unit of the broker, on the relay or on an instance, so those tools keep working. Confinement applies to the web server child only, which starts no instance |
 | **Login environment** | A relay and every instance it creates start with the environment a login would give that user: `HOME`, `USER`, `LOGNAME` and `SHELL` from the account, the platform's login `PATH`, the system locale, `XDG_RUNTIME_DIR` when it exists, and the home directory as working directory. On Unix the instance is started through the account's login shell, so its profile files apply; the arguments are the binary's own fixed ones, never text from the browser |
 
@@ -4428,7 +4432,7 @@ X-Maintenance-Reason: database_connection
 
 **`mode` always reports the configured MODE (`production`/`development`/`debug`) — maintenance is a state carried by `status`, never a mode. HTTP code: `503 Service Unavailable`.**
 
-**Self-healing limit.** Self-healing retries every 30 seconds without limit, a fixed value. A project that states a positive cap on failed attempts in IDEA.md `## Business logic` gets this behaviour: once it is reached retrying stops and the server stays in maintenance mode (writes keep answering `503`; reads keep working only while the database or a usable cache can answer them, and with neither, for example a remote database that is down and no usable cache, only the health endpoints and the narrowly scoped read-only maintenance dashboard (which needs neither the database nor a cache) answer and every other route is `503`). `maintenance.self_healing` in `/server/healthz` then reports `enabled: false`, `exhausted: true` and `next_attempt: null`; the audit log records `server.self_healing_exhausted` (reason, attempts); and one email (when email is configured) says operator action is needed. Its recipient is `contact.admin.email`, a configuration key read from `server.yml` or a drop-in, so it needs neither `users.db` nor any other database; the sender and the public contact addresses are never recipients. When that key is empty and the database is the failed component, no admin address can be read: nothing is sent, the ERROR log and the `server.self_healing_exhausted` audit event say so, and the maintenance dashboard shows the notice. The server leaves maintenance mode only when an operator removes the cause and restarts the service (`--service restart`); a restart also resets the attempt count.
+**Self-healing limit.** Self-healing retries every 30 seconds without limit, a fixed value. A project that states a positive cap on failed attempts in IDEA.md `## Business logic` gets this behaviour: once it is reached retrying stops and the server stays in maintenance mode (writes keep answering `503`; reads keep working only while the database or a usable cache can answer them, and with neither, for example a remote database that is down and no usable cache, only the health endpoints and the narrowly scoped read-only maintenance dashboard (which needs neither the database nor a cache) answer and every other route is `503`). `maintenance.self_healing` in `/server/healthz` then reports `enabled: false`, `exhausted: true` and `next_attempt: null`; the audit log records `server.self_healing_exhausted` (reason, attempts); and one email (when email is configured) says operator action is needed. Its recipient is `contact.admin.email`, a configuration key read from `server.yml` or a drop-in, so it needs neither `users.db` nor any other database; the sender and the public contact addresses are never recipients. When that key is empty and the database is the failed component, no admin address can be read: nothing is sent, the ERROR log and the `server.self_healing_exhausted` audit event say so, and the maintenance dashboard shows the notice. The server leaves maintenance mode only when an operator removes the cause and restarts the service (`--server --service restart`); a restart also resets the attempt count.
 
 ### Recovery (Automatic)
 
@@ -4723,7 +4727,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 
 ## Environment Variables
 
-**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener (the `{PROTO}_PORT` overrides of raw-protocol listeners included), names the host, selects the run mode, shapes terminal output, or is an exact project-specific runtime credential declared in IDEA.md with its owner key, surface and precedence. Such a credential overrides that key only in the declared surface, is never written to a file, and is always masked. These are values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files or the admin panel instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears read-only in the admin panel (when the project implements it) and in `--maintenance config show` with the variable named as its source (a variable that has no configuration key, such as `DATABASE_DIR`, is listed there in its own `environment` group with its name, effective value and source `environment`), except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid_file` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key (PART 2 → "Debug Endpoints"), so neither is stored and neither `--maintenance config show` nor the admin panel lists them. No other variable is read beyond these tables and exact IDEA.md-declared project-specific runtime credentials (there is no generic `{PROJECT_NAME}_*` override, and the agent follows the same rule with its own closed list), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--maintenance config show` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection), `SSH_CLIENT`, `SSH_TTY`, `SSH_CONNECTION`, `MOSH`, `MOSH_IP`, `MOSH_KEY`, `TMUX`, `STY`, `__CFBundleIdentifier` (macOS) and `SESSIONNAME` (Windows) (remote, multiplexer and GUI-session detection), `SHELL` (completion shell detection), the platform base directories `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ProgramData` and `TMPDIR` (default paths) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
+**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener (the `{PROTO}_PORT` overrides of raw-protocol listeners included), names the host, selects the run mode, shapes terminal output, or is an exact project-specific runtime credential declared in IDEA.md with its owner key, surface and precedence. Such a credential overrides that key only in the declared surface, is never written to a file, and is always masked. These are values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files or the admin panel instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears read-only in the admin panel (when the project implements it) and in `--server --maintenance config show` with the variable named as its source (a variable that has no configuration key, such as `DATABASE_DIR`, is listed there in its own `environment` group with its name, effective value and source `environment`), except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid_file` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key (PART 2 → "Debug Endpoints"), so neither is stored and neither `--server --maintenance config show` nor the admin panel lists them. No other variable is read beyond these tables and exact IDEA.md-declared project-specific runtime credentials (there is no generic `{PROJECT_NAME}_*` override, and the agent follows the same rule with its own closed list), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--server --maintenance config show` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection), `SSH_CLIENT`, `SSH_TTY`, `SSH_CONNECTION`, `MOSH`, `MOSH_IP`, `MOSH_KEY`, `TMUX`, `STY`, `__CFBundleIdentifier` (macOS) and `SESSIONNAME` (Windows) (remote, multiplexer and GUI-session detection), `SHELL` (completion shell detection), the platform base directories `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ProgramData` and `TMPDIR` (default paths) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
 
 ### Every-Start Variables
 
@@ -4773,8 +4777,8 @@ The table lists template-defined names. Exact project-specific runtime credentia
 
 | Variable | Read by | Description |
 |----------|---------|-------------|
-| `{PROJECT_NAME}_BACKUP_PASSWORD` | `--maintenance restore` and `--maintenance backup test` | The archive password, for non-interactive use ("Restore Password Handling"); never logged |
-| `{PROJECT_NAME}_BACKUP_PASSWORD_NEW` | `--maintenance restore` | The new scheduled-backup password a restore of an encrypted archive requires ("Restore Password Handling"); never logged |
+| `{PROJECT_NAME}_BACKUP_PASSWORD` | `--server --maintenance restore` and `--server --maintenance backup test` | The archive password, for non-interactive use ("Restore Password Handling"); never logged |
+| `{PROJECT_NAME}_BACKUP_PASSWORD_NEW` | `--server --maintenance restore` | The new scheduled-backup password a restore of an encrypted archive requires ("Restore Password Handling"); never logged |
 | `{PROJECT_NAME}_UPDATE_ATTEMPT` | The re-executed update candidate only | INTERNAL marker, never an operator setting: set only by the elevated updater or startup step 7b on a new binary it executes itself, so that one attempt skips pending-update recovery (a candidate a service manager starts receives the attempt as a file instead) ("Rollback After an Unhealthy Update"); any other value is ignored |
 
 ### Init-Only Variables (First Run Only)
@@ -4812,7 +4816,7 @@ The table lists template-defined names. Exact project-specific runtime credentia
 | Server | Path |
 |--------|------|
 | `--server system` | `/etc/{internal_org}/{internal_name}/server.yml` |
-| `--server user` (default, root included) | `~/.config/{internal_org}/{internal_name}/server/server.yml` |
+| `--server user` (default; root is switched to `system`) | `~/.config/{internal_org}/{internal_name}/server/server.yml` |
 
 ### Configuration Files (`server.yml`, `server.d/`, `secrets.yml`)
 
@@ -4830,7 +4834,7 @@ The table lists template-defined names. Exact project-specific runtime credentia
 | **Permissions** | `server.yml`, `secrets.yml` and every drop-in are ALWAYS `0600`, and `server.d/` is `0700` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at every start, before the first read ("Private path enforcement"). When the mode cannot be changed at all (a read-only mount such as a ConfigMap, or a file the process does not own), a file that group and others cannot access (already `0600`) is used as it is with ONE warning per start naming the path; a file that group or others can read or write and that cannot be fixed (for example a read-only `0644` mount) is not private and stops startup with the error and exit `78` of "Private path enforcement", for `server.yml`, `secrets.yml` and every drop-in alike. A deployment mounts such a file with mode `0600`. At hot reload the same check applies, but the running server never exits for it: the file is rejected as a whole like an unparseable edit (`config.reload_rejected`) and the last good configuration stays |
 | **Early read** | The pre-bind peek opens `server.yml` only after the mode check of startup step 7 (`enforcePrivate`, "Private path enforcement") and reads only `data.dir`, `logging.dir`, `cache.dir` and `backup.dir` (the file layer of the directory precedence, needed at startup step 7 before the staged-update check of step 7b), `update.branch` (read only for the version-format check of step 7b: an absent or invalid value means `stable`), `server.port`, `server.address`, `server.daemonize` and `server.pid_file` plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`; `ssl.enabled` is read only during the full config load. `logging.audit_log.group` (solely for audit-log permissions, PART 8 startup step 8d2) and `logging.audit_log.file` (also checked for safe append during update recovery in startup step 7b; accepted only as the plain filename specified by step 8d2) and the path `ssl.letsencrypt.dns.credentials.DNSUPDATE_TSIG_FILE` (solely for the DNS key file import, step 8d4) are the only separate pre-drop reads, in system mode only; none affects binding or authorizes reading any other setting. User mode loads them with the rest of configuration, ignores a nonempty group with one warning and does not change user-mode permissions. The peek uses the merged `server.yml`/`server.d/` view under the rules above, and changing a bind setting still requires restart (PART 12) |
 | **Backup** | `server.yml`, `server.d/` and `secrets.yml` are included in backups whenever they exist (PART 20 → "Backup Contents") |
-| **Visibility** | The startup log lists each loaded drop-in in order (info level) and names the file that won for every overridden key (debug level). `--maintenance config show` prints the merged configuration with the layer that supplied each key, and the admin panel (when the project implements it) shows that source beside each setting; secret values are always masked |
+| **Visibility** | The startup log lists each loaded drop-in in order (info level) and names the file that won for every overridden key (debug level). `--server --maintenance config show` prints the merged configuration with the layer that supplied each key, and the admin panel (when the project implements it) shows that source beside each setting; secret values are always masked |
 
 Wherever this specification says a setting is set "in `server.yml`", it means that dotted path in the merged configuration, in whichever layer sets it.
 
@@ -5471,15 +5475,15 @@ These values are constants in code, never settings. A key of this name in a conf
 | **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.operator_token`; `security.encryption_key` (with `encryption_key_version: 1`); `metric.prometheus.token`, `metric.grafana.token` and `metric.loki.status_token`; a `contact.{role}.webhooks.{transport}_secret` whenever its webhook URL `contact.{role}.webhooks.{transport}` is set; and a `webhooks.{provider}.secret` (32 random bytes written as 64 lowercase hex characters, plain text in the `0600` file) for each provider IDEA.md names for a one-per-provider inbound receiver ("Inbound webhooks"). A nonempty `server.operator_token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved, never replaced automatically, and the server still starts: operator authentication fails closed and health is `degraded` with `server_token_invalid` in `degraded_reasons`; the log names the key, never the value. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.operator_token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.operator_token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
 | **Cannot be written** | When a required generated value is missing and `secrets.yml` cannot be written, the server never uses a value it did not persist: it starts in `maintenance` status, logs the file and the key name, and generates the value once the file is writable |
 | **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `notify.email.smtp.password`, `db.cache.password`, `builds.egress_proxy_token`, `db.token`, `db.url` and `db.cache.url` with a credential in them, `ssl.letsencrypt.dns.credentials`, `backup.encryption.password`, the webhook URLs and every project-specific credential that someone else issues (the secret of an inbound one-per-provider webhook, `webhooks.{provider}.secret`, is not one: the server issues it and generates it, see "Generated"); remote Loki credentials (`metric.loki.push_token`, `metric.loki.user` and `metric.loki.password`) |
-| **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
-| **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.operator_token`, `security.encryption_key` with its version, and its rotation (`--maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to the database only (never to a file): `server.db` when the primary is SQLite, or the remote primary database when there is one, where the encrypted local mirror then holds a read-only copy refreshed by the sync ("Local SQLite Mirror" → "Secrets while degraded"; the remote copy always wins, and a backup takes the primary's rows, never the mirror's); a rotation of `installation_secret` (`--maintenance secret rotate installation_secret`) updates its row there |
+| **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--server --maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
+| **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.operator_token`, `security.encryption_key` with its version, and its rotation (`--server --maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to the database only (never to a file): `server.db` when the primary is SQLite, or the remote primary database when there is one, where the encrypted local mirror then holds a read-only copy refreshed by the sync ("Local SQLite Mirror" → "Secrets while degraded"; the remote copy always wins, and a backup takes the primary's rows, never the mirror's); a rotation of `installation_secret` (`--server --maintenance secret rotate installation_secret`) updates its row there |
 | **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). At the next start the server moves it to `secrets.yml` (the ONE move between files the server ever makes, "Configuration Files"), where it wins over any other file; the source file is rewritten in place without that key, after a `.bak` copy. A value may also be an environment reference such as `${DB_TOKEN}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same write, so it is never left as plaintext in `server.yml` or a drop-in. The key file path `DNSUPDATE_TSIG_FILE` is the one `ssl.letsencrypt.dns.credentials` entry that is no credential: it is neither moved nor encrypted and stays where the operator put it. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start. **A source the server cannot rewrite** (a symlinked drop-in, "Nested links", or a read-only file) is the exception: the value is read and used from there, is not copied to `secrets.yml`, and ONE `WARN` at each start names the key and the file |
 | **Misplaced secret** | At start, if `server.operator_token` or `security.encryption_key` is found in `server.yml` and `secrets.yml` does not hold it, the server writes `secrets.yml` first (atomic, `0600`, fsynced) and only then rewrites `server.yml` without those keys, so a secret is never in both files and never lost |
 | **Early read** | The early peek (PART 8 startup, steps 7 and 8e) runs only after the mode check of step 7 (`enforcePrivate`) and never opens `secrets.yml`: it reads only `data.dir`, `logging.dir`, `cache.dir` and `backup.dir` at step 7 plus `update.branch` (the channel whose version format step 7b checks; absent or invalid means `stable`), and `server.port`, `server.address`, `server.daemonize` and `server.pid_file`, plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`. The only separate system-mode pre-drop reads are `logging.audit_log.group` and `logging.audit_log.file`, from the merged `server.yml`/`server.d/` view, for audit-log permissions (PART 8 step 8d2), and the one path `ssl.letsencrypt.dns.credentials.DNSUPDATE_TSIG_FILE`, from the same view, for the DNS key file import (PART 8 step 8d4); user mode loads them with the rest of configuration, ignores a nonempty group with one warning, and keeps user-mode permissions |
 | **Permissions** | Always `0600` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start, and a file whose mode cannot be changed follows the read-only rule of the `server.yml` Permissions row |
 | **Reload** | The file watcher watches it with `server.yml`, `server.d/` and `{data_dir}/assets/`; a change re-merges everything under the rules of "Configuration Files" |
 | **Backup** | Included in every backup whenever it exists (PART 20 → "Backup Contents"), so a restore brings back the encryption key and other secrets. `server.operator_token` and `backup.encryption.password` are blanked in the backup copy (PART 20); a restore keeps the target host's own token, or generates one (generated before serving and printed exactly once in the successful restore command output when it has none; subsequent output follows normal first-start redaction rules). Restore of an encrypted archive requires the operator to set a new scheduled-backup password, which is stored encrypted in `secrets.yml` |
-| **Never exposed** | Secret values are never logged, never printed by `--maintenance config show` (shown as `********`), and never returned by any API response (PART 11) |
+| **Never exposed** | Secret values are never logged, never printed by `--server --maintenance config show` (shown as `********`), and never returned by any API response (PART 11) |
 ### Connection Strings (database and cache)
 
 **The database and the cache each accept ONE full connection string, so a container is configured with a single environment variable.** The URL form is complete on its own: scheme, credentials, host, port, name and TLS options.
@@ -5516,12 +5520,12 @@ These values are constants in code, never settings. A key of this name in a conf
 |------|----------|
 | **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the admin panel, the CLI or the files. At any time a saved `url` wins over the separate fields (the cache's `host`, `port`, `user`, `password` and `db`), which are then ignored; the database `token` always applies, because a libSQL URL never carries it ("libSQL token in a URL") |
 | **Driver** | The scheme (or a native connection string's own form) selects the driver ("Accepted forms"). When `DB_TYPE` disagrees with it, the connection string wins, with one warning |
-| **Not accepted** | ADO.NET or key-value strings (`Server=...;Password=...`, `host=... user=...`) and `jdbc:` URLs. The server reports one error that names the key and says "use the URL form", never the value. The "Invalid → default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `db.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--service restart` or the admin restart action triggers; the running process never swaps its active database. Self-healing ("Maintenance Mode") only reconnects to the connection the process started with, during an outage or otherwise; no recovery path applies a changed URL to a running server, so the restart rule has no exception. It is the one configuration value with no default substitute, and it never stops startup |
+| **Not accepted** | ADO.NET or key-value strings (`Server=...;Password=...`, `host=... user=...`) and `jdbc:` URLs. The server reports one error that names the key and says "use the URL form", never the value. The "Invalid → default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `db.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--server --service restart` or the admin restart action triggers; the running process never swaps its active database. Self-healing ("Maintenance Mode") only reconnects to the connection the process started with, during an outage or otherwise; no recovery path applies a changed URL to a running server, so the restart rule has no exception. It is the one configuration value with no default substitute, and it never stops startup |
 | **Encoding** | The user does NOT have to encode a password. The userinfo ends at the LAST `@` before the host (a host name cannot contain `@`), and the user name is split from the password at the FIRST `:`, so a password may hold `@`, `:`, `/`, `?`, `#`, `[`, `]` and spaces as typed. A valid `%XX` is read as already encoded and decoded; a `%` that is not followed by two hex digits is a literal. A password that literally contains something like `%41` is ambiguous: put it in the separate `password` field (cache) or `token` field (database), raw value, or write the percent sign as `%25`. Query values are left as written. The server never rewrites a URL it was given, with the one libSQL exception of "Query options"; a URL it builds itself (for example from the setup wizard fields) is percent-encoded per RFC 3986. In a Docker Compose file a `$` in the value must be written `$$` (Compose's own rule) |
 | **Password only** | A cache URL may carry only a password: `valkey://:{password}@host:6379/0` (empty user name), or `valkey://{password}@host:6379/0` (no colon: the whole userinfo is the password) |
 | **Query options** | Driver options in the query (`tls` for the cache, ...) are read and passed to the driver (libSQL is the exception: its driver accepts NO query option, so a token in the query, `authToken`, `auth_token` or `jwt`, is moved to the `token` key, "libSQL token in a URL", and any other parameter is removed with one warning that names it); the TLS ones are mapped as in "TLS" below. An option in the URL wins over the matching separate field |
 | **Credentials** | A URL that carries a password or a token (in the userinfo, or as a `password`, `pwd`, `token` or `authToken` query value) is a secret: it lives in `secrets.yml` under the same key (`db.url`, `db.cache.url`) and the server moves it there from `server.yml` or a drop-in at the next start ("Secrets File"). A URL with no credential (`valkey://cache:6379`) stays in `server.yml` |
-| **Never shown** | Logs, `--maintenance config show` output, the admin panel and error messages show only the redacted form `scheme://user:********@host:port/name?authToken=********`. The full URL is never logged, never returned by an API and never part of a health response (PART 11) |
+| **Never shown** | Logs, `--server --maintenance config show` output, the admin panel and error messages show only the redacted form `scheme://user:********@host:port/name?authToken=********`. The full URL is never logged, never returned by an API and never part of a health response (PART 11) |
 | **Backup** | A backup holds the URL (and so its credential) through `secrets.yml` and `server.yml`, and the TLS files named by the three cache file keys, even without `--include-ssl` (PART 20 → "Backup Contents"). The seeded connection is saved at first run, so it is part of every later backup |
 | **References** | `${NAME}` and `${NAME:-default}` inside any string value are replaced from the environment after the files are merged and are never written back. `url: ${DATABASE_URL}` therefore keeps the URL tied to the environment on every start, which `DATABASE_URL` alone does not do (it is init-only, read on the first run only). An unset name without a default becomes an empty string. A reference is read at every load, so it keeps a value tied to the environment |
 
@@ -5679,7 +5683,7 @@ ENTRYPOINT [ "tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh" ]
 
 ```bash
 # No sudo - runs as current user
-{project_name} --port 8080
+{project_name} --server --port 8080
 
 # Port must be >= 1024 (unprivileged)
 # Paths use user directories (~/.config/, ~/.local/, etc.)
@@ -5916,7 +5920,7 @@ ENTRYPOINT [ "tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh" ]
 
    Port 80 requires elevated privileges. Options:
      1. Install as service (requires admin): sudo {project_name} --server system --service --install
-     2. Use high port (no admin needed): {project_name} --port 8080
+     2. Use high port (no admin needed): {project_name} --server --port 8080
    ```
 
 #### Commands Requiring Escalation
@@ -5932,30 +5936,30 @@ ENTRYPOINT [ "tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh" ]
 | Command/Flag | Escalation? | How Binary Determines | Fallback |
 |--------------|:-----------:|----------------------|----------|
 | `--server system --service --install` (without `--server system` the install is a user service and nothing is checked) | ⚠️ Check | Running as root/admin? | None (fails with the error of item 6) |
-| `--service --uninstall` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
-| `--service --disable` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
-| `--service start` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
-| `--service stop` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
-| `--service restart` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
-| `--service reload` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
-| `--status`, `--service --help` | ❌ No | N/A - read-only | N/A |
+| `--server --service --uninstall` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
+| `--server --service --disable` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
+| `--server --service start` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
+| `--server --service stop` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
+| `--server --service restart` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
+| `--server --service reload` | ⚠️ Check | Is `--server system` given? | With it: none (fails with the error of item 6); without it the user service, no escalation |
+| `--status`, `--server --service --help` | ❌ No | N/A - read-only | N/A |
 | `--port <1024` | ⚠️ Check | `isElevated()`? | Random >= 1024 |
-| `--maintenance backup` | ❌ No | Can write to backup dir? (already owned) | N/A |
-| `--maintenance restore` | 🔐 Auth | Requires `server.operator_token` OR root OR an empty database ("Empty database") | N/A |
-| `--maintenance update` | ⚠️ Check | Can write to binary path? | None (error) |
-| `--maintenance setup` | 🔐 Auth | First-run initialization; installed server requires root + typed recovery-scope confirmation; the command never reads a recovery token (the token is entered only in the browser form or the API) | N/A |
-| `--maintenance setup-token` | 🔐 Root + interactive TTY | Rotate a pending first-run token: atomically replace its SHA-256 hash (invalidating the prior token immediately), then print the new plaintext token once to the TTY; refuse non-TTY output and refuse after setup completes | N/A |
-| `--maintenance mode` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
-| `--maintenance pgp <action>` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
-| `--maintenance secret rotate <name>` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
-| `--maintenance config show` | ❌ No | Read-only; secret values masked | N/A |
-| `--maintenance token list` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
-| `--maintenance token revoke <prefix>` | 🔐 Auth | Requires `server.operator_token` OR root, plus typed confirmation | N/A |
-| `--maintenance data <export\|delete> (--user <username> \| --owner <owner-id-or-primary-prefix>)` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
-| `--maintenance compliance report` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
-| `--maintenance email test [--to ADDRESS] [--dry-run]` | 🔐 Auth | Requires `server.operator_token` OR root (`--dry-run` sends nothing) | N/A |
-| `--maintenance scheduler list`, `show <id>`, `history <id>` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
-| `--maintenance scheduler run <id>`, `enable <id>`, `disable <id>` | 🔐 Auth | Requires `server.operator_token` OR root; each run, enable and disable is audited | N/A |
+| `--server --maintenance backup` | ❌ No | Can write to backup dir? (already owned) | N/A |
+| `--server --maintenance restore` | 🔐 Auth | Requires `server.operator_token` OR root OR an empty database ("Empty database") | N/A |
+| `--server --maintenance update` | ⚠️ Check | Can write to binary path? | None (error) |
+| `--server --maintenance setup` | 🔐 Auth | First-run initialization; installed server requires root + typed recovery-scope confirmation; the command never reads a recovery token (the token is entered only in the browser form or the API) | N/A |
+| `--server --maintenance setup-token` | 🔐 Root + interactive TTY | Rotate a pending first-run token: atomically replace its SHA-256 hash (invalidating the prior token immediately), then print the new plaintext token once to the TTY; refuse non-TTY output and refuse after setup completes | N/A |
+| `--server --maintenance mode` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
+| `--server --maintenance pgp <action>` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
+| `--server --maintenance secret rotate <name>` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
+| `--server --maintenance config show` | ❌ No | Read-only; secret values masked | N/A |
+| `--server --maintenance token list` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
+| `--server --maintenance token revoke <prefix>` | 🔐 Auth | Requires `server.operator_token` OR root, plus typed confirmation | N/A |
+| `--server --maintenance data <export\|delete> (--user <username> \| --owner <owner-id-or-primary-prefix>)` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
+| `--server --maintenance compliance report` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
+| `--server --maintenance email test [--to ADDRESS] [--dry-run]` | 🔐 Auth | Requires `server.operator_token` OR root (`--dry-run` sends nothing) | N/A |
+| `--server --maintenance scheduler list`, `show <id>`, `history <id>` | 🔐 Auth | Requires `server.operator_token` OR root | N/A |
+| `--server --maintenance scheduler run <id>`, `enable <id>`, `disable <id>` | 🔐 Auth | Requires `server.operator_token` OR root; each run, enable and disable is audited | N/A |
 | (normal start) | ❌ No | Adapts paths to current user | N/A |
 
 **Key insight:** After service install, the `{internal_name}` user owns all data directories. However, sensitive operations require AUTHORIZATION, not just file access.
@@ -5966,20 +5970,20 @@ ENTRYPOINT [ "tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh" ]
 
 | Operation | Danger | Authorization Required |
 |-----------|--------|----------------------|
-| `--maintenance setup` | Initializes first-run state or recovers selected admin credentials; never resets existing configuration | First-run only OR root with typed confirmation |
-| `--maintenance setup-token` | Rotates the pending first-run token and discloses the replacement once | Root plus interactive TTY; atomically replaces the stored hash before disclosure; refuses non-TTY output and after setup completes; plaintext is never logged or persisted |
-| `--maintenance restore` | Overwrites ALL data | `server.operator_token` OR root OR empty database |
-| `--maintenance mode` | Changes server behavior | `server.operator_token` OR root |
-| `--maintenance pgp export private` / `import` / `delete` | Exposes, replaces, or destroys the security private key | `server.operator_token` OR root + typed confirmation |
-| `--maintenance secret rotate installation_secret` / `encryption_key` | Rotates a root secret or the at-rest encryption key | `server.operator_token` OR root + typed confirmation |
-| `--maintenance token revoke <prefix>` | Revokes one linked token, or deletes the entire owner when the prefix identifies its primary token | `server.operator_token` OR root + typed confirmation (the operator types the prefix or owner id; `--yes` skips the prompt for scripts) |
+| `--server --maintenance setup` | Initializes first-run state or recovers selected admin credentials; never resets existing configuration | First-run only OR root with typed confirmation |
+| `--server --maintenance setup-token` | Rotates the pending first-run token and discloses the replacement once | Root plus interactive TTY; atomically replaces the stored hash before disclosure; refuses non-TTY output and after setup completes; plaintext is never logged or persisted |
+| `--server --maintenance restore` | Overwrites ALL data | `server.operator_token` OR root OR empty database |
+| `--server --maintenance mode` | Changes server behavior | `server.operator_token` OR root |
+| `--server --maintenance pgp export private` / `import` / `delete` | Exposes, replaces, or destroys the security private key | `server.operator_token` OR root + typed confirmation |
+| `--server --maintenance secret rotate installation_secret` / `encryption_key` | Rotates a root secret or the at-rest encryption key | `server.operator_token` OR root + typed confirmation |
+| `--server --maintenance token revoke <prefix>` | Revokes one linked token, or deletes the entire owner when the prefix identifies its primary token | `server.operator_token` OR root + typed confirmation (the operator types the prefix or owner id; `--yes` skips the prompt for scripts) |
 
-**Empty database (the `--maintenance restore` exception):** the database counts as empty when it holds no account, token or project resource rows, or does not exist yet. Rows the server creates by itself never count: the schema version record, bookkeeping of generated secrets, reserved system rows, rate-limit counters and the `audit_log` mirror. A database with any other row is not empty, and `--maintenance restore` then needs the operator token, an administrator or root.
+**Empty database (the `--server --maintenance restore` exception):** the database counts as empty when it holds no account, token or project resource rows, or does not exist yet. Rows the server creates by itself never count: the schema version record, bookkeeping of generated secrets, reserved system rows, rate-limit counters and the `audit_log` mirror. A database with any other row is not empty, and `--server --maintenance restore` then needs the operator token, an administrator or root.
 
-**Setup authorization flow:** `--maintenance setup` initializes only missing first-run state. On an installed server, root must confirm the requested admin-recovery scope; only the selected primary-admin credential or, as a separate explicit recovery action, its MFA state may change, with an audit event. The MFA reset is a direct, root-only action of this command: it writes no marker and issues no token, clears only the primary admin's second-factor enrollments and recovery keys in one transaction, and then appends the audit event `admin.mfa_recovered` to `audit.log`; after a crash, running it again is safe (it clears nothing more and appends the event). The command never resets existing `server.yml`, `server.d/`, `secrets.yml` or keys, database rows, resources, accounts, or unrelated tokens. Configuration re-setup requires a separately named command with its own destructive scope and confirmation; `setup` is not that command.
+**Setup authorization flow:** `--server --maintenance setup` initializes only missing first-run state. On an installed server, root must confirm the requested admin-recovery scope; only the selected primary-admin credential or, as a separate explicit recovery action, its MFA state may change, with an audit event. The MFA reset is a direct, root-only action of this command: it writes no marker and issues no token, clears only the primary admin's second-factor enrollments and recovery keys in one transaction, and then appends the audit event `admin.mfa_recovered` to `audit.log`; after a crash, running it again is safe (it clears nothing more and appends the event). The command never resets existing `server.yml`, `server.d/`, `secrets.yml` or keys, database rows, resources, accounts, or unrelated tokens. Configuration re-setup requires a separately named command with its own destructive scope and confirmation; `setup` is not that command.
 
 ```
-User runs: {project_name} --maintenance setup
+User runs: {project_name} --server --maintenance setup
 
 Binary checks:
 ├─ Is first-run setup state missing?
@@ -5996,7 +6000,7 @@ Binary checks:
 **Restore authorization flow:**
 
 ```
-User runs: {project_name} --maintenance restore backup.tar.gz
+User runs: {project_name} --server --maintenance restore backup.tar.gz
 
 Binary checks:
 ├─ Is the database empty ("Empty database": no account, token or project resource rows)?
@@ -6013,12 +6017,12 @@ Binary checks:
     Run as root or provide the operator token."
 ```
 
-**`--maintenance mode <production|development|debug>`** changes the CONFIGURED app mode, never the maintenance state (maintenance is a `status`, not a mode): it writes `server.mode` in `server.yml` and a running server applies it at its next restart, which the command says. A missing or unknown value is a usage error (exit `2`).
+**`--server --maintenance mode <production|development|debug>`** changes the CONFIGURED app mode, never the maintenance state (maintenance is a `status`, not a mode): it writes `server.mode` in `server.yml` and a running server applies it at its next restart, which the command says. A missing or unknown value is a usage error (exit `2`).
 
 **Mode change authorization flow:**
 
 ```
-User runs: {project_name} --maintenance mode development
+User runs: {project_name} --server --maintenance mode development
 
 Binary checks:
 ├─ Is user root?
@@ -6142,7 +6146,7 @@ Binary checks:
 **Port fallback behavior:**
 
 ```
-User runs: {project_name} --port 80
+User runs: {project_name} --server --port 80
 
 Binary checks:
 ├─ Already root/admin? → Bind port 80, proceed
@@ -6227,14 +6231,14 @@ chmod 755 /var/log/{internal_org}/{internal_name}/
 | **Auto-start** | On boot | On user login |
 | **Service file** | `/etc/systemd/system/` | `~/.config/systemd/user/` |
 
-**User service per platform** (`--service --install` without `--server system` installs exactly this, root included; it is never an error):
+**User service per platform** (`--server --service --install` without `--server system` installs exactly this, root included; it is never an error):
 
 | Platform | User service | File or entry |
 |----------|--------------|---------------|
 | Linux with systemd | `systemd --user` unit | `~/.config/systemd/user/{internal_name}.service` |
 | macOS | launchd LaunchAgent (loaded at user login) | `~/Library/LaunchAgents/{plist_name}.plist` |
 | Windows | Task Scheduler task that runs at the user's logon (no admin rights needed; used only to start the server, never to schedule application tasks) | task `{internal_name}` created with `schtasks /Create /SC ONLOGON` |
-| Linux with OpenRC, runit, s6 or SysVinit, and BSD | No per-user service manager exists: nothing is installed, the command prints that no user service is available on this platform and how to start the server (`{project_name} --daemon`, or ask an administrator to install the system service), and exits `0` |
+| Linux with OpenRC, runit, s6 or SysVinit, and BSD | No per-user service manager exists: nothing is installed, the command prints that no user service is available on this platform and how to start the server (`{project_name} --server --daemon`, or ask an administrator to install the system service), and exits `0` |
 
 A user service always runs with the per-user paths of "User (non-privileged)" for its platform (on Windows `%AppData%` and `%LocalAppData%`, never `%ProgramData%`), so its writable-path validation passes without elevation.
 
@@ -7046,7 +7050,7 @@ make release
 
 **The only exception: release builds.** Release binaries are always built *fresh* — never copied from `binaries/` by hand — then stripped (debug symbols removed) and published directly (GitHub Releases, registry, etc.). This happens either through the CI/CD release pipeline or through the local `make release` target (see PART 6 → "`make release`"); both build from source rather than copying an existing artifact.
 
-**Operator-side install (the fourth exception).** `--service --install` (PART 4) and the packages and installers (PART 22) place the binary at the service path (`/usr/local/bin/{project_name}`) on the machine that will run it. That is the operator's action on their own system: AI sessions and development workflows never run it on the development machine, and the rules above stay in force there.
+**Operator-side install (the fourth exception).** `--server --service --install` (PART 4) and the packages and installers (PART 22) place the binary at the service path (`/usr/local/bin/{project_name}`) on the machine that will run it. That is the operator's action on their own system: AI sessions and development workflows never run it on the development machine, and the rules above stay in force there.
 
 ## Release Artifacts
 
@@ -8236,7 +8240,7 @@ Canonical job pattern for `ci.yml` / `release.yml`:
 jobs:
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -8533,7 +8537,7 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 | `69` | `EX_UNAVAILABLE` | A service or capability the command needs is unavailable | server unreachable, a port that cannot be bound, a required tool or hypervisor that is missing |
 | `74` | `EX_IOERR` | I/O error on a file or device | disk full, unreadable database file, a failed write of the output the command was asked to produce (a closed pipe or a full disk on stdout: one line on stderr, `Error: cannot write to standard output: {reason}`, then `74`; a command never ends silently with `0` after losing output) |
 | `75` | `EX_TEMPFAIL` | Temporary failure; a retry or a restart will help | a staged update waiting for the privileged restart |
-| `77` | `EX_NOPERM` | Permission denied or authentication failed | an invalid token, or a `--service` action on a system service by a caller who is not root (a non-root `--service --install` without `--server system` is not an error: it installs a user service, PART 22) |
+| `77` | `EX_NOPERM` | Permission denied or authentication failed | an invalid token, or a `--service` action on a system service by a caller who is not root (a non-root `--server --service --install` without `--server system` is not an error: it installs a user service, PART 22) |
 | `78` | `EX_CONFIG` | Configuration is invalid or missing | a configuration the process cannot run with at all: a configuration directory that cannot be read or created, or a private path that is neither private nor fixable; an invalid value or a file that cannot be parsed is never fatal (an invalid key falls through to the next lower layer, finally its default, and an unparseable file keeps its last good copy; "Invalid → default"), so a bad `server.yml` never stops startup |
 
 | Rule | Requirement |
@@ -8541,7 +8545,7 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 | **Most specific code** | A command returns the most specific code above; `1` is the fallback. `64` (`EX_USAGE`) is not used: `2` is the usage code |
 | **Reserved** | `126` (found but not executable), `127` (not found) and `128+n` (killed by signal `n`, for example `130` Ctrl+C and `143` SIGTERM) belong to the shell; a program never returns them on purpose |
 | **Container health** | `--status` returns only `0` or `1`: Docker's `HEALTHCHECK` defines exactly `0` healthy and `1` unhealthy, and reserves `2` |
-| **Documented** | `--help` lists every code above `2` that the command can return, in an `Exit Codes` block that is the last thing its help text prints (a closing line such as the `Run '...' --help` pointer or the `Shells:` note comes before the block, never after it; a command that can return no code above `2` prints no block, and a command that prints data, such as `--shell completions` and `--shell init`, lists `74` because its stdout can fail), as the sample outputs of "Server --help Output" show: the top-level `--help` of a binary lists the codes of the whole binary, and a command's own `--help` (`--maintenance --help`, `--service --help`) lists the codes of that command |
+| **Documented** | `--help` lists every code above `2` that the command can return, in an `Exit Codes` block that is the last thing its help text prints (a closing line such as the `Run '...' --help` pointer or the `Shells:` note comes before the block, never after it; a command that can return no code above `2` prints no block, and a command that prints data, such as `--shell completions` and `--shell init`, lists `74` because its stdout can fail), as the sample outputs of "Server --help Output" show: the top-level `--help` of a binary lists the codes of the whole binary, and a command's own `--help` (`--server --maintenance --help`, `--server --service --help`) lists the codes of that command |
 | **Init scripts** | SysV and OpenRC init scripts follow the LSB action codes: `status` returns `0` running and `3` not running, and an unknown action prints the usage to stderr and returns `2` |
 | **Scripts** | `0` every check passed; `1` one or more checks failed (the script runs every check, then exits `1` and names the count: a failure is never only printed); `2` usage; `69` the script cannot run here (no Docker, Incus, hypervisor or `/dev/kvm`), with the reason on stderr |
 | **SKIP** | One check that cannot run in this environment (for example no outbound network) prints `SKIP: {reason}` on stderr and does not fail; the opt-in `REQUIRE_*=1` variable of that check turns the skip into a failure. A whole script that cannot run at all exits `69`, never `0` |
@@ -8632,24 +8636,24 @@ terminal:
 **Testing:**
 ```bash
 # Colors and emojis enabled (default)
-{project_name} --status
+{project_name} --server --status
 
 # NO_COLOR: no color and no emojis, and nothing overrides it
-NO_COLOR=1 {project_name} --status
-NO_COLOR=1 {project_name} --status --color=on
+NO_COLOR=1 {project_name} --server --status
+NO_COLOR=1 {project_name} --server --status --color=on
 
 # Colors forced off (explicit; any falsey value, either syntax)
-{project_name} --status --color=off
-{project_name} --status --color 0
+{project_name} --server --status --color=off
+{project_name} --server --status --color 0
 
 # Verify no escape codes or emojis in output
 # No ^[ sequences
-NO_COLOR=1 {project_name} --status --color=on | cat -v
+NO_COLOR=1 {project_name} --server --status --color=on | cat -v
 # Should find nothing
-NO_COLOR=1 {project_name} --status | grep -E '✅|❌|⚠️|🚀'
+NO_COLOR=1 {project_name} --server --status | grep -E '✅|❌|⚠️|🚀'
 ```
 
-**THESE TOP-LEVEL SERVER COMMANDS CANNOT BE CHANGED. This is the complete top-level set:** a project never adds, renames or removes a top-level flag (the commands and global flags `IDEA.md` declares under "Project Commands" are the one addition), and an unlisted flag (for example `--header`) is not allowed. **Modifiers** belong to the command they modify and do not extend the top-level set: `--include-ssl` and `--include-data` modify `--maintenance backup` (PART 20), and `--maintenance`, `--service` and `--update` take the subcommands and options shown in their own `--help`.
+**THESE TOP-LEVEL SERVER COMMANDS CANNOT BE CHANGED. This is the complete top-level set:** a project never adds, renames or removes a top-level flag (the commands and global flags `IDEA.md` declares under "Project Commands" are the one addition), and an unlisted flag (for example `--header`) is not allowed. **Modifiers** belong to the command they modify and do not extend the top-level set: `--include-ssl` and `--include-data` modify `--server --maintenance backup` (PART 20), and `--maintenance`, `--service` and `--update` take the subcommands and options shown in their own `--help`.
 
 ## Server Binary Commands
 
@@ -8663,7 +8667,7 @@ NO_COLOR=1 {project_name} --status | grep -E '✅|❌|⚠️|🚀'
 # Print shell init for eval (auto-detect if SHELL omitted)
 --shell init [SHELL]
 # Server to run or act on (default: user)
---server {user|system}
+--server [user|system]
 # Maintenance operations
 --maintenance CMD
 # Set application mode
@@ -8725,7 +8729,7 @@ Shell Integration:
 --shell --help                         - Show shell help
 
 Server Configuration:
---server {user|system}                 - Server to run or act on; server flags and commands go here (default: user)
+--server [user|system]                 - Server command: every server flag and command needs it (default: user)
 --mode {production|development|debug}  - Application mode (default: production)
 --config DIR                           - Config directory
 --data DIR                             - Data directory
@@ -8746,7 +8750,7 @@ Service Management:
 --maintenance CMD                      - Maintenance operations (run --maintenance --help for details)
 --update [CMD]                         - Check/perform updates; branch changes the server channel
 
-Run '{project_name} <flag> --help' (for example `--service --help`) for detailed help on any command flag.
+Run '{project_name} <flag> --help' (for example `--server --service --help`) for detailed help on any command flag.
 
 Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can return):
 65  invalid input data              66  input not found
@@ -8770,7 +8774,7 @@ Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can retur
 
 **Note:** `--backup` prefers the system backup dir if writable. Fallback is mode-aware: system mode (`--server system`) falls back to `{data_dir}/backup/` — never a `$HOME`-derived path; user mode falls back to the user dir. See `GetBackupDir()` in PART 8. That choice is the primary `{backup_dir}`; when it is unavailable later, backups go to `{data_dir}/backup/` and are synced back ("Backup Directory Fallback", PART 20).
 
-**Directory mode is locked at process start.** System vs user paths are decided ONCE from `--server system|user` at startup (a root `--server user` is user mode), before any privilege drop, and cached for the process lifetime. Never resolve `~` or `$HOME` after the privilege drop — the service account's HOME points at `{data_dir}` (e.g. `/var/lib/{internal_org}/{internal_name}`), so a late `$HOME` lookup nests user-style paths like `.local/share/Backups/` inside the system data dir.
+**Directory mode is locked at process start.** System vs user paths are decided ONCE from `--server system|user` at startup (root and Administrator are switched to `system`, never user mode), before any privilege drop, and cached for the process lifetime. Never resolve `~` or `$HOME` after the privilege drop — the service account's HOME points at `{data_dir}` (e.g. `/var/lib/{internal_org}/{internal_name}`), so a late `$HOME` lookup nests user-style paths like `.local/share/Backups/` inside the system data dir.
 
 ### Startup Never Fails (Degrade, Never Exit)
 
@@ -8828,7 +8832,7 @@ PHASE 2: Handle service commands (NO startup)
    ├─ --service start     → start via init system, exit
    ├─ --service stop      → stop via init system, exit
    ├─ --service restart   → restart via init system, exit
-   ├─ --service reload    → reload the service manager's configuration ("`--service reload`" table), exit
+   ├─ --service reload    → reload the service manager's configuration ("`--server --service reload`" table), exit
    ├─ --service --install → install service file, enable, start, exit
    ├─ --service --disable → stop, disable, exit
    └─ --service --uninstall → stop, disable, remove all, exit
@@ -8894,7 +8898,7 @@ PHASE 5: Server startup (actual server start)
       ├─ {db_dir}/ (when it is not already under {data_dir})
       ├─ /var/run/{internal_org}/{internal_name}/ (the per-service PID directory, owned by {internal_name}:{internal_name})
       ├─ The broker state directory and the system socket directory, both owned by root ("`{internal_name}_server.sock`")
-      └─ Service definition: only when one was installed (`--service --install`), regenerate it and rewrite it only when it differs from what this binary generates, then reload the service manager's configuration (never a restart; launchd has no reload that leaves a running job alone, since `launchctl unload`/`bootout` stops it, so on launchd the rewritten plist is only written and takes effect at the next service start, and the binary calls no `launchctl` here); a missing one is never installed here. Operator customizations belong in the service manager's override mechanism (a systemd drop-in, for example), which is never touched
+      └─ Service definition: only when one was installed (`--server --service --install`), regenerate it and rewrite it only when it differs from what this binary generates, then reload the service manager's configuration (never a restart; launchd has no reload that leaves a running job alone, since `launchctl unload`/`bootout` stops it, so on launchd the rewritten plist is only written and takes effect at the next service start, and the binary calls no `launchctl` here); a missing one is never installed here. Operator customizations belong in the service manager's override mechanism (a systemd drop-in, for example), which is never touched
    c. Set ownership (every start, recursive; only an entry whose owner differs is changed, so a repeated start is cheap; a symlinked app path is repaired at its target and a symlink found inside a tree is never followed, "Symlinked App Paths"): chown -R {internal_name}:{internal_name} on every dir above EXCEPT {backup_dir} and the two root-owned broker directories of step 8b. {backup_dir} gets only the directory itself chowned, never recursively: it is often a NAS or another mount holding many archives, where a recursive chown is slow and fails under root squash. A chown refused on {backup_dir} is a WARN, not a startup failure; step 8j decides whether the service user can use it
    d. Set permissions (every start, recursive; only an entry whose mode differs is changed): the modes of "Directory Validation Rules", private paths included.
    d2. For system-mode audit permissions only, read just `logging.audit_log.group` and `logging.audit_log.file` from the merged `server.yml`/`server.d/` configuration while still root. This is a narrow early-peek exception; do not parse or validate any other logging or configuration key. `filename` is accepted only as a plain file name (1-64 characters of letters, digits, `.`, `_` and `-`, starting with a letter or digit, never a path); any other value is treated as the default `audit.log` and reported by the normal full load. A missing or malformed group is treated as unset and reported by the normal full load; an unknown group logs one warning and is treated as unset.
@@ -8913,7 +8917,7 @@ PHASE 5: Server startup (actual server start)
       ├─ No env var? → EARLY CONFIG PEEK: read ONLY `server.port`, `server.address`, `server.daemonize` and `server.pid_file` (plus every raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`, with the `{PROTO}_PORT` override) from the merged view of {config_dir}/server.yml and the ordered {config_dir}/server.d/* drop-ins (same file selection, order, replace-whole-value and fall-through rules as PART 5 → "Configuration Files"; read-only, as root, after the step 8d permission fix; no other bind-selection key is read or validated here; the separate system-mode permission-only read of `logging.audit_log.group` and `logging.audit_log.file` occurs at step 8d2 and the one DNS key file path read at step 8d4, and neither affects binding, and a file that does not parse is skipped for these three keys, its error is reported by the full load at step 13)
       └─ No file, or no `server.port` in it? → the default for the context: port `80` in an application container (it starts as root, so step 8f binds it before the drop), otherwise a random port in 64000-64999 (a system container or any host; single, HTTP); step 13 writes it to the new config
       Listen scope (resolved in the same early step): `--address` flag > `LISTEN` env > the early config peek of `server.address` > default `private` ("Listen Scope"). `[::]` and `::` are both accepted as the IPv6 wildcard scope values for `--address`, `LISTEN` and `server.address`; the brackets are stripped before parsing. The kernel listener binds `[::]` for dual-stack service, with an IPv4 `0.0.0.0` fallback only when IPv6 is unavailable (logged once as a warning), independently of the effective scope. Each accepted connection is checked against its local destination address. Privileged and unprivileged listeners use that same wildcard bind and scope check; the wildcard bind does not widen the allowed scope. A `server.address` change requires restart; step 13 never rebinds (PART 12)
-   e2. Daemonize (manual start only; never for `--service start` or in a container, see "Daemonization"): when `--daemon` was given, or the early peek found `server.daemonize: true`, re-execute now (marker `_DAEMON_CHILD=1`) and exit the parent with 0. This happens BEFORE any privileged socket is bound, so the child repeats steps 6-8e (all idempotent) and binds the ports itself; a bound socket never has to cross the re-execute.
+   e2. Daemonize (manual start only; never for `--server --service start` or in a container, see "Daemonization"): when `--daemon` was given, or the early peek found `server.daemonize: true`, re-execute now (marker `_DAEMON_CHILD=1`) and exit the parent with 0. This happens BEFORE any privileged socket is bound, so the child repeats steps 6-8e (all idempotent) and binds the ports itself; a bound socket never has to cross the re-execute.
    f. Bind ALL privileged ports (< 1024) NOW while still root:
       ├─ For each port < 1024: create and bind a socket on the resolved listen address, store fd
       ├─ If ANY privileged port fails: exit with error
@@ -8922,14 +8926,14 @@ PHASE 5: Server startup (actual server start)
    i. Verify in the child that the drop succeeded (getuid() != 0) (skipped under the permanent-root exception)
    j. Verify, as the service user, that {backup_dir} accepts a write (create and remove a probe file). A failure logs ONE warning naming the path, the service user and, when the directory exists, its owner and mode; the server still starts and backups go to `{data_dir}/backup/` until it is available ("Backup Directory Fallback", PART 20)
 
-9. IF `--server user` (the default, root included) - setup user directories:
+9. IF `--server user` (the default; never root, which is switched to `system`) - setup user directories:
    ├─ Create {config_dir} (~/.config/{internal_org}/{internal_name}/server/)
    ├─ Create {data_dir} (~/.local/share/{internal_org}/{internal_name}/server/) with the subdirectories of step 8b
    ├─ Create {cache_dir} (~/.cache/{internal_org}/{internal_name}/server/) and {cache_dir}/tmp/
    ├─ Create {log_dir} (~/.local/log/{internal_org}/{internal_name}/server/)
    ├─ Create {backup_dir} (system backup dir if writable, else ~/.local/share/Backups/{internal_org}/{internal_name}/ — PART 8 GetBackupDir; a failure to create it or write to it logs the one warning of step 8j and is not a startup failure)
    ├─ Set permissions on EVERY start, recursively except {backup_dir} (only the directory itself): 0700 dirs and 0600 files (user-only access); nothing is group- or world-writable
-   ├─ Daemonize (manual start only; skipped for `--service start` and containers): when `--daemon` was not given, read ONLY `server.daemonize` from the merged config view (same peek rules as step 8e: read-only, a missing or unparsable value means false) and, when daemonizing, re-execute as in step 8e2 and exit the parent before step 10
+   ├─ Daemonize (manual start only; skipped for `--server --service start` and containers): when `--daemon` was not given, read ONLY `server.daemonize` from the merged config view (same peek rules as step 8e: read-only, a missing or unparsable value means false) and, when daemonizing, re-execute as in step 8e2 and exit the parent before step 10
    ├─ DNS key file (only when `ssl.letsencrypt.dns.credentials.DNSUPDATE_TSIG_FILE` is set): read and parsed as in step 8d4, as that user, with the same read-only rule
    └─ Note: port must be >= 1024 unless the process runs as root
 
@@ -9103,22 +9107,22 @@ PHASE 5: Server startup (actual server start)
 
 **By default, the server runs in foreground.** Modern service managers (systemd, launchd) prefer this.
 
-**`--service start` ignores `daemonize` setting** - it auto-detects the service manager and does the right thing.
+**`--server --service start` ignores `daemonize` setting** - it auto-detects the service manager and does the right thing.
 
 | Start Method | Daemonize Behavior |
 |--------------|-------------------|
-| `--service start` (systemd) | Always foreground (ignores config) |
-| `--service start` (OpenRC) | Always foreground (the init script sets `command_background=true`, so OpenRC itself backgrounds and supervises the process; daemonizing would break the pidfile) |
-| `--service start` (launchd) | Always foreground (ignores config) |
-| `--service start` (runit/s6) | Always foreground (ignores config) |
-| `--service start` (container) | Always foreground (ignores config) |
-| `--service start` (SysV init) | Always foreground (the init script backgrounds it with `start-stop-daemon --background`) |
-| `--service start` (rc.d/BSD) | Always foreground (the rc script backgrounds and supervises it with `daemon(8)`) |
+| `--server --service start` (systemd) | Always foreground (ignores config) |
+| `--server --service start` (OpenRC) | Always foreground (the init script sets `command_background=true`, so OpenRC itself backgrounds and supervises the process; daemonizing would break the pidfile) |
+| `--server --service start` (launchd) | Always foreground (ignores config) |
+| `--server --service start` (runit/s6) | Always foreground (ignores config) |
+| `--server --service start` (container) | Always foreground (ignores config) |
+| `--server --service start` (SysV init) | Always foreground (the init script backgrounds it with `start-stop-daemon --background`) |
+| `--server --service start` (rc.d/BSD) | Always foreground (the rc script backgrounds and supervises it with `daemon(8)`) |
 | Manual start (no --service) | Respects `--daemon` flag and config on Unix; on Windows `--daemon` is ignored with a warning and the process stays in the foreground ("Daemonization (Windows)") |
 
-**`--service reload` (what it does per manager):** it never signals the application (the server ignores SIGHUP and reloads its configuration itself through the file watcher) and never restarts it. It asks the service manager to re-read the INSTALLED service definition, the same operation as the startup step that rewrites a changed definition.
+**`--server --service reload` (what it does per manager):** it never signals the application (the server ignores SIGHUP and reloads its configuration itself through the file watcher) and never restarts it. It asks the service manager to re-read the INSTALLED service definition, the same operation as the startup step that rewrites a changed definition.
 
-| Manager | `--service reload` runs | Result |
+| Manager | `--server --service reload` runs | Result |
 |---------|-------------------------|--------|
 | systemd (system or user service) | `systemctl daemon-reload` (`systemctl --user daemon-reload` for a user service) | The definition on disk applies at the next start; the running process is untouched |
 | OpenRC, runit/s6, SysV init, rc.d/BSD | nothing | These managers read the script or run directory at every start, so there is nothing to reload: one line says so, exit 0 |
@@ -9342,7 +9346,7 @@ func shouldDaemonize(isServiceStart bool, daemonFlag bool, configDaemonize bool)
 - Quick testing without terminal lock
 
 **When NOT to use `--daemon`:**
-- Any `--service start` scenario (auto-detected)
+- Any `--server --service start` scenario (auto-detected)
 - Docker/containers (use entrypoint)
 - systemd/OpenRC/launchd/runit/s6 (they manage it)
 
@@ -10264,13 +10268,13 @@ The operator token is the ADMIN token: the one admin credential that lives in `s
 | Rule | Detail |
 |------|--------|
 | **In the browser** | The admin pastes `server.operator_token` into "Use an existing token" on `/server/preferences/tokens`, exactly like an owner's primary. Restore accepts it (constant-time hash comparison with `server.operator_token`) and sets the HttpOnly owner cookie to it, so every web form that falls back to the owner cookie runs with operator authority: the admin moderates from the ordinary pages (edit or delete any resource, revoke a token) and needs no separate admin interface. Restoring `server.operator_token` while another owner's cookie is saved only replaces the cookie: it never links that owner into the system owner (the linking a restore does when another owner's cookie is saved does not apply), so moderation never absorbs a stranger's resources |
-| **Tokens page** | With the operator cookie the page shows the primary as `adm_` plus a mask and its last 4 characters, and offers no Reveal, no Rotate and no Revoke for it: it lives in `secrets.yml`, is rotated only by the operator (`--maintenance secret`, or blanking the key and restarting) and the system owner is never deleted. Linked tokens are managed as for any owner |
+| **Tokens page** | With the operator cookie the page shows the primary as `adm_` plus a mask and its last 4 characters, and offers no Reveal, no Rotate and no Revoke for it: it lives in `secrets.yml`, is rotated only by the operator (`--server --maintenance secret`, or blanking the key and restarting) and the system owner is never deleted. Linked tokens are managed as for any owner |
 | **Linked tokens** | The system owner creates linked `own_` tokens like any owner (same page and API, same `token.max_linked`, scope `read` or `read-write`, optional expiry), so day-to-day moderation and automation never need `server.operator_token` itself; each one is revocable alone. A linked token of the system owner carries the operator's authority over RESOURCES within its scope (`read`: read any owner's private resources; `read-write`: also edit and delete them). It never manages tokens, never revokes an owner or another owner's token, and never reaches the routes that need `server.operator_token` itself (`/debug/*`, `--maintenance` confirmations, secret rotation, server settings) |
 | **Ownership check** | `server.operator_token` passes the ownership check unconditionally, and an active linked token of the system owner passes it within its scope; every other `own_` token is checked against the resource's `owner_id` as usual |
 | **Rotation** | Rotating `server.operator_token` replaces only the primary: the system owner's linked tokens keep working, and every browser holding the old value in its owner cookie is signed out at its next request |
 | **Audit** | Every action through `server.operator_token` or a system-owner linked token is audited with the actor `operator` or `operator:{token prefix}`, so a moderation action is always attributable |
 
-**First-start disclosure (an exception to redaction):** when the server generates `server.operator_token` it prints the raw value ONCE, to the console (stdout), in the first-start output of the process that created it; in a container that is the container's stdout. It is never written to a log file, an audit entry, an API or health response, `--maintenance config show` output, an error message or a debug dump (the audit record `config.secret_generated` holds the key name only). A start that REUSES an existing `server.operator_token` prints no token line at all (only the process that generates a value, at first start or after the key was blanked, discloses it once); the masked form (`adm_` plus the last 4 characters) appears only where the token is listed (the admin panel, `--maintenance token`). An operator who lost it reads it from `secrets.yml` (mode `0600`) or blanks the key and restarts, which generates a new one and invalidates the old one. The only other disclosure is the setup wizard's generated admin API token, shown once in the response of `POST /api/{api_version}/server/{admin_path}/setup/token` ("Setup state and token acknowledgement") and replaced, never repeated, when its acknowledgement is lost.
+**First-start disclosure (an exception to redaction):** when the server generates `server.operator_token` it prints the raw value ONCE, to the console (stdout), in the first-start output of the process that created it; in a container that is the container's stdout. It is never written to a log file, an audit entry, an API or health response, `--server --maintenance config show` output, an error message or a debug dump (the audit record `config.secret_generated` holds the key name only). A start that REUSES an existing `server.operator_token` prints no token line at all (only the process that generates a value, at first start or after the key was blanked, discloses it once); the masked form (`adm_` plus the last 4 characters) appears only where the token is listed (the admin panel, `--server --maintenance token`). An operator who lost it reads it from `secrets.yml` (mode `0600`) or blanks the key and restarts, which generates a new one and invalidates the old one. The only other disclosure is the setup wizard's generated admin API token, shown once in the response of `POST /api/{api_version}/server/{admin_path}/setup/token` ("Setup state and token acknowledgement") and replaced, never repeated, when its acknowledgement is lost.
 
 ```yaml
 server:
@@ -10341,7 +10345,7 @@ Restore accepts only an active primary token (an owner's `own_` primary, or `ser
 | Server-side storage | Only `SHA-256(token)` is stored in the `system_users` table (`username` UNIQUE, `uid`, `token_hash`, `created_at`, `rotated_at`, `last_used_at`, `status`, `token_generation`). Raw tokens are never written to server-side storage or logs. An HTTP bearer/login request necessarily holds the presented token in request memory only. In System Service Mode the broker's root-owned 0600 token file, in the broker state directory, is authoritative; the database is a status/generation mirror, without the hash, for per-user records and the admin view |
 | Enrollment | `token.set` on `{internal_name}_server.sock`: the instance submits the hash, and the kernel peer credential (UID) is the identity proof (PART 4 → "`{internal_name}_server.sock` Security") — the server process never reads user home directories |
 | Web login | The user presents the token (Bearer header, or login form → session cookie); in System Service Mode `broker.auth.resolve` maps its SHA-256 hash to the broker-owned username, UID and scope (only scope `web` is accepted here), and the web session is scoped to that OS user's instances, preferences, and resources. The database mirror is not an authority for this lookup |
-| Rotation | Self-service: web UI → user settings → "Rotate token" (new token shown ONCE in the successful response; old hash invalid immediately; the web server calls `token.rotate` and the session's relay does the write (PART 4), since the web server cannot write the store or the user's home; the response carrying the token is sent before the old-generation relay handle closes) or `{project_name} token rotate` from the user's own shell (peer-credential-verified over `{internal_name}_server.sock`, atomically rewrites `{cli_config_dir}/user.token` and does not print the secret). If a web response is lost, the user reads the already-rotated value from the private file or explicitly rotates again; no request replays a secret. There is no operator command to rotate or disable another user's token: accounts belong to the operating system, so removing the OS account ends its access, and `--maintenance data delete --user` removes its records |
+| Rotation | Self-service: web UI → user settings → "Rotate token" (new token shown ONCE in the successful response; old hash invalid immediately; the web server calls `token.rotate` and the session's relay does the write (PART 4), since the web server cannot write the store or the user's home; the response carrying the token is sent before the old-generation relay handle closes) or `{project_name} token rotate` from the user's own shell (peer-credential-verified over `{internal_name}_server.sock`, atomically rewrites `{cli_config_dir}/user.token` and does not print the secret). If a web response is lost, the user reads the already-rotated value from the private file or explicitly rotates again; no request replays a secret. There is no operator command to rotate or disable another user's token: accounts belong to the operating system, so removing the OS account ends its access, and `--server --maintenance data delete --user` removes its records |
 | Broker/database consistency | Each broker token record has an integer `generation` incremented for every successful `web` set/revoke. A mutation is committed by writing the complete broker file to a same-directory temporary file, fsyncing it, renaming it, then fsyncing the directory; only after that durable commit does the broker acknowledge the mutation. The web database mirror is then upserted in one transaction from the mirror event with `username`, `uid`, `status`, `token_generation`, and timestamps; with a broker, `token_hash` stays NULL (the broker alone holds and resolves hashes, PART 4). The database never becomes the authority for token validity: in System Service Mode every login hash match is confirmed through the private `broker.auth.resolve` channel against the broker's current record, and a stale mirror alone never authorizes a login. A database failure does not roll back a broker commit: return `-32001`, queue/retry the mirror update, and use the authoritative broker record for token validity. At broker startup and database reconnect, replay every record whose generation is newer than the mirror; updates are idempotent, and a crash after the database commit but before acknowledgment is harmless. A retried set/revoke with the already committed hash/state returns the existing generation without incrementing it. No raw token is included in this synchronization or its logs. |
 | Scope | Never operator-scope — a `sys_` token grants access to its own user's context only; `server.operator_token` remains the sole operator credential |
 | Per-user records | Every project table that holds a system user's records carries `username TEXT NOT NULL REFERENCES system_users(username) ON DELETE CASCADE` and an index on it (the database connection enforces foreign keys). The rule is mechanical: `data export --user` and `data delete --user` find those tables from the schema's foreign keys, so no table is ever listed, in IDEA.md or anywhere else. The one exception is a table that must be kept for a legal or contractual reason: IDEA.md declares it (name and reason), it carries `username` without the foreign key, and `data delete` replaces the value with the anonymized id |
@@ -10423,7 +10427,7 @@ When a config change requires a process restart, the server logs a warning to `s
 ```
 WARN  config_change requires_restart=true settings="ssl.cert,ssl.key" action="restart required"
 ```
-Operators check pending-restart state via CLI: `{project_name} --status`
+Operators check pending-restart state via CLI: `{project_name} --server --status`
 
 **Health Check Endpoint (`/server/healthz`):**
 
@@ -10654,7 +10658,7 @@ func GetCacheDir(flagValue string) string {
 var startedElevated = isElevated()
 
 // systemServer is set ONCE, right after flag parsing and before any privilege drop: true only for
-// `--server system` (which requires root/Administrator), never for a root `--server user`.
+// `--server system` (which requires root/Administrator), which is also what a root `--server user` becomes.
 var systemServer bool
 
 // GetBackupDir returns backup directory from flag, env, or default
@@ -13549,7 +13553,7 @@ In doubt, do not delete: report the wrong type. The reverse never applies: a dir
 | **Existence and type** | What must be there, creating what is missing, and wrong types: "Path Checks" |
 | **Permissions (root)** | Directories: `0755`, Files: `0644`, PID: `0644`, except the private paths below |
 | **Permissions (user)** | Directories: `0700`, Files: `0600`, PID: `0600` |
-| **Backup archives** | Created `0600`, owned by the service identity `{internal_name}:{internal_name}`. A root-run `--maintenance backup` (and any other root write into `{backup_dir}`) chowns every file and directory it creates to the service identity, so the service can later read, verify and prune them. A retention sweep that cannot delete a file logs a WARN with the path and mode, continues, and never fails the backup |
+| **Backup archives** | Created `0600`, owned by the service identity `{internal_name}:{internal_name}`. A root-run `--server --maintenance backup` (and any other root write into `{backup_dir}`) chowns every file and directory it creates to the service identity, so the service can later read, verify and prune them. A retention sweep that cannot delete a file logs a WARN with the path and mode, continues, and never fails the backup |
 | **Private paths (root AND user mode)** | Directories `0700` and files `0600`, whoever runs the server, on: `{config_dir}/server.yml`, `{config_dir}/secrets.yml`, `{config_dir}/server.d/` and its drop-ins, `{data_dir}/assets/`, `{config_dir}/ssl/`, `{config_dir}/security/`, `{data_dir}/security/`, `{db_dir}/` (the SQLite databases and their side files), each with EVERYTHING below it. `secrets.yml` holds `server.operator_token`, the encryption key and every other credential, and an operator may hand-write a secret into `server.yml` or a drop-in until the next start moves it, so those files are private too. Files and directories are CREATED with these modes (never created `0644`/`0755` and fixed later) |
 | **Private path enforcement** | `enforcePrivate` runs at every start in two phases. Before the early read of `server.yml`, it enforces every private path whose complete location is resolvable without reading that file, including configuration files and drop-ins and any setup-token file defined by the template; `{config_dir}` is resolved from flags, environment and context defaults. After that protected read resolves file-configured paths, it enforces all remaining private paths before starting service-managed child processes. A wrong mode is FIXED, never reported as a config load failure; only a path that is neither private nor fixable stops the start, with an error naming the path and its mode (never any content). The unit test verifies each private path reaches `0700`/`0600` at the phase when its location becomes known.
 | **Windows private ACL (system mode)** | Under `%ProgramData%` the inherited ACL lets `BUILTIN\Users` read, so every private path gets a PROTECTED ACL (inheritance removed) granting Full Control only to `NT SERVICE\{internal_name}` (the service identity), `NT AUTHORITY\SYSTEM` and `BUILTIN\Administrators`, applied to the directory with inheritance to its children (`icacls "{path}" /inheritance:r /grant:r "NT SERVICE\{internal_name}:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"`, or the equivalent `SetNamedSecurityInfo` call). User mode keeps the ACL inherited from `%APPDATA%` and `%LOCALAPPDATA%`, which already is user-only. `enforcePrivate` applies it at every start like the Unix modes |
@@ -14550,7 +14554,7 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 | Batches | Cleanup, retention, audit purge and import work in batches of at most 500 rows per transaction, with a short yield between batches (the scheduler tasks of PART 17). `VACUUM` runs only from a maintenance task on the write handle, never inside a transaction and never during a request |
 | Hot counters | Rate-limit counters, request metrics, session `last_used` and other per-request bookkeeping are NOT written per request. They live in memory and one goroutine flushes them every 30 s and on shutdown, in one transaction per database file (a single transaction cannot span `server.db` and `users.db`): a failed flush of one file leaves its counters in memory for the next flush and never blocks or rolls back the other. `last_used` (a token's `last_used_at`, and a session's where the template has sessions) is updated only when the stored value is older than 60 seconds and then reaches the database with the next flush, so a token or session is written at most once a minute |
 | Retry | `Write` makes at most 5 attempts (the first one and 4 retries) on a busy or locked error (`SQLITE_BUSY`, `SQLITE_LOCKED` and their extended codes) with exponential backoff (25 ms base, doubled each time) plus jitter, always inside the context deadline. A callback is never retried after its commit succeeded |
-| One process | Only the server process writes the file. A CLI or `--maintenance` command that runs while the server is up uses the same store helper (same pragmas, same busy timeout, short transactions). A second server instance is refused by the PID check; `--maintenance restore` requires the server to be stopped (the WebUI and API restore run the same flow inside the running server, see "Restore Behavior"; they exist only when PART 28 is implemented, and without it restore is CLI only). A CLI or `--maintenance` command started as root drops to `{internal_name}:{internal_name}` (after creating any missing directory and repairing ownership as start steps 8b-8d do) BEFORE it opens the database or writes any app file, so no `-wal`, `-shm`, database, backup, key or `secrets.yml` file is ever left owned by root (the ONE exception is the step that replaces the installed binary, `--update yes` and the install step of `--maintenance update`: it stays root because replacing the binary needs it, and it touches only the binary path and its temporary sibling; every other update command, `--update check` and `--update branch` included, drops to the service user like any other command before it writes update state or `server.yml`): such a file makes every write of the server fail with `attempt to write a readonly database` (or a permission error) until the next start repairs it |
+| One process | Only the server process writes the file. A CLI or `--maintenance` command that runs while the server is up uses the same store helper (same pragmas, same busy timeout, short transactions). A second server instance is refused by the PID check; `--server --maintenance restore` requires the server to be stopped (the WebUI and API restore run the same flow inside the running server, see "Restore Behavior"; they exist only when PART 28 is implemented, and without it restore is CLI only). A CLI or `--maintenance` command started as root drops to `{internal_name}:{internal_name}` (after creating any missing directory and repairing ownership as start steps 8b-8d do) BEFORE it opens the database or writes any app file, so no `-wal`, `-shm`, database, backup, key or `secrets.yml` file is ever left owned by root (the ONE exception is the step that replaces the installed binary, `--update yes` and the install step of `--server --maintenance update`: it stays root because replacing the binary needs it, and it touches only the binary path and its temporary sibling; every other update command, `--update check` and `--update branch` included, drops to the service user like any other command before it writes update state or `server.yml`): such a file makes every write of the server fail with `attempt to write a readonly database` (or a permission error) until the next start repairs it |
 | Location | A local disk only, never NFS, SMB or a FUSE mount. The `-wal` and `-shm` files stay next to the database. In Docker the data volume is a local volume or bind mount |
 | Backups | The SQLite online backup API or `VACUUM INTO` through the write handle, never `cp` of a live file |
 | Shutdown | After in-flight requests drain: `PRAGMA wal_checkpoint(TRUNCATE)`, then close `readDB`, then `writeDB` |
@@ -15171,7 +15175,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 | Generated | First start. Stored in the primary database (`server.db` for a SQLite primary, the remote database otherwise) as the row `app_secrets.installation_secret`, base64-encoded. |
 | Scope | Server-wide. Generated on first start and persisted to `server.db`. NEVER appears in a request, response, or log. |
 | Used by | PGP private-key KDF (PART 11 → "GPG Keypair Management"); future derived material (cookie signing salts, etc.). |
-| Rotation | Manual via `--maintenance secret rotate installation_secret` (PART 11 → "Secret Rotation"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.installation_secret_rotated`. Rotation re-encrypts the PGP private key. The previous secret is kept for 7 days. |
+| Rotation | Manual via `--server --maintenance secret rotate installation_secret` (PART 11 → "Secret Rotation"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.installation_secret_rotated`. Rotation re-encrypts the PGP private key. The previous secret is kept for 7 days. |
 | Backup | Always — see PART 20 → "Backup Contents". Required for any restore: without it, the PGP private key in the backup is undecryptable. |
 | Loss = catastrophic | Lost = cannot decrypt PGP private key. Recovery requires the operator to: regenerate keypair, regenerate `installation_secret`, accept that mail encrypted to the old key is unreadable. |
 
@@ -15180,22 +15184,22 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 | Secret | Length | Storage | Purpose | Rotation |
 |--------|--------|---------|---------|----------|
 | `cookie_signing_key` | 32 bytes (HMAC-SHA256) | Primary database row `app_secrets.cookie_signing_key` | Signs short-lived browser values that need tamper detection (including the one-use token-view cookie). When the optional admin panel is enabled, its `admin_session` cookie is an opaque handle to the server-side `admin_sessions` row (PART 28), not a token signed by this key; without that panel the product has no admin login session (a system user's web session is PART 8's and does not depend on the panel). Wire format of every signed value: `base64url(payload) "." base64url(HMAC-SHA256(key, "v1." + payload))`; a verifier splits at the LAST `.`, recomputes in constant time and treats a value that is malformed, badly signed or unsigned as absent, so the visitor simply gets a new session and no unsigned value is ever accepted. While a previous key is valid it also verifies; new values are always signed with the current key. | Auto-rotated by the `cookie_key_rotation` task once it is 90 days old ("Scheduled rotation of `cookie_signing_key`"); previous key valid for 7 days. |
-| `csrf_token_secret` | 32 bytes | Primary database row `app_secrets.csrf_token_secret` | HMAC base for CSRF tokens (double-submit pattern, PART 15 → CSRF). | Auto-rotated when `server.operator_token` is regenerated + every 180 days (automatic only: `--maintenance secret rotate` rejects this name). |
+| `csrf_token_secret` | 32 bytes | Primary database row `app_secrets.csrf_token_secret` | HMAC base for CSRF tokens (double-submit pattern, PART 15 → CSRF). | Auto-rotated when `server.operator_token` is regenerated + every 180 days (automatic only: `--server --maintenance secret rotate` rejects this name). |
 
 **Pre-existing key (auto-generated in `secrets.yml` on first run):**
 
 | Key | Length | Storage | Purpose | Rotation |
 |-----|--------|---------|---------|----------|
-| `security.encryption_key` | 32 bytes (AES-256-GCM), written as standard base64 (RFC 4648 section 4, `+/` alphabet, `=` padding: 44 characters); a value that does not decode to exactly 32 bytes is invalid | `secrets.yml` (auto-generated on first run) | At-rest encryption for ALL sensitive server data: the `token_enc` copies of owner and linked tokens, and any future at-rest encrypted data. | Manual via `--maintenance secret rotate encryption_key` (PART 11 → "Secret Rotation"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.encryption_key_rotated`. 30-day grace for in-flight encrypted data. |
+| `security.encryption_key` | 32 bytes (AES-256-GCM), written as standard base64 (RFC 4648 section 4, `+/` alphabet, `=` padding: 44 characters); a value that does not decode to exactly 32 bytes is invalid | `secrets.yml` (auto-generated on first run) | At-rest encryption for ALL sensitive server data: the `token_enc` copies of owner and linked tokens, and any future at-rest encrypted data. | Manual via `--server --maintenance secret rotate encryption_key` (PART 11 → "Secret Rotation"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.encryption_key_rotated`. 30-day grace for in-flight encrypted data. |
 
-### Secret Rotation (`--maintenance secret` / `server.operator_token`)
+### Secret Rotation (`--server --maintenance secret` / `server.operator_token`)
 
-**There is no web UI and no admin API route for secret rotation. All actions run through the existing `--maintenance` dispatcher (PART 5): `{project_name} --maintenance secret rotate <name>`, authorized like other sensitive operations (`server.operator_token` OR root). This reuses an existing PART 8 flag — no new flag is added.** Only `installation_secret` and `encryption_key` support manual rotation; `cookie_signing_key` and `csrf_token_secret` are auto-rotated only (see "Other Project-Level Secrets" above) and are rejected as `<name>` values.
+**There is no web UI and no admin API route for secret rotation. All actions run through the existing `--maintenance` dispatcher (PART 5): `{project_name} --server --maintenance secret rotate <name>`, authorized like other sensitive operations (`server.operator_token` OR root). This reuses an existing PART 8 flag — no new flag is added.** Only `installation_secret` and `encryption_key` support manual rotation; `cookie_signing_key` and `csrf_token_secret` are auto-rotated only (see "Other Project-Level Secrets" above) and are rejected as `<name>` values.
 
 | Action | Command | Effect |
 |--------|---------|--------|
-| **Rotate installation_secret** | `--maintenance secret rotate installation_secret` | Sensitive-operation flow: require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.installation_secret_rotated`. Generates a new 32-byte secret and re-encrypts the PGP private key. Previous secret kept 7 days. |
-| **Rotate encryption_key** | `--maintenance secret rotate encryption_key` | Sensitive-operation flow: require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.encryption_key_rotated`. Generates a new AES-256-GCM key in `secrets.yml`, re-encrypts all at-rest data under the new key (the `token_enc` copies of owner and linked tokens). Previous key kept 30 days to decrypt any data not yet re-encrypted (see "Rotation contract" below). |
+| **Rotate installation_secret** | `--server --maintenance secret rotate installation_secret` | Sensitive-operation flow: require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.installation_secret_rotated`. Generates a new 32-byte secret and re-encrypts the PGP private key. Previous secret kept 7 days. |
+| **Rotate encryption_key** | `--server --maintenance secret rotate encryption_key` | Sensitive-operation flow: require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.encryption_key_rotated`. Generates a new AES-256-GCM key in `secrets.yml`, re-encrypts all at-rest data under the new key (the `token_enc` copies of owner and linked tokens). Previous key kept 30 days to decrypt any data not yet re-encrypted (see "Rotation contract" below). |
 
 **Rotation contract (`installation_secret`, `encryption_key` and `cookie_signing_key`):**
 
@@ -15205,7 +15209,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 | Order | (1) write the previous-value rows (the `encryption_key` rotation may first stage the new key in `secrets.yml.new`, which is not active until the wrapped previous key is durable: see its order below), (2) generate the new value and persist it (a config file is written to a temp file and atomically renamed), (3) re-encrypt or re-base every dependent row EAGERLY, in batches, (4) write the audit event. A row is decrypted with the current key first and the previous key second, so a re-run skips rows that are already done |
 | Failure | The previous value is stored before the new one is used, so a crash or a failed step loses nothing. At the next start the server finishes any unfinished re-encryption: a row readable only with the previous key is re-encrypted then. A second rotation while a previous value still exists is refused until every row is readable under the current key |
 | Reads during grace | A value that fails under the current key is tried with the previous key; a success also re-encrypts that row under the current key |
-| Degraded | Refused while the remote database is unreachable (PART 8 → "Local SQLite Mirror"): the admin panel and `--maintenance secret rotate` answer an error naming the cause and automatic rotation waits for its next run, so the secret versions stay the same |
+| Degraded | Refused while the remote database is unreachable (PART 8 → "Local SQLite Mirror"): the admin panel and `--server --maintenance secret rotate` answer an error naming the cause and automatic rotation waits for its next run, so the secret versions stay the same |
 | Retirement | The daily cleanup task deletes `{name}_previous` and `{name}_previous_until` once `_until` has passed. A row that still needs the retired value fails closed and logs `security.decrypt_failed` with the table and row id, never any content |
 
 **Scheduled rotation of `cookie_signing_key`.** The built-in task `cookie_key_rotation` runs daily and rotates the key through the same rotation service as a manual rotation (same order, grace period, audit intent and recovery) when the age of the key, `now` minus `updated_at` of the `app_secrets` row `cookie_signing_key`, is 90 days or more. `updated_at` is written by the application as RFC 3339 UTC with a `Z` suffix (`2026-12-24T03:20:00Z`, never by a SQL default) and is read by the one shared timestamp parser, which accepts that form with or without fractional seconds, the `YYYY-MM-DD HH:MM:SS` form that SQLite `CURRENT_TIMESTAMP` writes (UTC), and the value a driver returns as a native time; a value that none of these parses is treated as an age that cannot be proven: the key is due, the task rotates it (the rotation rewrites `updated_at` in the canonical form) and logs ONE WARN that names the row and the value, so an unparseable timestamp can never make the task fail every day. The row's own `updated_at` is the only schedule state: a rotation rewrites it, so the next one is due 90 days later, and a server that was off for weeks rotates at its next run. The task does nothing while a previous value still exists, and while the rotation is refused as `Degraded`; it writes no state in either case and tries again at its next daily run. A failed rotation logs one WARN with the cause and changes nothing the visitor sees (the old key keeps signing and verifying), and the next daily run retries it from the start; the recovery rules above finish a half-done rotation at the next start. The actor is `scheduler` and the reason is `scheduled 90-day rotation`; the audit event is `security.cookie_signing_key_rotated`. During the 7-day overlap the previous key still verifies, as the key row above says.
@@ -16030,23 +16034,23 @@ Repo-level (source-code) vulnerabilities are reported through GitHub private vul
 | **`security.txt` content** — `Expires`, keyservers list, languages | `Expires` and the keyservers via `web.security_txt.*`; the `Preferred-Languages` line has no key of its own: it is derived from `i18n.available_languages` ("`Preferred-Languages`" in the security.txt field table) |
 | **Disclosure policy page** — `/server/security/policy` body | Configured via `web.security_txt.policy` (Markdown) |
 
-### GPG Keypair Management (`--maintenance pgp` / `server.operator_token`)
+### GPG Keypair Management (`--server --maintenance pgp` / `server.operator_token`)
 
 **One project-level GPG keypair. Used to sign a rotated public key with the previous key (see Rotate below), and provide the `Encryption:` line in security.txt and `/.well-known/pgp-key.asc`. It does NOT sign outbound notifications: an email carries no PGP signature, and a webhook is authenticated by its own HMAC ("Outbound webhook signing").**
 
 **Sensitive-action controls:** every export/import/delete attempt requires the authorization above, fresh authentication (token re-prompt when authorized by `server.operator_token`; root is not prompted), action-specific typed confirmation and a reason. Audit both accepted and rejected attempts with action, actor identifier, reason, origin (`local` for CLI; the source IP only while `pci_dss` is on, "Audit Log Format") and outcome; never record key material. Actor identity is the server-token principal (never the token value) for `server.operator_token`, or the OS uid for root. Limit attempts to five per hour per actor; private-key export has the stricter limit of one per hour per actor. Both limits persist across restarts.
 
-**There is no web UI and no admin API route for keypair management. All actions run through the existing `--maintenance` dispatcher (PART 5): `{project_name} --maintenance pgp <action>`, authorized like other sensitive operations (`server.operator_token` OR root). This reuses an existing PART 8 flag — no new flag is added.**
+**There is no web UI and no admin API route for keypair management. All actions run through the existing `--maintenance` dispatcher (PART 5): `{project_name} --server --maintenance pgp <action>`, authorized like other sensitive operations (`server.operator_token` OR root). This reuses an existing PART 8 flag — no new flag is added.**
 
 | Action | CLI | Behavior |
 |--------|-----|----------|
-| **Generate** | `--maintenance pgp generate` | Generates an Ed25519 (signing) + Curve25519 (encryption) keypair. Identity is `{app_name} Security <{security_contact}>`. Expires 2 years from generation. Private key is encrypted with a 32-byte key derived from `installation_secret` using Argon2id v1.3 (RFC 9106 profile: 64 MiB, 3 passes, 4 lanes, 16-byte random salt) and AES-256-GCM; the file stores a versioned KDF profile, salt, nonce and ciphertext so parameters can be upgraded. The salt is fresh per encryption and is not secret. Private key stored in `{config_dir}/security/pgp.priv.asc.enc`. Public key stored at `{config_dir}/security/pgp.pub.asc` (also served at `/.well-known/pgp-key.asc`). |
-| **Rotate** | `--maintenance pgp rotate` | Runs under an exclusive keypair lock, in this order: (1) generates the new keypair, signs the new pubkey with the old key and writes both new files as STAGED files (`pgp.pub.asc.new`, `pgp.priv.asc.enc.new`) beside the active ones, so every file write happens before any transaction; (2) in ONE database `Write` transaction with no file I/O inside it, stores the new key's `fingerprint`, `created_at`, `expires_at` and `last_rotated_at` in the row of `security_pgp_key_metadata`: that stored fingerprint is the commit marker; if the transaction fails, the staged files are deleted and the old key stays active; (3) after the commit, renames the staged files over the active ones (the old private key moves to the `.old` file below first) and publishes the new key to configured keyservers. The commit is the single point of no return. Crash recovery runs at every start: when staged files exist, the fingerprint of the staged public key is compared with the stored `fingerprint`. Equal: the commit happened, so step 3 is finished. Different: the transaction never committed, so the staged files are deleted. The old private key is kept encrypted at `{config_dir}/security/pgp.priv.old.asc.enc` for 30 days, only for mail already encrypted to the old public key; the daily `security_cleanup` task then deletes it. A second rotation inside those 30 days replaces the `.old` file with the key being retired (the earlier retired key is deleted at once) and the 30 days start again. |
-| **Publish to keyservers** | `--maintenance pgp publish` | POST the public key to each entry in `web.security_txt.keyservers`. Each entry is a keyserver host name and the host decides the submission form. `keys.openpgp.org` (VKS): `POST https://keys.openpgp.org/vks/v1/upload` with the JSON body `{"keytext": "<ASCII-armored public key>"}`; success is `200` with a JSON body holding `key_fpr` and `status`. Any other host, for example `keyserver.ubuntu.com` (HKP): `POST https://{host}/pks/add` with `Content-Type: application/x-www-form-urlencoded` and the field `keytext=<URL-encoded armored key>`; success is `200`. Triggered automatically on generate/rotate; manually via `--maintenance pgp publish`. A network error, `5xx` or `429` is logged and retried with exponential backoff: 1 minute, doubling each time up to 6 hours, at most 8 attempts per keyserver and key, durable across restarts (the attempt count and the next time are kept in `keyservers.state`, and the scheduler task `keyserver_retry` submits again whenever a stored time has passed). Any other `4xx` is final: logged once and never retried. When no public key exists or there is no pending publish state, automatic retries are skipped without treating that as a task failure. A keyserver already listed in `keyservers.state` for this fingerprint is skipped. |
-| **Export public key** | `--maintenance pgp export public [path]` | Use the public URL `/.well-known/pgp-key.asc`, copy `{config_dir}/security/pgp.pub.asc` directly, or write it to `[path]` (stdout if omitted) via the CLI. |
-| **Export private key** | `--maintenance pgp export private <path>` | **Full export, ASCII-armored, decrypted after operator token confirmation.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.private_key_exported`, write the key to `<path>` with mode 0600. **The export is rate-limited to 1 per hour per operator and the audit entry (`actor.type: operator`) includes the operator's OS user name and the reason text the operator must type, and has no `actor.ip`: a CLI run has no network peer, so no address is recorded or invented, and an environment variable such as `SSH_CONNECTION` is user-controlled and never trusted as evidence.** |
-| **Import private key** | `--maintenance pgp import <file>` | Import an existing `pgp.priv.asc` from a local file (e.g., restoring from backup, migrating from another instance). Requires authorization, typed `IMPORT PGP KEY`, reason text and an audit event; when authorized by `server.operator_token`, re-prompt for it (root is not prompted). Validates the key's identity matches the project's expected identity (warns on mismatch — operator can override) and encrypts it with the current versioned KDF profile. |
-| **Delete** | `--maintenance pgp delete` | Requires authorization, typed exact phrase `DELETE PGP KEY`, reason text and an audit event; when authorized by `server.operator_token`, re-prompt for it (root is not prompted). Deletes both keys, removes `Encryption:` line from security.txt. Mail encrypted to the public key can no longer be decrypted; warn before confirmation. |
+| **Generate** | `--server --maintenance pgp generate` | Generates an Ed25519 (signing) + Curve25519 (encryption) keypair. Identity is `{app_name} Security <{security_contact}>`. Expires 2 years from generation. Private key is encrypted with a 32-byte key derived from `installation_secret` using Argon2id v1.3 (RFC 9106 profile: 64 MiB, 3 passes, 4 lanes, 16-byte random salt) and AES-256-GCM; the file stores a versioned KDF profile, salt, nonce and ciphertext so parameters can be upgraded. The salt is fresh per encryption and is not secret. Private key stored in `{config_dir}/security/pgp.priv.asc.enc`. Public key stored at `{config_dir}/security/pgp.pub.asc` (also served at `/.well-known/pgp-key.asc`). |
+| **Rotate** | `--server --maintenance pgp rotate` | Runs under an exclusive keypair lock, in this order: (1) generates the new keypair, signs the new pubkey with the old key and writes both new files as STAGED files (`pgp.pub.asc.new`, `pgp.priv.asc.enc.new`) beside the active ones, so every file write happens before any transaction; (2) in ONE database `Write` transaction with no file I/O inside it, stores the new key's `fingerprint`, `created_at`, `expires_at` and `last_rotated_at` in the row of `security_pgp_key_metadata`: that stored fingerprint is the commit marker; if the transaction fails, the staged files are deleted and the old key stays active; (3) after the commit, renames the staged files over the active ones (the old private key moves to the `.old` file below first) and publishes the new key to configured keyservers. The commit is the single point of no return. Crash recovery runs at every start: when staged files exist, the fingerprint of the staged public key is compared with the stored `fingerprint`. Equal: the commit happened, so step 3 is finished. Different: the transaction never committed, so the staged files are deleted. The old private key is kept encrypted at `{config_dir}/security/pgp.priv.old.asc.enc` for 30 days, only for mail already encrypted to the old public key; the daily `security_cleanup` task then deletes it. A second rotation inside those 30 days replaces the `.old` file with the key being retired (the earlier retired key is deleted at once) and the 30 days start again. |
+| **Publish to keyservers** | `--server --maintenance pgp publish` | POST the public key to each entry in `web.security_txt.keyservers`. Each entry is a keyserver host name and the host decides the submission form. `keys.openpgp.org` (VKS): `POST https://keys.openpgp.org/vks/v1/upload` with the JSON body `{"keytext": "<ASCII-armored public key>"}`; success is `200` with a JSON body holding `key_fpr` and `status`. Any other host, for example `keyserver.ubuntu.com` (HKP): `POST https://{host}/pks/add` with `Content-Type: application/x-www-form-urlencoded` and the field `keytext=<URL-encoded armored key>`; success is `200`. Triggered automatically on generate/rotate; manually via `--server --maintenance pgp publish`. A network error, `5xx` or `429` is logged and retried with exponential backoff: 1 minute, doubling each time up to 6 hours, at most 8 attempts per keyserver and key, durable across restarts (the attempt count and the next time are kept in `keyservers.state`, and the scheduler task `keyserver_retry` submits again whenever a stored time has passed). Any other `4xx` is final: logged once and never retried. When no public key exists or there is no pending publish state, automatic retries are skipped without treating that as a task failure. A keyserver already listed in `keyservers.state` for this fingerprint is skipped. |
+| **Export public key** | `--server --maintenance pgp export public [path]` | Use the public URL `/.well-known/pgp-key.asc`, copy `{config_dir}/security/pgp.pub.asc` directly, or write it to `[path]` (stdout if omitted) via the CLI. |
+| **Export private key** | `--server --maintenance pgp export private <path>` | **Full export, ASCII-armored, decrypted after operator token confirmation.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.private_key_exported`, write the key to `<path>` with mode 0600. **The export is rate-limited to 1 per hour per operator and the audit entry (`actor.type: operator`) includes the operator's OS user name and the reason text the operator must type, and has no `actor.ip`: a CLI run has no network peer, so no address is recorded or invented, and an environment variable such as `SSH_CONNECTION` is user-controlled and never trusted as evidence.** |
+| **Import private key** | `--server --maintenance pgp import <file>` | Import an existing `pgp.priv.asc` from a local file (e.g., restoring from backup, migrating from another instance). Requires authorization, typed `IMPORT PGP KEY`, reason text and an audit event; when authorized by `server.operator_token`, re-prompt for it (root is not prompted). Validates the key's identity matches the project's expected identity (warns on mismatch — operator can override) and encrypts it with the current versioned KDF profile. |
+| **Delete** | `--server --maintenance pgp delete` | Requires authorization, typed exact phrase `DELETE PGP KEY`, reason text and an audit event; when authorized by `server.operator_token`, re-prompt for it (root is not prompted). Deletes both keys, removes `Encryption:` line from security.txt. Mail encrypted to the public key can no longer be decrypted; warn before confirmation. |
 
 **Keypair metadata is stored in the database.** The private and public key material lives in `{config_dir}/security/`; this template runs as a single instance, so there is no cluster key distribution.
 
@@ -16090,7 +16094,7 @@ CREATE TABLE IF NOT EXISTS security_pgp_key_metadata (
 
 **The metadata row on restore.** A restore into SQLite writes `security_pgp_key_metadata` back with `server.db`, so the row, the key files and `keyservers.state` come from one archive and match. A restore into a remote database never copies the `security_pgp_key_metadata` row, because that row describes the key that is live in the remote database: startup adoption (above) creates it from the live `pgp.pub.asc` when it is missing, and the seeding of an empty remote skips that row.
 
-**Operator UX:** running `{project_name} --maintenance backup` and `{project_name} --maintenance restore` covers the security keypair without any extra steps. `{project_name} --maintenance backup test [file]` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (the newest by the UTC date in the file name wins, as for restore, "Default archive selection", and the manifest is never read to choose) and also tests the daily and hourly incrementals when present, each together with its base. An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. It first authenticates and decrypts the ciphertext when the archive is encrypted (the manifest is inside it), then extracts into a temporary directory and verifies every content file against `manifest.json` `sha256`, decrypts `pgp.priv.asc.enc` with the `installation_secret` found in that same backup, compares the fingerprint of the decrypted key with `pgp.pub.asc`, reports each result, and removes the temporary directory.
+**Operator UX:** running `{project_name} --server --maintenance backup` and `{project_name} --server --maintenance restore` covers the security keypair without any extra steps. `{project_name} --server --maintenance backup test [file]` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (the newest by the UTC date in the file name wins, as for restore, "Default archive selection", and the manifest is never read to choose) and also tests the daily and hourly incrementals when present, each together with its base. An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. It first authenticates and decrypts the ciphertext when the archive is encrypted (the manifest is inside it), then extracts into a temporary directory and verifies every content file against `manifest.json` `sha256`, decrypts `pgp.priv.asc.enc` with the `installation_secret` found in that same backup, compares the fingerprint of the decrypted key with `pgp.pub.asc`, reports each result, and removes the temporary directory.
 
 ## Logging
 
@@ -16128,7 +16132,7 @@ Successful health-check requests are excluded from EVERY request log output (`ac
 - `GET /server/healthz` (the frontend route; this is the one Docker and compose healthchecks usually call)
 - `GET /api/{api_version}/server/healthz` and its alias `GET /api/healthz`
 - `GET /healthz` (root alias, when enabled)
-- The internal health request made by `{project_name} --status`
+- The internal health request made by `{project_name} --server --status`
 
 **Never suppressed:**
 - Any non-2xx health-check response: failures always log to `access.log` and `error.log` (and the console as an error)
@@ -16446,9 +16450,9 @@ metric:
 | `server.updated` | Application updated | Old version, new version |
 | `scheduler.task_failed` | Scheduled task failed | Task name, error |
 | `scheduler.task_manual_run` | Task manually triggered | Task name, IP |
-| `scheduler.task_run` | Task run by hand (`--maintenance scheduler run`, the admin action or its API) | Task name, `source` (`cli`, `web` or `api`) |
-| `scheduler.task_enabled` | Task enabled with `--maintenance scheduler enable` | Task name, `source` (`cli`), old and new `enabled` |
-| `scheduler.task_disabled` | Task disabled with `--maintenance scheduler disable` | Task name, `source` (`cli`), old and new `enabled` |
+| `scheduler.task_run` | Task run by hand (`--server --maintenance scheduler run`, the admin action or its API) | Task name, `source` (`cli`, `web` or `api`) |
+| `scheduler.task_enabled` | Task enabled with `--server --maintenance scheduler enable` | Task name, `source` (`cli`), old and new `enabled` |
+| `scheduler.task_disabled` | Task disabled with `--server --maintenance scheduler disable` | Task name, `source` (`cli`), old and new `enabled` |
 
 > **Suppression:** `scheduler.task_failed` is not emitted when `backup.failed` fires for the same execution — both would describe the same event. `scheduler.task_failed` fires only for tasks that produce no subsystem-specific audit event.
 
@@ -16737,8 +16741,8 @@ When GDPR/CCPA (right to erasure) conflicts with HIPAA/SOC2 (retention requireme
 | Control | Kind and detail |
 |---------|----------|
 | Cookie consent | **Server:** the consent banner; nothing non-essential runs before the visitor accepts |
-| Data export | **Server:** `{project_name} --maintenance data export` CLI command |
-| Data deletion | **Server:** `{project_name} --maintenance data delete` CLI command |
+| Data export | **Server:** `{project_name} --server --maintenance data export` CLI command |
+| Data deletion | **Server:** `{project_name} --server --maintenance data delete` CLI command |
 | Consent tracking | **Server:** every consent change is logged as `compliance.consent_updated`; consent itself lives in the visitor's `cookie_consent` cookie |
 | Data residency | **Operator:** Configurable allowed regions (the server has no feature for it) |
 | Privacy policy | **Server:** the `/server/privacy` page |
@@ -16784,9 +16788,9 @@ When GDPR/CCPA (right to erasure) conflicts with HIPAA/SOC2 (retention requireme
 
 | Control | Kind and detail |
 |---------|----------|
-| Data disclosure | **Server:** `{project_name} --maintenance data export` - what data is collected (we do not sell data) |
+| Data disclosure | **Server:** `{project_name} --server --maintenance data export` - what data is collected (we do not sell data) |
 | Opt-out of sale | **Server:** Dynamic: if `privacy.data.sold=false` shows the "we do not sell" notice and no opt-out control; if `privacy.data.sold=true` shows the opt-out toggle (the only case in which the control exists) |
-| Right to delete | **Server:** `{project_name} --maintenance data delete` CLI command |
+| Right to delete | **Server:** `{project_name} --server --maintenance data delete` CLI command |
 | Non-discrimination | **Operator:** Cannot deny service for exercising rights (the server has no feature for it) |
 | Privacy notice | **Server:** Dynamic based on `privacy.data.sold` setting |
 | Verification | **Server:** holding the owner token (or the operator confirming its prefix) is the verification; there are no accounts |
@@ -16810,7 +16814,7 @@ When GDPR/CCPA (right to erasure) conflicts with HIPAA/SOC2 (retention requireme
 | Physical security | N/A (cloud-native, document controls) |
 | Operations security | **Operator:** Change management, capacity planning (the server has no feature for it) |
 | Incident management | **Operator:** Defined response procedures (the server has no feature for it) |
-| Business continuity | **Server:** `--maintenance backup` and `restore`, plus the scheduled backups |
+| Business continuity | **Server:** `--server --maintenance backup` and `restore`, plus the scheduled backups |
 | Audit logging | **Server:** the tamper-evident audit log; the strictest enabled standard sets the retention (3 years with ISO27001) |
 
 #### FedRAMP (`fedramp`)
@@ -16895,19 +16899,19 @@ When GDPR/CCPA (right to erasure) conflicts with HIPAA/SOC2 (retention requireme
 
 **DPO contact source:** `contact.dpo.email` (with optional `contact.dpo.name`), part of the Contact Configuration tree (PART 12). When `dpo.email` is empty the page shows `contact.general.email`; when that is empty too it renders only a link to `/server/security`. It never invents an address and never shows the admin address. The JSON mirror is `GET /api/{api_version}/server/dpo` (`name`, `email`, `privacy_url`) and follows the same fallback chain for `email`; when no address resolves it still answers `200` with `email` = `""` (and `name` = `""` when unset), never `404`; `privacy_url` is always present: an absolute URL, the request's resolved base URL (PART 8 → "Resolution Order", never a cached value) + `/server/privacy`, or `null` only when no origin resolves at all (the `{fqdn}` order including its machine-hostname fallbacks yields nothing), because an origin is never invented; the HTML page itself links with the root-relative path `/server/privacy`. The HTML page shows the DPO name when set, the address as a `mailto:` link when one resolves, always links to `/server/privacy`, and links to `/server/security` when no address resolves.
 
-**Compliance is configured entirely in the config files (`compliance`, set in `server.yml` or any `server.d/` drop-in, PART 5 → "Configuration Files"). Consent state is stored client-side (cookies, so the server can read it per-request) — there is no server-side user consent table. Operators run `{project_name} --maintenance compliance report` for a compliance summary.**
+**Compliance is configured entirely in the config files (`compliance`, set in `server.yml` or any `server.d/` drop-in, PART 5 → "Configuration Files"). Consent state is stored client-side (cookies, so the server can read it per-request) — there is no server-side user consent table. Operators run `{project_name} --server --maintenance compliance report` for a compliance summary.**
 
-### Data Subject Commands (`--maintenance data`, `--maintenance compliance`)
+### Data Subject Commands (`--server --maintenance data`, `--server --maintenance compliance`)
 
-**There are no application accounts, so a data subject is one of two things: a SYSTEM USER (the operating-system account, PART 8 → "Per-System-User Tokens") or an OWNER (the anonymous identity shared by its primary and linked `own_` tokens, PART 8 → "Owners and Owner Tokens"). `data export` and `data delete` take exactly one selector: `--user <username>` or `--owner <owner-id-or-primary-prefix>` (as printed by `--maintenance token list`); neither or both is an error. A linked-token prefix is not an owner selector. `compliance report` is operator-wide and takes no selector. All three are authorized like other sensitive operations: `server.operator_token` OR root.**
+**There are no application accounts, so a data subject is one of two things: a SYSTEM USER (the operating-system account, PART 8 → "Per-System-User Tokens") or an OWNER (the anonymous identity shared by its primary and linked `own_` tokens, PART 8 → "Owners and Owner Tokens"). `data export` and `data delete` take exactly one selector: `--user <username>` or `--owner <owner-id-or-primary-prefix>` (as printed by `--server --maintenance token list`); neither or both is an error. A linked-token prefix is not an owner selector. `compliance report` is operator-wide and takes no selector. All three are authorized like other sensitive operations: `server.operator_token` OR root.**
 
 These are synchronous, privileged maintenance operations, not self-service web/API requests: the operator's authorization plus the selected username, owner id, or primary-token prefix is the identity check; no asynchronous request queue or export-download endpoint exists in HYBRID. The export is written immediately to the selected mode-`0600` file, and the operator is responsible for securely transferring or deleting that file. Deletion requires the typed subject confirmation unless `--yes` is explicitly used by an authorized script; it is atomic, and its completion event records counts and only the opaque subject ID. Retention exceptions are limited to the IDEA.md-declared records and reason; those records are minimized and anonymized, while backups age out under configured retention.
 
 | Command | Behavior |
 |---------|----------|
-| `--maintenance data export (--user <username> \| --owner <owner-id-or-primary-prefix>) [--output FILE]` | Writes ONE JSON file (default `{project_name}-export-{subject}-{YYYYMMDD}.json` in the current directory, mode `0600`, `{subject}` being the username or owner id; `--output -` writes to stdout). Contents: `format: 1`, the subject kind (`user` or `owner`) and, for a user, the `system_users` metadata (username, uid, status, created, rotated and last-used times; NEVER the token or its hash) plus every row of every table that references `system_users(username)` ("Per-System-User Tokens"), without any column that holds a token, a hash or a secret; for an owner, the owner metadata, every primary/linked token's nonsecret metadata (kind, prefix, name, scope, created, last used, expires, status; NEVER a token value or hash), and every resource owned by that owner, in the same shape the API returns. Nothing about other subjects, no audit or security log lines |
-| `--maintenance data delete (--user <username> \| --owner <owner-id-or-primary-prefix>) [--yes]` | Deletes, in ONE transaction, for a user the `system_users` row (the foreign keys cascade to every per-user record), and for an owner the `owners` row (which cascades to every primary/linked token and every owned resource). The operator first types the username, owner id, or primary-token prefix to confirm (`--yes` skips the prompt for scripts). A linked-token prefix is not accepted as an owner selector. A retention standard (HIPAA/SOC2) never blocks the command: what it requires to keep is the audit log, and the log is never rewritten (it is append-only and hash-chained): its entries keep the id they were written with, an opaque identifier that names nobody once the record and any mapping from that id to a person are deleted in the same transaction (the rule above). The tables that hold per-user records are found from the schema and never listed in IDEA.md ("Per-System-User Tokens"). A kind kept for a legal or contractual reason is the one exception declared in IDEA.md (name and reason): it is not deleted, and its reference to the subject is replaced by a new random id (the same id in every retained row of that subject). `--user` never touches the operating-system account, the user's home directory, its `user.token` file or running instances (the operating system owns them); it only removes what the server database holds, so the user's `sys_` token stops working at once. The command prints how many items were deleted and how many were anonymized, and `compliance.data_deletion_completed` records both counts. Backups are not rewritten: the data leaves them with their normal retention |
-| `--maintenance compliance report` | Prints a plain-text summary: the enabled standards with their effective settings, the retention periods, counts (system users, active `own_` tokens), the compliance events of the last 30 days, the time of the last backup, and the audit log integrity result (`intact (N entries)`, or `broken at <file>:<line>`; see "Audit Log Integrity"). It contains counts and settings only, never personal data |
+| `--server --maintenance data export (--user <username> \| --owner <owner-id-or-primary-prefix>) [--output FILE]` | Writes ONE JSON file (default `{project_name}-export-{subject}-{YYYYMMDD}.json` in the current directory, mode `0600`, `{subject}` being the username or owner id; `--output -` writes to stdout). Contents: `format: 1`, the subject kind (`user` or `owner`) and, for a user, the `system_users` metadata (username, uid, status, created, rotated and last-used times; NEVER the token or its hash) plus every row of every table that references `system_users(username)` ("Per-System-User Tokens"), without any column that holds a token, a hash or a secret; for an owner, the owner metadata, every primary/linked token's nonsecret metadata (kind, prefix, name, scope, created, last used, expires, status; NEVER a token value or hash), and every resource owned by that owner, in the same shape the API returns. Nothing about other subjects, no audit or security log lines |
+| `--server --maintenance data delete (--user <username> \| --owner <owner-id-or-primary-prefix>) [--yes]` | Deletes, in ONE transaction, for a user the `system_users` row (the foreign keys cascade to every per-user record), and for an owner the `owners` row (which cascades to every primary/linked token and every owned resource). The operator first types the username, owner id, or primary-token prefix to confirm (`--yes` skips the prompt for scripts). A linked-token prefix is not accepted as an owner selector. A retention standard (HIPAA/SOC2) never blocks the command: what it requires to keep is the audit log, and the log is never rewritten (it is append-only and hash-chained): its entries keep the id they were written with, an opaque identifier that names nobody once the record and any mapping from that id to a person are deleted in the same transaction (the rule above). The tables that hold per-user records are found from the schema and never listed in IDEA.md ("Per-System-User Tokens"). A kind kept for a legal or contractual reason is the one exception declared in IDEA.md (name and reason): it is not deleted, and its reference to the subject is replaced by a new random id (the same id in every retained row of that subject). `--user` never touches the operating-system account, the user's home directory, its `user.token` file or running instances (the operating system owns them); it only removes what the server database holds, so the user's `sys_` token stops working at once. The command prints how many items were deleted and how many were anonymized, and `compliance.data_deletion_completed` records both counts. Backups are not rewritten: the data leaves them with their normal retention |
+| `--server --maintenance compliance report` | Prints a plain-text summary: the enabled standards with their effective settings, the retention periods, counts (system users, active `own_` tokens), the compliance events of the last 30 days, the time of the last backup, and the audit log integrity result (`intact (N entries)`, or `broken at <file>:<line>`; see "Audit Log Integrity"). It contains counts and settings only, never personal data |
 
 In the audit events below, the subject field is one random opaque subject ID, never a username, token prefix, or token value. The ID-to-subject mapping is deleted in the same transaction as the subject records; append-only audit rows are not rewritten.
 
@@ -30878,7 +30882,7 @@ notify:
 **API Behavior:**
 - If SMTP not configured, the startup log reports `email.configured=false`
 - Email-dependent features disabled until SMTP configured
-- `{project_name} --maintenance email test` validates SMTP actually works before enabling email features
+- `{project_name} --server --maintenance email test` validates SMTP actually works before enabling email features
 
 ## Default Templates
 
@@ -31152,7 +31156,7 @@ Next run: {next_run}
 | `{version}` | Running version |
 | `{mode}` | Application mode |
 | `{timestamp}` | When the event happened |
-| `{reason}` | Why the server stopped: `signal` (a SIGTERM or SIGINT, whoever sent it: an operator, `--service stop` or a service manager all deliver the same signal and the server cannot tell them apart) or `update restart` (the server's own restart after an update) (shutdown only) |
+| `{reason}` | Why the server stopped: `signal` (a SIGTERM or SIGINT, whoever sent it: an operator, `--server --service stop` or a service manager all deliver the same signal and the server cannot tell them apart) or `update restart` (the server's own restart after an update) (shutdown only) |
 
 ### disk_low
 | Variable | Description |
@@ -31201,7 +31205,7 @@ A custom template that uses translation keys follows this order. Only an operato
 
 ## Email Template Configuration
 
-Templates are stored as files on disk. Override any built-in template by placing a file in the configured template directory. Use `{project_name} --maintenance email test` to send a test email and verify configuration.
+Templates are stored as files on disk. Override any built-in template by placing a file in the configured template directory. Use `{project_name} --server --maintenance email test` to send a test email and verify configuration.
 
 **No-JS-first (PART 15 rule):** build the server-rendered form → POST → redirect path FIRST and verify it works with JavaScript disabled; JS may only enhance what already works.
 
@@ -31347,7 +31351,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Event | Fires when | Not fired for |
 |-------|-----------|---------------|
 | `startup` | Once per process start, after the schema step, listener binding and the privilege drop have completed (the same moment as the "ready" log line) | Config hot-reloads, which are the separate "Config reloaded" event |
-| `shutdown` | Once when a graceful shutdown (`SIGTERM`, `SIGINT`, `--service stop`, or the restart after an update) has finished draining connections | Crashes and `SIGKILL`, because nothing can send mail then |
+| `shutdown` | Once when a graceful shutdown (`SIGTERM`, `SIGINT`, `--server --service stop`, or the restart after an update) has finished draining connections | Crashes and `SIGKILL`, because nothing can send mail then |
 
 - **Defaults:** neither `startup` nor `shutdown` is listed in `notify.email.events` by default. Every occurrence is always logged at INFO whatever the list says.
 - **Templates:** the built-in `startup` and `shutdown` templates use `{app_name}`, `{fqdn}`, `{hostname}`, `{version}`, `{mode}` and `{timestamp}`; `shutdown` adds `{reason}` (`signal` or `update restart`; the origin of a signal is not available to the process, so it is never guessed).
@@ -31534,7 +31538,7 @@ External schedulers (cron, Task Scheduler, etc.) are not supported
 because the built-in scheduler provides:
 - Automatic catch-up for missed runs
 - State tracking and logging
-- Visibility via `{project_name} --maintenance scheduler list` CLI command
+- Visibility via `{project_name} --server --maintenance scheduler list` CLI command
 ```
 
 ### Exceptions (NONE)
@@ -31741,7 +31745,7 @@ Execute task
 
 Without server admin (PART 28), the scheduler status is read-only through the CLI commands below (there is no API route for it; the one exception is the debug-only INTERNAL `GET /debug/scheduler`, PART 6). A task's schedule and enabled state are configuration: they live in the configuration (`scheduler.{id}`, PART 5 → "Configuration Files"), and only the admin routes of PART 28, when implemented, change them through the API. A separately invoked maintenance CLI cannot reach the live scheduler's memory, so it works through shared state: `run <id>` executes the task inside the CLI process itself (the same task code with its own context), takes the task's lock row so it never overlaps a live run and records the run in `scheduler_history`; `enable` and `disable` write the `enabled` key and the running server applies it on its next configuration reload. Task execution can be triggered, and a task enabled or disabled (which writes its `enabled` key in the file that supplies it), through the CLI commands below and, with server admin, the PART 28 admin routes; nothing else does either.
 
-**CLI - Scheduler Overview** (`{project_name} --maintenance scheduler list`):
+**CLI - Scheduler Overview** (`{project_name} --server --maintenance scheduler list`):
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -31763,7 +31767,7 @@ Without server admin (PART 28), the scheduler status is read-only through the CL
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**CLI - Task Detail** (`{project_name} --maintenance scheduler show backup_daily`):
+**CLI - Task Detail** (`{project_name} --server --maintenance scheduler show backup_daily`):
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -31795,7 +31799,7 @@ Without server admin (PART 28), the scheduler status is read-only through the CL
 │  2025-01-14 02:00   14.8 seconds ✓        Verified: 2 backups, 27 megabytes│
 │  2025-01-13 02:00   45.2 seconds ✗        Error: disk full                │
 │                                                                             │
-│  History: {project_name} --maintenance scheduler history backup_daily      │
+│  History: {project_name} --server --maintenance scheduler history backup_daily      │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -31843,12 +31847,12 @@ These are `--maintenance` verbs: the server persona has no subcommands of its ow
 
 | Command | Description |
 |---------|-------------|
-| `{project_name} --maintenance scheduler list` | List all tasks and status |
-| `{project_name} --maintenance scheduler show <id>` | Get task details |
-| `{project_name} --maintenance scheduler run <id>` | Run task immediately |
-| `{project_name} --maintenance scheduler enable <id>` | Enable task |
-| `{project_name} --maintenance scheduler disable <id>` | Disable task |
-| `{project_name} --maintenance scheduler history <id>` | Get execution history |
+| `{project_name} --server --maintenance scheduler list` | List all tasks and status |
+| `{project_name} --server --maintenance scheduler show <id>` | Get task details |
+| `{project_name} --server --maintenance scheduler run <id>` | Run task immediately |
+| `{project_name} --server --maintenance scheduler enable <id>` | Enable task |
+| `{project_name} --server --maintenance scheduler disable <id>` | Disable task |
+| `{project_name} --server --maintenance scheduler history <id>` | Get execution history |
 
 ### Shutdown Behavior
 
@@ -33548,8 +33552,8 @@ groups:
 ## Backup Command
 
 ```bash
-{project_name} --maintenance backup [filename]
-{project_name} --maintenance backup test [file]
+{project_name} --server --maintenance backup [filename]
+{project_name} --server --maintenance backup test [file]
 ```
 
 `backup test` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (chosen by the UTC date in the file name, "Default archive selection") and also tests the daily and hourly incrementals when present, each together with its base: every file the next restore could use (incrementals have fixed names without a date, so they are tested when present, never "dated"). An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. A named archive replaces that default: `file` (CLI) and `backup_file` (web and API) test exactly the named archive, an incremental together with its base, and nothing else; only an omitted name tests the whole default set. The run uses ONE password for every encrypted archive of the set (the one supplied, or `{PROJECT_NAME}_BACKUP_PASSWORD`). A restorable pair shares one password but different pairs may not ("Password change"), so an archive that password cannot open is reported as failed with the reason `password_mismatch`, never skipped and never passed, the other archives are still verified and the overall result is failed; test that archive on its own by naming it and giving its own password. It first authenticates and decrypts the ciphertext when the archive is encrypted (the manifest is inside it), then extracts into a temporary directory and verifies every content file against `manifest.json` `sha256`, reports each result and removes the temporary directory.
@@ -33576,7 +33580,7 @@ groups:
 
 **Where a backup stages its files.** The snapshot and the archive are staged in `{cache_dir}/tmp/` (the application's temporary directory, "Auto-cleaned"), with the archive finished beside its final path in the target directory (`{backup_dir}` or its fallback) so the rename stays on one filesystem. A backup never uses the project temp root of the build and test rules (`${TMPDIR:-$HOME/.local/tmp}/...`): that tree is for development and tests, and a service user's `$HOME` may not exist or be writable (`mkdir /root/.local: permission denied`). `{cache_dir}/tmp/` is created at startup with the other app directories (step 8b, or step 9 in user mode), and a run that finds it missing creates it ("Path Checks"), and `{backup_dir}` is the directory step 8b creates and step 8j probes.
 
-**Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. A remote database with no `app_secrets` rows has nothing to differ from and is seeded from the archive (next paragraph). When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and the archived key is used only when the operator imports it explicitly (`--maintenance pgp import`).
+**Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. A remote database with no `app_secrets` rows has nothing to differ from and is seeded from the archive (next paragraph). When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and the archived key is used only when the operator imports it explicitly (`--server --maintenance pgp import`).
 
 **Remote database (libSQL/Turso driver):** the remote database itself is never part of a backup (its `app_secrets` rows are the one exception, exported as `app_secrets.json`), and that is neither an error nor a warning (a remote database is backed up by its own provider; the backup writes one `info` line naming the driver and records it as the manifest field `source_driver`). On restore with a remote driver configured there is no `server.db` to restore: the archive's `app_secrets.json` is applied to the remote database ONLY when its `app_secrets` rows are absent (a new setup generates them exactly as at first start), and a remote database that already holds application data (any row in a table other than `app_secrets`) is left untouched, which includes never seeding it from the archive's local databases. The two conditions are independent and never override one another: `app_secrets.json` is applied exactly when the remote has no `app_secrets` rows, whether or not it holds application data, and the seeding or untouched rule looks only at the application tables. An archive taken with the SQLite driver (manifest `source_driver` is `sqlite`; a manifest without the field is refused as an unsupported archive, "No Migrations") seeds an empty remote database from its `server.db`, exactly as a new setup initializes it.
 
@@ -33685,11 +33689,11 @@ When compliance mode is on:
 
 ```bash
 # With backup.encryption.password set, the backup is encrypted with it and nothing is asked:
-{project_name} --maintenance backup
+{project_name} --server --maintenance backup
 # Creates the encrypted backup
 
 # Restore encrypted backup:
-{project_name} --maintenance restore backup.tar.gz.enc
+{project_name} --server --maintenance restore backup.tar.gz.enc
 # Prompts for password
 ```
 
@@ -34050,9 +34054,9 @@ backup only: highest priority wins, and it consumes no monthly, weekly or daily 
 | **Base protection** | Retention and manual/API deletion never remove a full that is the `base_backup` of a retained incremental. Manual/API deletion returns `409 BACKUP_BASE_IN_USE`; delete or replace the dependent incremental first |
 | **Verification** | An incremental is verified like a full, plus: the base file exists and the `sha256` field of ITS manifest equals `base_sha256` |
 | **First run** | No previous full: skip the daily incremental |
-| **Password change** | The base full's `key_id` is read from its cleartext header ("Encrypted archive format", PART 20), never from the encrypted manifest, so it is readable whatever password is configured. The run re-derives a key from the CURRENT password with the base's own salt and Argon2id parameters, computes `key_id` and compares: equal = same password, different = the password changed. A header that does not parse (bad magic or parameters) is a corrupt base, not a change. Either way the run skips the daily incremental (as on the first run), creates a new full under the current password and logs it (INFO for a change, WARN for a corrupt base); the integrity of the old base is the job of `--maintenance backup test`. A restorable pair is one full plus the incremental based on it, and a pair always shares ONE password. The server stores only the CURRENT password, so verifying (`--maintenance backup test`) or restoring an archive made under an older password needs the operator to supply that password. Immediately after the password-change run, the old full and its old incremental remain one restorable pair (using the old password), while the new full is restorable alone (using the new password). The next run writes an incremental based on the new full and replaces the old incremental, ending the old pair; its former base remains a standalone full and ages out under normal retention. The daily-incremental slot always contains exactly one file. |
+| **Password change** | The base full's `key_id` is read from its cleartext header ("Encrypted archive format", PART 20), never from the encrypted manifest, so it is readable whatever password is configured. The run re-derives a key from the CURRENT password with the base's own salt and Argon2id parameters, computes `key_id` and compares: equal = same password, different = the password changed. A header that does not parse (bad magic or parameters) is a corrupt base, not a change. Either way the run skips the daily incremental (as on the first run), creates a new full under the current password and logs it (INFO for a change, WARN for a corrupt base); the integrity of the old base is the job of `--server --maintenance backup test`. A restorable pair is one full plus the incremental based on it, and a pair always shares ONE password. The server stores only the CURRENT password, so verifying (`--server --maintenance backup test`) or restoring an archive made under an older password needs the operator to supply that password. Immediately after the password-change run, the old full and its old incremental remain one restorable pair (using the old password), while the new full is restorable alone (using the new password). The next run writes an incremental based on the new full and replaces the old incremental, ending the old pair; its former base remains a standalone full and ages out under normal retention. The daily-incremental slot always contains exactly one file. |
 
-**Restore (`--maintenance restore [file]`):** the file is optional; with none, the newest full backup in `{backup_dir}` ("Default archive selection") is restored after a typed confirmation.
+**Restore (`--server --maintenance restore [file]`):** the file is optional; with none, the newest full backup in `{backup_dir}` ("Default archive selection") is restored after a typed confirmation.
 
 | Given | Behavior |
 |-------|----------|
@@ -34073,7 +34077,7 @@ An invalid value follows "Invalid → default" (ignored with one warning, then t
 
 ```bash
 # the file is optional: no file restores the newest full backup in {backup_dir} after a typed confirmation
-{project_name} --maintenance restore [backup-file]
+{project_name} --server --maintenance restore [backup-file]
 ```
 
 ### Restore Authorization
@@ -34103,13 +34107,13 @@ The supplied `password` decrypts and authenticates the archive only. Because `ba
 
 ```bash
 # Encrypted backup - prompts for password
-{project_name} --maintenance restore backup_2025-01-15.tar.gz.enc
+{project_name} --server --maintenance restore backup_2025-01-15.tar.gz.enc
 Enter backup password: ••••••••••••
 Verifying backup integrity... OK
 Restoring...
 
 # Unencrypted backup - no password needed
-{project_name} --maintenance restore backup_2025-01-15.tar.gz
+{project_name} --server --maintenance restore backup_2025-01-15.tar.gz
 ```
 
 **Typed confirmation.** The confirmation value is the word `RESTORE` (case-sensitive): the CLI prompts for it, the WebUI dialog has a field for it and the API body carries it as `"confirm"`. A missing or different value is `422 VALIDATION_FAILED` and nothing is touched.
@@ -34134,11 +34138,11 @@ Restoring...
 
 ```bash
 # Encrypted backup - password required
-{project_name} --maintenance restore backup_2025-01-15.tar.gz.enc
+{project_name} --server --maintenance restore backup_2025-01-15.tar.gz.enc
 # Prompts for password
 
 # Unencrypted backup - no password
-{project_name} --maintenance restore backup_2025-01-15.tar.gz
+{project_name} --server --maintenance restore backup_2025-01-15.tar.gz
 ```
 
 ### Restore Verification
@@ -34164,7 +34168,7 @@ Restoring...
 | **Restore to same server** | Overwrites current config and database |
 | **Restore to new server** | Server restarts with restored configuration |
 | **Version mismatch** | Warning shown, schema updates applied if needed |
-| **Restore while serving (WebUI and API)** | The server verifies the archive, enters `maintenance` (requests get `503`, health reports it), stops its scheduler and writers, runs the same restore flow as `--maintenance restore`, then restarts itself in place (the update-restart mechanism); the request that started it answers `202` (the API with the standard envelope and `status_url` `/server/healthz`; the WebUI form with a rendered "Restoring" page and a link to `/server/healthz` for the operator to check manually, so it needs no JavaScript and the generic `303` rule of the admin web actions does not apply to it). It needs the same admin authority as any admin mutation plus a typed confirmation. `--maintenance restore` is the offline form: it runs with the server stopped |
+| **Restore while serving (WebUI and API)** | The server verifies the archive, enters `maintenance` (requests get `503`, health reports it), stops its scheduler and writers, runs the same restore flow as `--server --maintenance restore`, then restarts itself in place (the update-restart mechanism); the request that started it answers `202` (the API with the standard envelope and `status_url` `/server/healthz`; the WebUI form with a rendered "Restoring" page and a link to `/server/healthz` for the operator to check manually, so it needs no JavaScript and the generic `303` rule of the admin web actions does not apply to it). It needs the same admin authority as any admin mutation plus a typed confirmation. `--server --maintenance restore` is the offline form: it runs with the server stopped |
 
 ---
 
@@ -34178,7 +34182,7 @@ Restoring...
 --update [command]
 ```
 
-**Alias:** `--maintenance update [cmd]` is an alias for `--update [cmd]`: it accepts exactly the subcommands of the Commands table below (a subcommand missing from that table is not accepted) and has the same default (`yes` when no subcommand is given)
+**Alias:** `--server --maintenance update [cmd]` is an alias for `--update [cmd]`: it accepts exactly the subcommands of the Commands table below (a subcommand missing from that table is not accepted) and has the same default (`yes` when no subcommand is given)
 
 ## Commands
 
@@ -34217,7 +34221,7 @@ Restoring...
 # Perform update (these are equivalent)
 {project_name} --update
 {project_name} --update yes
-{project_name} --maintenance update
+{project_name} --server --maintenance update
 
 # Switch the server channel (server mode only)
 {project_name} --update branch beta
@@ -34321,7 +34325,7 @@ A successful manual `--update check` or `update_check` task upserts the singleto
 3. The restart runs as root. Startup step 7b opens the staged `{project_name}.new` without following symlinks, requires a regular file owned by the expected service UID, and copies its bytes through that open file descriptor into a newly created, root-owned, owner-only temporary file in the protected install directory. It never executes, renames, or trusts a path supplied by the service after opening the file. The root phase opens the version selector the same way (no symlink, regular file, expected service UID, at most 64 bytes), accepts only a valid version string of the active channel's format (the channel is `update.branch` as the early peek read it), and independently fetches the official digest for exactly that version over HTTPS (TLS verified, short timeout; never from `{data_dir}/update/`) and verifies the protected copy against it. A fetch failure, staging-file validation failure, or digest mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, fsyncs the protected copy, preserves the current binary as `.previous`, runs `replaceBinary()` using only the protected copy (step 4), deletes only the staged `{project_name}.new`, its digest and the version selector, writes the internal update-attempt marker, retains the readiness marker area, pending record, and `.previous`, then re-executes the new binary (step 5), which continues at step 6 as the new version.
 4. Any failure (bad checksum, rename error, unreadable or invalid version selector): the staged files (binary, digest and version selector) are deleted, the old binary keeps running, `update.failed` is recorded and the Server Admins get the `update_failed` notification. The same version is not staged again until the next release.
 
-**Restart support:** systemd (`Restart=on-failure`), launchd (`KeepAlive`), runit, s6 and rc.d (`daemon -r` restarts the server whenever it exits) restart the service after exit `75`. rc.d counts only when the server's parent process is `daemon` (the rc.d script's `daemon -r`), never merely because `/etc/rc.subr` exists: a server started by hand on a BSD host has no supervisor. OpenRC and SysV do not supervise it: the staged update waits for the next start (boot or `--service restart`) and the Server Admins get the `update_staged` notification (restart to apply).
+**Restart support:** systemd (`Restart=on-failure`), launchd (`KeepAlive`), runit, s6 and rc.d (`daemon -r` restarts the server whenever it exits) restart the service after exit `75`. rc.d counts only when the server's parent process is `daemon` (the rc.d script's `daemon -r`), never merely because `/etc/rc.subr` exists: a server started by hand on a BSD host has no supervisor. OpenRC and SysV do not supervise it: the staged update waits for the next start (boot or `--server --service restart`) and the Server Admins get the `update_staged` notification (restart to apply).
 
 ### Rollback After an Unhealthy Update
 
@@ -34331,7 +34335,7 @@ A successful manual `--update check` or `update_check` task upserts the singleto
 - The staged `{project_name}.new`, its informational digest and the version selector `{project_name}.new.version` remain in untrusted `{data_dir}/update/`. The selector never outlives its update: it is deleted with the other staged files at the swap, on any failure and when a new update is staged (a leftover of a crash is deleted at the next startup step 7b), so a rollback finds none. Startup step 7b opens the staged file without following symlinks, requires a regular file owned by the expected service UID, copies it through the open descriptor into an exclusive root-owned temporary file beside `{current_binary}`, and verifies that protected copy against the release checksum fetched independently over verified HTTPS. The replacement uses only that protected copy; after the atomic swap, delete the staged binary, digest and version selector but retain the pending record and `.previous`.
 - Re-exec the candidate with the internal `{PROJECT_NAME}_UPDATE_ATTEMPT={new_version}` environment marker, set only by the elevated updater for that child. The candidate skips pending-update recovery only for that matching attempt, starts a 60-second watchdog, and after its listeners are bound and local readiness check succeeds writes `{data_dir}/update/{new_version}.ready`. If not ready by the deadline it exits nonzero; the service manager or next manual elevated start then enters recovery. The ready marker is an availability signal only, never authorization or checksum evidence. Do not emit `update_installed` before readiness.
 - On the next elevated startup, startup step 7b checks `{current_binary}.update-pending.json` before applying another staged version. A matching `{new_version}.ready` marker finalizes the update: record `update.installed` with previous/new versions, remove the marker, pending record and `.previous`, then continue startup. If the marker is absent or does not match, stop the service, restore `.previous`, remove the failed candidate and pending state, record `update.rollback_started` and then `update.rolled_back` (or `update.rollback_failed` when the restore itself fails) with `previous_version`, `attempted_version`, `failure_stage`, and `reason` (when the pending record cannot be parsed: `attempted_version` is the running binary's version, `previous_version` is `unknown`, `failure_stage` is `pending_record` and `reason` is the parse error), and send Server Admins the existing `update_failed` notification with both versions and the failure stage/reason. Never include filesystem paths or secrets in the notification.
-- **Handing the attempt to the candidate (every OS, system or per-user).** The environment marker works only when the updater or startup step 7b executes the candidate itself. A service manager starts a service with its configured environment, so a candidate it starts (a service restart or `--service restart`, including the one of a Unix `--update yes`) receives the attempt as the one-shot `{data_dir}/update/{new_version}.attempt` file plus `attempt` in the pending record, written before the restart and consumed once, as the Windows bullet below describes. A root updater creates that file owned by the service account, exclusively and without following symlinks; on Unix the root phase of step 7b consumes it before the privilege drop, opening the update directory without following symlinks.
+- **Handing the attempt to the candidate (every OS, system or per-user).** The environment marker works only when the updater or startup step 7b executes the candidate itself. A service manager starts a service with its configured environment, so a candidate it starts (a service restart or `--server --service restart`, including the one of a Unix `--update yes`) receives the attempt as the one-shot `{data_dir}/update/{new_version}.attempt` file plus `attempt` in the pending record, written before the restart and consumed once, as the Windows bullet below describes. A root updater creates that file owned by the service account, exclusively and without following symlinks; on Unix the root phase of step 7b consumes it before the privilege drop, opening the update directory without following symlinks.
 - **Windows handoff of the attempt marker.** The Service Control Manager starts a service with its configured environment, so the elevated updater cannot pass `{PROJECT_NAME}_UPDATE_ATTEMPT` to the restarted service, and the service account cannot write the protected install directory, so the pending record beside the binary stays read-only to it. The marker therefore travels as its own one-shot file in the service-writable update directory: the elevated updater writes `{data_dir}/update/{new_version}.attempt` (owned by the service account, content: the attempted version) before it stops and starts the service through the SCM, and records the same version as `attempt` in `{current_binary}.update-pending.json` (Administrator-owned, unchanged ACL). At startup step 7b the service reads the pending record (read access is enough), and when its `attempt` equals its own version it consumes the marker by renaming `{new_version}.attempt` to `{new_version}.attempt.consumed` (one atomic rename inside its own directory; only the start whose rename succeeds counts) and treats this one start exactly as a start that carried the environment marker (it skips pending-update recovery and runs the 60-second watchdog). A later start that finds only the `.consumed` file and no matching `{new_version}.ready` marker is the failed-attempt case and enters recovery, so the marker works once and cannot be replayed. Finalization and rollback (both elevated) remove the record and both marker files; the service account never gains create or delete rights in the install directory.
 - **Windows recovery (who finalizes or rolls back).** A Windows service runs as its virtual service account and is never elevated, so it never performs step 7b's finalize-or-rollback and never installs automatically (a non-elevated server only notifies). For a Windows SERVICE install the update is always the elevated `--update yes` process, and that process performs the recovery itself (a per-user Windows install has no service and follows "Per-user installs" below, unelevated): after the SCM start it waits up to 90 seconds (the candidate's own 60-second readiness deadline plus a 30-second margin for the service start and the marker write; a candidate that missed its 60 seconds has already exited nonzero) for `{data_dir}/update/{new_version}.ready`; when the marker appears it finalizes (records `update.installed`, removes the record, the markers and `.previous`); when it does not, it stops the service through the SCM, appends `update.rollback_started` to `audit.log`, restores `.previous` as described below and appends `update.rolled_back` (or `update.rollback_failed`), in that order. Only after those events are written does it create `{data_dir}/update/{new_version}.rolled_back` (owned by the service account, mode `0600`; the content is `previous_version`, `attempted_version`, `failure_stage` and `reason`, the fields of the audit event) and ONLY THEN start the service through the SCM. The restarted service is the one consumer of that marker, so the marker must exist before it can start: a marker written after the start can be missed, and the `update_failed` notification would then never be sent. The restarted service sends the `update_failed` notification once from the marker's content and then deletes the file. The service's own step 7b only consumes the attempt marker.
 - **Per-user installs (never elevated).** A manual `--update yes` on a user-installed binary ("Automatic installation privilege") runs the same flow with every root- or Administrator-owned file read as owned by the installing UID (`.previous`, the pending record, mode `0600`) and every "elevated startup" read as a start by that same UID. The `--update yes` process supervises readiness like the Windows updater: when a user service manager (systemd `--user`, launchd agent) runs the server, it writes the `.attempt` file, restarts the server there, waits up to 90 seconds for the ready marker and finalizes or rolls back itself; with no supervisor it writes the one-shot `.attempt` file and leaves the pending record, and the next start by that UID consumes the marker exactly like a Windows service start and runs the watchdog, while a later start that finds only `.attempt.consumed` and no ready marker rolls back. It never escalates privileges. This holds on Windows too: a per-user install there (the binary under the user's own profile, no Windows service) uses this unelevated flow, never the elevated updater of "Windows recovery".
@@ -36833,7 +36837,7 @@ echo "Incus tests completed successfully ($MODES)"
 | `systemd` | `images:debian/trixie` (latest Debian stable) | `/etc/systemd/system/{internal_name}.service` | `systemctl is-active`, `is-enabled`, `show -p MainPID` |
 | `openrc` | `images:alpine/{latest_stable}` (the newest numbered Alpine release, `3.25` since 2026-12-03; never `edge`. A script pins it once as `ALPINE_STABLE` and the project bumps that one value when Alpine publishes a new stable branch) | `/etc/init.d/{internal_name}` (`#!/sbin/openrc-run`) | `rc-service {internal_name} status`, `rc-update show default`, the pid file |
 
-**Every mode runs the same steps (the `--service` commands with `--server system`), in this order:** init identity (PID 1, and no foreign init) → `--service --install` (file exists, enabled, active, health answers) → `--service restart` (new PID) → `--service stop` (stopped, port closed) → `--service start` → API, project-specific, operator-token, CLI and rename tests → `incus restart` of the container (service still enabled and back by itself, health answers) → `--service --disable` (not enabled, not active, file kept) → `--service --install` again → `--service --uninstall` (file removed, not enabled, not active, data removed).
+**Every mode runs the same steps (the `--service` commands with `--server system`), in this order:** init identity (PID 1, and no foreign init) → `--server --service --install` (file exists, enabled, active, health answers) → `--server --service restart` (new PID) → `--server --service stop` (stopped, port closed) → `--server --service start` → API, project-specific, operator-token, CLI and rename tests → `incus restart` of the container (service still enabled and back by itself, health answers) → `--server --service --disable` (not enabled, not active, file kept) → `--server --service --install` again → `--server --service --uninstall` (file removed, not enabled, not active, data removed).
 
 
 | Test | Expected |
@@ -37093,7 +37097,7 @@ set -eo pipefail
 echo '=== Open API Smoke Tests ==='
 
 # Start server
-/app/${PROJECT_NAME} --port 64580 &
+/app/${PROJECT_NAME} --server --port 64580 &
 SERVER_PID=$!
 sleep 3
 
@@ -37652,7 +37656,7 @@ jobs:
   build:
     # Inherits read-only — no overrides needed
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     ...
 
   release:
@@ -37818,7 +37822,7 @@ jobs:
 
   workflow-policy:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Verify all third-party actions are pinned to a 40-char SHA
@@ -37846,7 +37850,7 @@ jobs:
 
   image-scan:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       # hashFiles() is not valid in a job-level if — checkout first, then gate each step
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -37900,7 +37904,7 @@ Canonical job pattern for `ci.yml` / `release.yml`:
 jobs:
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38160,7 +38164,7 @@ Runs on push and pull requests; security jobs (`secret-scan`, `workflow-policy`,
 
 **Host-runner jobs:** `secret-scan` and `image-scan` run directly on the host runner (`runs-on: ubuntu-26.04`, NO `container:`): the docker-based truffleHog action and the image build need the host Docker daemon, which a job inside the Go container does not have. They install no tool inline either (pinned actions only). `image-scan` has no `needs`: it builds its own image, so the weekly schedule, where `build` is skipped, still runs it.
 
-**A run never wastes build time:** every job sets a time limit (`timeout-minutes`, GitLab `timeout`, Jenkins `timeout`), so a hung step ends the run instead of holding a runner for hours. The cheap gates (format, lint, secret scan, vulnerability check) finish before any long build or publish starts. The Dockerfile build stage runs on `$BUILDPLATFORM` and cross-compiles; a compiler never runs under emulation. On every provider, an image is built for the runner's platform, loaded and checked BEFORE the multi-architecture push, never after it.
+**A run never wastes build time:** every job sets a time limit (`timeout-minutes`, GitLab `timeout`, Jenkins `timeout`), so a hung step ends the run instead of holding a runner until the provider gives up. The limit is sized to what the job does, about twice its normal duration (a multi-architecture image build, a cold compile or a database suite can legitimately take hours); a job that legitimately needs longer raises its limit, never removes it. The cheap gates (format, lint, secret scan, vulnerability check) finish before any long build or publish starts. The Dockerfile build stage runs on `$BUILDPLATFORM` and cross-compiles; a compiler never runs under emulation. On every provider, an image is built for the runner's platform, loaded and checked BEFORE the multi-architecture push, never after it.
 
 ```yaml
 name: CI
@@ -38199,7 +38203,7 @@ jobs:
   lint:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38214,7 +38218,7 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38245,7 +38249,7 @@ jobs:
     if: github.event_name != 'schedule'
     needs: [lint, test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38294,7 +38298,7 @@ jobs:
 
   workflow-policy:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Verify all third-party actions are pinned to a 40-char SHA
@@ -38319,7 +38323,7 @@ jobs:
 
   image-scan:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       # hashFiles() is not valid in a job-level if — checkout first, then gate each step
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -38395,7 +38399,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38409,7 +38413,7 @@ jobs:
   build:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38485,7 +38489,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38505,7 +38509,7 @@ jobs:
   release:
     needs: [build, sbom]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
       id-token: write
@@ -38629,7 +38633,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38642,7 +38646,7 @@ jobs:
 
   version:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
@@ -38661,7 +38665,7 @@ jobs:
   build:
     needs: [test, version]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38738,7 +38742,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38758,7 +38762,7 @@ jobs:
   release:
     needs: [build, version, sbom]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
       id-token: write
@@ -38862,7 +38866,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38875,7 +38879,7 @@ jobs:
 
   version:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
@@ -38890,7 +38894,7 @@ jobs:
   build:
     needs: [test, version]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38966,7 +38970,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -38986,7 +38990,7 @@ jobs:
   release:
     needs: [build, version, sbom]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
       id-token: write
@@ -39109,7 +39113,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39123,7 +39127,7 @@ jobs:
   build-standard:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     if: github.event_name != 'schedule'
     permissions:
       contents: read
@@ -39302,7 +39306,7 @@ jobs:
   build-devel:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (github.ref == 'refs/heads/main')
     permissions:
       contents: read
@@ -39553,7 +39557,7 @@ jobs:
   lint:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39568,7 +39572,7 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39599,7 +39603,7 @@ jobs:
     if: github.event_name != 'schedule'
     needs: [lint, test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39648,7 +39652,7 @@ jobs:
 
   workflow-policy:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Verify all third-party actions are pinned to a 40-char SHA
@@ -39673,7 +39677,7 @@ jobs:
 
   image-scan:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       # hashFiles() is not valid in a job-level if — checkout first, then gate each step
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -39723,7 +39727,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39737,7 +39741,7 @@ jobs:
   build:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39813,7 +39817,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39833,7 +39837,7 @@ jobs:
   release:
     needs: [build, sbom]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
 
@@ -39952,7 +39956,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -39965,7 +39969,7 @@ jobs:
 
   version:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
@@ -39984,7 +39988,7 @@ jobs:
   build:
     needs: [test, version]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -40061,7 +40065,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -40081,7 +40085,7 @@ jobs:
   release:
     needs: [build, version, sbom]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
 
@@ -40181,7 +40185,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -40194,7 +40198,7 @@ jobs:
 
   version:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
@@ -40209,7 +40213,7 @@ jobs:
   build:
     needs: [test, version]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -40285,7 +40289,7 @@ jobs:
   sbom:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -40305,7 +40309,7 @@ jobs:
   release:
     needs: [build, version, sbom]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
 
@@ -40403,7 +40407,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -40417,7 +40421,7 @@ jobs:
   build-standard:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     if: github.event_name != 'schedule'
     permissions:
       contents: read
@@ -40611,7 +40615,7 @@ jobs:
   build-devel:
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (github.ref == 'refs/heads/main')
     permissions:
       contents: read
@@ -40841,7 +40845,7 @@ variables:
   BUILD_IMAGE: "casjaysdev/go:latest"
 
 default:
-  timeout: 45m
+  timeout: 4h
 
 stages:
   - lint
@@ -41824,7 +41828,7 @@ All projects MUST have a `Jenkinsfile` in the repository root.
 ```groovy
 pipeline {
     options {
-        timeout(time: 90, unit: 'MINUTES')
+        timeout(time: 240, unit: 'MINUTES')
     }
 
     agent none
@@ -43198,7 +43202,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -43218,7 +43222,7 @@ jobs:
     needs: build
     if: ${{ vars.DOCS_PAGES == 'true' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       pages: write
       id-token: write
@@ -45695,7 +45699,7 @@ func RegisterAdminRoutes(mux *http.ServeMux) {
 
 ### Setup Flow
 
-On first run, a one-time setup token is generated and displayed once only to an interactive operator TTY over process stdout. This is credential delivery, never a log event: do not send it to a logger, file, journal, service-manager capture, or non-interactive stdout. If no secure TTY is available, keep only its SHA-256 hash pending; an authorized root must later rotate it through the TTY-only `--maintenance setup-token` command. Admin setup follows this flow:
+On first run, a one-time setup token is generated and displayed once only to an interactive operator TTY over process stdout. This is credential delivery, never a log event: do not send it to a logger, file, journal, service-manager capture, or non-interactive stdout. If no secure TTY is available, keep only its SHA-256 hash pending; an authorized root must later rotate it through the TTY-only `--server --maintenance setup-token` command. Admin setup follows this flow:
 
 | Step | Action |
 |------|--------|
@@ -45753,8 +45757,8 @@ On first run, a one-time setup token is generated and displayed once only to an 
 - Generated on first run ONLY
 - Displayed in console ONCE (never stored in plain text)
 - Valid until setup completes (redeeming it does not consume it; setup resumes with the same token), invalidated at completion
-- If the first-run token is lost before setup completes, root may use `{project_name} --maintenance setup-token` to rotate only the pending setup token from an interactive TTY; the previous token becomes invalid immediately, and setup state/configuration are not reset; installed-server recovery follows the separate primary-admin recovery flow. Existing configuration and database state are never reset
-- **Lifecycle (the persisted state).** Setup is PENDING while the hash file `{config_dir}/setup_token.txt` exists and no ACTIVE primary admin exists; the pending admin that the `account` step writes does not count, because it is not an account until `complete`. It is COMPLETE once the single `complete` transaction has activated the admin row, and the token file is deleted right after that commit. No other flag exists. A crash between the commit and the deletion leaves an active primary admin plus a stray file: startup deletes the stray file and treats setup as complete. A first run whose file is missing while no active admin exists (deleted by hand) generates a new token and hash at startup, and the pending admin and the earlier step results stay. `--maintenance setup-token` reads this state first: pending, it rotates; complete, it refuses with a one-line error (`setup is already complete`) and the usage exit code of the shared Exit Codes table (PART 8), changing nothing.
+- If the first-run token is lost before setup completes, root may use `{project_name} --server --maintenance setup-token` to rotate only the pending setup token from an interactive TTY; the previous token becomes invalid immediately, and setup state/configuration are not reset; installed-server recovery follows the separate primary-admin recovery flow. Existing configuration and database state are never reset
+- **Lifecycle (the persisted state).** Setup is PENDING while the hash file `{config_dir}/setup_token.txt` exists and no ACTIVE primary admin exists; the pending admin that the `account` step writes does not count, because it is not an account until `complete`. It is COMPLETE once the single `complete` transaction has activated the admin row, and the token file is deleted right after that commit. No other flag exists. A crash between the commit and the deletion leaves an active primary admin plus a stray file: startup deletes the stray file and treats setup as complete. A first run whose file is missing while no active admin exists (deleted by hand) generates a new token and hash at startup, and the pending admin and the earlier step results stay. `--server --maintenance setup-token` reads this state first: pending, it rotates; complete, it refuses with a one-line error (`setup is already complete`) and the usage exit code of the shared Exit Codes table (PART 8), changing nothing.
 - Format: 32 hexadecimal characters (128-bit random)
 
 ### Relationship to the Operator Token (`server.operator_token`) and the Setup Wizard
@@ -45767,7 +45771,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 
 ## Single Server Admin
 
-**There is exactly one server admin account — the main server admin, backed by `server.operator_token`.** There is no mechanism to add, invite, or sync additional admin accounts. If the token is lost, rotate it in `secrets.yml` or use the privileged primary-admin recovery flow in `--maintenance setup`; setup never resets existing configuration.
+**There is exactly one server admin account — the main server admin, backed by `server.operator_token`.** There is no mechanism to add, invite, or sync additional admin accounts. If the token is lost, rotate it in `secrets.yml` or use the privileged primary-admin recovery flow in `--server --maintenance setup`; setup never resets existing configuration.
 
 ## Server Admin Security
 
@@ -45798,8 +45802,8 @@ On first run, a one-time setup token is generated and displayed once only to an 
 
 | Scenario | Recovery Method |
 |----------|-----------------|
-| Lost admin token | Read or rotate `server.operator_token` in `secrets.yml` on the host (PART 11), or use the privileged primary-admin recovery flow in `--maintenance setup` |
-| Lost 2FA | Use recovery keys, or use the separately confirmed, audited MFA recovery action in `--maintenance setup` |
+| Lost admin token | Read or rotate `server.operator_token` in `secrets.yml` on the host (PART 11), or use the privileged primary-admin recovery flow in `--server --maintenance setup` |
+| Lost 2FA | Use recovery keys, or use the separately confirmed, audited MFA recovery action in `--server --maintenance setup` |
 
 ### Server Admin Account Security Details
 
@@ -45992,7 +45996,7 @@ The web pages render the same values from the same service calls; a field never 
 - Project name/logo at top
 - No links to the public site of its own: the login page is not a shell exception, so it carries the shared header and footer (including the shell's brand link to `/`), and the card adds no further public links
 - Version number at bottom (small)
-- No token recovery link (recover the token on the host via `secrets.yml` or `--maintenance setup`)
+- No token recovery link (recover the token on the host via `secrets.yml` or `--server --maintenance setup`)
 
 ### Dashboard (`/server/{admin_path}`)
 
@@ -46971,7 +46975,7 @@ The admin panel MUST include a scheduler section with:
 
 **Setup state and token acknowledgement.** Setup keeps no session. The setup Bearer token authenticates every call and each step writes its result durably as soon as it succeeds (the admin row, the hash of the generated token, the configuration values, the pending security choices), so the progress is derived from stored data. The `account` step is read from the pending admin row and the `token` step from the token hash together with its acknowledgement. `config`, `security` and `services`, which may keep every default, and the token acknowledgement are each recorded as a `server_state` row (`setup.config`, `setup.security`, `setup.services`, `setup.token_ack`), written after the step's values are saved: a crash in between leaves the step `pending`, and saving it again is harmless. The `setup.token_ack` row is written by the web `token_ack` or, for an API client, by the disclosure, and is deleted when a replacement token is issued; `complete` deletes all four rows. The status call reports the progress: `GET /api/{api_version}/server/{admin_path}/setup` returns each step as `done` or `pending`, a step whose earlier steps are not done answers `409 SETUP_STEP_ORDER`, a completed `account` step is not repeated, the `token` step is the one intentional repeat (it may be called again until its token is acknowledged, below), and `config`, `security` and `services` may be saved again until `complete`. The generated token is disclosed once, in the response of `POST /api/{api_version}/server/{admin_path}/setup/token`; a lost response or a missing acknowledgement never shows the same value again: repeating `POST /api/{api_version}/server/{admin_path}/setup/token` revokes the unacknowledged token and returns a replacement (again once), so at most one unacknowledged setup token exists and acknowledgement is always possible.
 
-**Pending admin and completion.** The admin row written by the `account` step is a pending admin until `complete`: it has no session, cannot sign in, and the generated API token authenticates nothing (every route outside setup still treats the instance as not yet set up), so a half-finished setup can never be used as an account. `complete` is ONE transaction: it checks that every required step is `done` and that the generated token is acknowledged (the web `token_ack`; for an API client the disclosure itself is the acknowledgement), then activates the admin row and the token hash, marks setup complete and invalidates the setup token; when any check fails nothing changes and it answers `409 SETUP_STEP_ORDER` naming the pending steps. A restart, a crash or an abandoned wizard loses nothing: the progress is stored data, so the same setup token (or its replacement from `--maintenance setup-token`) resumes at the first pending step with the earlier results intact, and a pending admin never expires or becomes usable on its own.
+**Pending admin and completion.** The admin row written by the `account` step is a pending admin until `complete`: it has no session, cannot sign in, and the generated API token authenticates nothing (every route outside setup still treats the instance as not yet set up), so a half-finished setup can never be used as an account. `complete` is ONE transaction: it checks that every required step is `done` and that the generated token is acknowledged (the web `token_ack`; for an API client the disclosure itself is the acknowledgement), then activates the admin row and the token hash, marks setup complete and invalidates the setup token; when any check fails nothing changes and it answers `409 SETUP_STEP_ORDER` naming the pending steps. A restart, a crash or an abandoned wizard loses nothing: the progress is stored data, so the same setup token (or its replacement from `--server --maintenance setup-token`) resumes at the first pending step with the earlier results intact, and a pending admin never expires or becomes usable on its own.
 
 **Setup web actions (HTML, no JavaScript).** Every row except the first is a form `POST` (CSRF plus the hidden `setup_token`, form-encoded) that calls the same service as the API route of the same name and answers `200` with the next wizard page at the same URL (never a redirect, so no token travels in a URL), except `complete`: once its transaction has committed the setup token is invalid, so it answers `303` to `/server/auth/login` (no token in that URL, no session created). The first row, `POST /server/{admin_path}/setup`, is the explicit token-entry exception: its visible `setup_token` field carries the token the operator typed and it has no CSRF field, because the token is itself the credential and no cookie or hidden value exists yet; a missing or wrong token fails exactly like an invalid Bearer setup token. The `200` page that POST renders is the one non-GET response that issues the CSRF token (cookie and hidden field) for the forms that follow, because the token-entry form carries none and the setup page has no earlier issuing GET; every other CSRF token is issued or refreshed on a frontend GET.
 
@@ -47131,7 +47135,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 | `/api/{api_version}/server/{admin_path}/backup/{id}` | DELETE | Delete backup; if it is the `base_backup` of any retained incremental, reject with `409 BACKUP_BASE_IN_USE` and identify the dependent incremental(s). Delete the incremental first (or replace it with a new incremental); never cascade-delete a dependent backup; emit `backup.delete_rejected` with the backup and dependent incremental IDs; do not emit `backup.deleted` |
 | `/api/{api_version}/server/{admin_path}/backup/{id}/download` | GET | Download backup file |
 | `/api/{api_version}/server/{admin_path}/backup/restore` | POST | Restore from backup; body includes `backup_file`, `password` when the archive is encrypted, and a separately supplied `scheduled_backup_password` for an encrypted archive (see "Restore Password Handling"); validate before changing live files and never log either secret |
-| `/api/{api_version}/server/{admin_path}/backup/test` | POST | Verify a backup without restoring it (body `backup_file`, optional: omitted tests the default restore set, named tests only that archive; and `password` when encrypted, one password for the whole run, "Default archive selection"; the same checks as `--maintenance backup test`) |
+| `/api/{api_version}/server/{admin_path}/backup/test` | POST | Verify a backup without restoring it (body `backup_file`, optional: omitted tests the default restore set, named tests only that archive; and `password` when encrypted, one password for the whole run, "Default archive selection"; the same checks as `--server --maintenance backup test`) |
 | `/api/{api_version}/server/{admin_path}/backup/settings` | GET | Read the backup settings ("Backup settings API contract") |
 | `/api/{api_version}/server/{admin_path}/backup/settings` | PATCH | Update the backup settings (partial body; unknown key `400`, invalid value `422`; returns the full `settings`) |
 

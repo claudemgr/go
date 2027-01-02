@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO SERVER Specification - 0.0.202701021556
+# {PROJECT_NAME} GO SERVER Specification - 0.0.202701021616
 
 **Name**: {project_name}
 
@@ -829,7 +829,7 @@ jobs:
   build:
     # Inherits read-only — no overrides needed
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     ...
 
   release:
@@ -6225,7 +6225,7 @@ on: [push, pull_request, workflow_dispatch]
 jobs:
   check-licenses:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -48524,7 +48524,7 @@ Runs on push and pull requests; security jobs (`secret-scan`, `workflow-policy`,
 
 **Host-runner jobs:** `secret-scan` and `image-scan` run directly on the host runner (`runs-on: ubuntu-26.04`, NO `container:`): the docker-based truffleHog action and the image build need the host Docker daemon, which a job inside the Go container does not have. They install no tool inline either (pinned actions only). `image-scan` has no `needs`: it builds its own image, so the weekly schedule, where `build` is skipped, still runs it.
 
-**A run never wastes build time:** every job sets a time limit (`timeout-minutes`, GitLab `timeout`, Jenkins `timeout`), so a hung step ends the run instead of holding a runner for hours. The cheap gates (format, lint, secret scan, vulnerability check) finish before any long build or publish starts. The Dockerfile build stage runs on `$BUILDPLATFORM` and cross-compiles; a compiler never runs under emulation. On every provider, an image is built for the runner's platform, loaded and checked BEFORE the multi-architecture push, never after it.
+**A run never wastes build time:** every job sets a time limit (`timeout-minutes`, GitLab `timeout`, Jenkins `timeout`), so a hung step ends the run instead of holding a runner until the provider gives up. The limit is sized to what the job does, about twice its normal duration (a multi-architecture image build, a cold compile or a database suite can legitimately take hours); a job that legitimately needs longer raises its limit, never removes it. The cheap gates (format, lint, secret scan, vulnerability check) finish before any long build or publish starts. The Dockerfile build stage runs on `$BUILDPLATFORM` and cross-compiles; a compiler never runs under emulation. On every provider, an image is built for the runner's platform, loaded and checked BEFORE the multi-architecture push, never after it.
 
 ```yaml
 name: CI
@@ -48559,7 +48559,7 @@ jobs:
   lint:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -48572,7 +48572,7 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -48603,7 +48603,7 @@ jobs:
     if: github.event_name != 'schedule'
     needs: [lint, test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -48711,7 +48711,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -48823,7 +48823,7 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       # create GitHub release + upload assets, plus tag ownership (Ensure release tag)
       contents: write
@@ -48945,7 +48945,7 @@ env:
 jobs:
   version:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
@@ -48965,7 +48965,7 @@ jobs:
   build:
     needs: [version]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -49077,7 +49077,7 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       # create GitHub release + upload assets
       contents: write
@@ -49173,7 +49173,7 @@ env:
 jobs:
   version:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
@@ -49189,7 +49189,7 @@ jobs:
   build:
     needs: [version]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -49301,7 +49301,7 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       # create GitHub release + upload assets
       contents: write
@@ -49423,7 +49423,7 @@ env:
 jobs:
   build-standard:
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     if: github.event_name != 'schedule'
     permissions:
       contents: read
@@ -49597,7 +49597,7 @@ jobs:
 
   build-devel:
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (github.ref == 'refs/heads/main')
     permissions:
       contents: read
@@ -49783,7 +49783,7 @@ env:
 jobs:
   build-aio:
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
@@ -50060,7 +50060,7 @@ jobs:
   lint:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -50073,7 +50073,7 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -50104,7 +50104,7 @@ jobs:
     if: github.event_name != 'schedule'
     needs: [lint, test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -50192,7 +50192,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -50304,7 +50304,7 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
 
@@ -50418,7 +50418,7 @@ env:
 jobs:
   version:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
@@ -50438,7 +50438,7 @@ jobs:
   build:
     needs: [version]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -50550,7 +50550,7 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
 
@@ -50639,7 +50639,7 @@ env:
 jobs:
   version:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
@@ -50655,7 +50655,7 @@ jobs:
   build:
     needs: [version]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -50767,7 +50767,7 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
 
@@ -50857,7 +50857,7 @@ env:
 jobs:
   build-standard:
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     if: github.event_name != 'schedule'
     permissions:
       contents: read
@@ -51049,7 +51049,7 @@ jobs:
 
   build-devel:
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (github.ref == 'refs/heads/main')
     permissions:
       contents: read
@@ -51246,7 +51246,7 @@ env:
 jobs:
   build-aio:
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
@@ -51518,7 +51518,7 @@ variables:
   BUILD_IMAGE: "casjaysdev/go:latest"
 
 default:
-  timeout: 45m
+  timeout: 4h
 
 stages:
   - lint
@@ -52575,7 +52575,7 @@ All projects MUST have a `Jenkinsfile` in the repository root.
 ```groovy
 pipeline {
     options {
-        timeout(time: 90, unit: 'MINUTES')
+        timeout(time: 240, unit: 'MINUTES')
     }
 
     agent none
@@ -54445,7 +54445,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -56586,7 +56586,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -56606,7 +56606,7 @@ jobs:
     needs: build
     if: ${{ vars.DOCS_PAGES == 'true' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       pages: write
       id-token: write
