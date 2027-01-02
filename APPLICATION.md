@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202701021843
+# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202701021846
 
 **Name**: {project_name}
 
@@ -224,6 +224,8 @@ This rule has no opt-out. There is no "just this once" exception for `go test` o
 
 ## ⚠️ CRITICAL: X11 AND Wayland Are Both Required
 
+**GUI is the default display mode.** An application that needs none says so in `IDEA.md` and/or `SPEC.md`; it then carries no display libraries, GUI tests or display forwarding, and its TUI and CLI stay unchanged. GUI means the display mode only, never the TUI or CLI. Wherever this document speaks of IDEA.md declaring a GUI, it means that neither file turns the GUI off. A GUI runs on X11 and Wayland (Linux and BSD), macOS and Windows, on the platforms the application targets; no application ships a GUI for only one of X11 or Wayland.
+
 If this project ships a GUI surface, it MUST support **both** X11 and Wayland as first-class display backends.
 
 - Wayland-only GUIs are not acceptable
@@ -231,7 +233,7 @@ If this project ships a GUI surface, it MUST support **both** X11 and Wayland as
 - The chosen GUI stack/toolkit must be one that natively supports both, or the app must integrate both backends
 - Display detection at runtime must consider `WAYLAND_DISPLAY` AND `DISPLAY` and pick the appropriate backend
 - GUI smoke testing inside Docker MUST be runnable against both an X11 socket and a Wayland socket: virtual ones inside the container (no desktop needed, "GUI verification") or, where the host has a desktop, forwarded from it (see PART 5 → "Docker Rule")
-- IDEA.md may declare GUI out of scope, but it may NOT declare "X11 only" or "Wayland only"
+- IDEA.md or SPEC.md may declare GUI out of scope, but it may NOT declare "X11 only" or "Wayland only"
 - Reconciling X11/Wayland with the static-binary rule (see "Single Static Binary" below): use display packages that avoid **link-time** C dependencies. With `CGO_ENABLED=0` this is automatic — for a bare display client, use a pure-Go X11 client (`github.com/jezek/xgb`, talks to the X server's Unix socket directly with no `libX11` involvement) or a pure-Go Wayland client (`github.com/rajveermalviya/go-wayland`, speaks the wire protocol directly with no `libwayland-client` involvement). For a full GUI toolkit, use `github.com/gogpu/ui` (with the `gogpu/gogpu` window layer on macOS and Windows only, "Built-in GUI") — see "Pure-Go Library Stack" below. **`gioui.org` (Gio) and `fyne.io/fyne/v2` are NOT compliant and MUST NOT be used**: Gio's own install docs require `gcc` plus `libX11`/`libwayland`/`libEGL`/`libGLES`/Vulkan dev headers on Linux (real link-time cgo), and Fyne is built on `go-gl`/`glfw`, which likewise requires cgo — both directly violate `CGO_ENABLED=0 ALWAYS, no exceptions`. `gogpu/gogpu` reaches the OS through `goffi`, which needs the system loader, so it is used on macOS and Windows only; the Linux window backend is pure Go and the binary stays static ("Built-in GUI").
 
 ## ⚠️ CRITICAL: Go-Only Application
@@ -471,6 +473,19 @@ Every application is one of the models below. IDEA.md `## Business logic` states
 - **Single instance:** the first process of a user listens on `$XDG_RUNTIME_DIR/{project_name}/{project_name}.sock` (the socket placement, permission and peer-check rules of "Local Client/Server (IPC) Mode" below; a per-user named pipe on Windows). A later launch that connects sends its request and exits; a socket nothing answers is stale, so it is removed and the new process takes over. This alone is not a client/server split. `--help`, `--version` and shell completions never look for a running instance.
 - **Many independent instances:** nothing limits the count. The instances share the config and state directories, so every write there is atomic (temp file + rename) and a read-modify-write holds a file lock.
 - **Many instances, one server each:** this is "Local Client/Server (IPC) Mode" below, with its main socket and named servers. State that belongs to one server or profile lives in its own directory.
+
+**What makes a launch "the same" one:** each application has an instance key, stated in IDEA.md when it differs from the default of its model. A launch whose key matches a running instance joins or activates it; a different key starts a new instance.
+
+| Key | Used by | Example |
+|-----|---------|---------|
+| nothing | many independent instances | two calculator windows |
+| the user | single instance | a second mail client launch raises the first |
+| a profile or server name | one server each | a browser profile, a named multiplexer server |
+| the working directory or served root | tools bound to a directory | an HTTP file server |
+| the opened file | document editors that allow one window per file | opening the same file again focuses it |
+
+- A program that serves HTTP or another network protocol may run many times, each instance on its own port, but NEVER twice for the same working directory or served root: the second launch reports the running instance's address (or joins it) and exits `0`.
+- `--help`, `--version`, shell completions and commands that only print never join or start an instance.
 
 ## Local Client/Server (IPC) Mode
 
@@ -2339,16 +2354,16 @@ Every project ships workflow files for all five CI/CD providers. Same gates, dif
 
 **Workflow creation order — not all workflows carry the same risk:**
 1. **Security-only workflows** (secret scan, SHA/digest policy, dependency audit) — no build dependency; safe to add anytime
-2. **`ci.yml`, `release.yml` and `docker.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
+2. **`ci.yml`, `release.yml`, `beta.yml`, `devel.yml` and `docker.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
 
 Go projects have no `build-toolchain.yml` by default — `casjaysdev/go:latest` is maintained externally and needs no per-project rebuild workflow; the workflow exists only beside a justified `docker/Dockerfile.build`.
 
 | Provider | Workflow location | Syntax |
 |----------|------------------|--------|
-| GitHub | `.github/workflows/ci.yml` / `release.yml` / `docker.yml` | GitHub Actions |
+| GitHub | `.github/workflows/ci.yml` / `release.yml` / `beta.yml` / `devel.yml` / `docker.yml` | GitHub Actions |
 | GitLab | `.gitlab-ci.yml` (stages: build, test, security, release) | GitLab CI |
-| Gitea | `.gitea/workflows/ci.yml` / `release.yml` / `docker.yml` | GitHub Actions (act runner) |
-| Forgejo | `.forgejo/workflows/ci.yml` / `release.yml` / `docker.yml` | GitHub Actions (act runner) |
+| Gitea | `.gitea/workflows/ci.yml` / `release.yml` / `beta.yml` / `devel.yml` / `docker.yml` | GitHub Actions (act runner) |
+| Forgejo | `.forgejo/workflows/ci.yml` / `release.yml` / `beta.yml` / `devel.yml` / `docker.yml` | GitHub Actions (act runner) |
 | Jenkins | `Jenkinsfile` (parallel stages: Build / Test / Security / Release) | Declarative Pipeline |
 
 **Workflow purposes:**
@@ -2357,12 +2372,22 @@ Go projects have no `build-toolchain.yml` by default — `casjaysdev/go:latest` 
 |----------|---------|---------|
 | `ci.yml` | push + pull_request + weekly schedule (security jobs only on schedule) | `gofmt -l .`, `golangci-lint run`, `go test ./...`, coverage gate, `go build`, truffleHog secret scan, workflow-policy SHA check, `govulncheck ./...`, Trivy image scan |
 | `release.yml` | tag push (a stable tag, with or without a leading `v` or `V`) + `workflow_dispatch` | Build statically linked artifacts for the supported target matrix, sign, publish to the hosting provider's Releases API, and upload the SBOM and checksums |
+| `beta.yml` | push of a `*-beta` tag + `workflow_dispatch` | Build the same artifacts and publish them as a pre-release |
+| `devel.yml` | daily at 3am UTC + non-documentation push to `main` + `workflow_dispatch` | Build the same artifacts and replace the single `devel` release |
 | `docker.yml` | non-documentation push to `main`, version tags, `*-beta` tags + workflow_dispatch | Publish the multi-architecture container image ("Container Image Publishing") |
+
+**Beta and devel releases** are built like a stable release (same targets, signing, checksums and SBOM):
+
+| Release | Trigger | Version | Release name |
+|---------|---------|---------|--------------|
+| Stable | `MAJOR.MINOR.PATCH` tag, leading `v` or `V` optional | `1.2.3` | the tag as pushed, marked latest |
+| Beta | push of a `-beta` tag (`YYYYMMDDHHMMSS-beta` or `MAJOR.MINOR.PATCH-beta`) | the tag without the letter | the tag as pushed, marked pre-release |
+| Devel | daily at 3am UTC and code-changing pushes to `main` | short commit id, never a `v` | `devel`, one rolling release that each build replaces |
 
 
 ### Release Publication, Credentials and Provenance
 
-Every stable-tag Release job publishes its binaries, release notes, aggregate checksums and SBOM to the hosting provider's release page. Jenkins publishes to that same provider release API; keeping artifacts only in Jenkins is not a release. The GitHub/Gitea/Forgejo workflow files use that provider's API endpoint, never a hard-coded GitHub endpoint for another host.
+Every stable, beta and devel release job publishes its binaries, release notes, aggregate checksums and SBOM to the hosting provider's release page. Jenkins publishes to that same provider release API; keeping artifacts only in Jenkins is not a release. The GitHub/Gitea/Forgejo workflow files use that provider's API endpoint, never a hard-coded GitHub endpoint for another host.
 
 | Provider | Credential | Minimum permission |
 |----------|------------|--------------------|
@@ -2390,11 +2415,12 @@ In addition to the workflows, every repository ships:
 
 - `ci.yml`: `lint` and `test` run in parallel → `build` needs: lint and test; coverage collection and the 60% enforcement are steps of the `test` job, never a separate job; security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) run in parallel with each other
 - `release.yml`: `build` → `release` (needs: build); release job always re-runs its own build inline
+- `beta.yml` and `devel.yml`: the same `build` → `release` order
 - Cross-workflow ordering via branch protection; never `workflow_run`
 
 **GitLab CI**: security jobs run in the `security` stage (parallel by default). Release stage triggered by `$CI_COMMIT_TAG`.
 
-**Jenkins**: `Security` stage uses `parallel {}`. `Release` stage uses `when { tag pattern: '^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+$', comparator: 'REGEXP' }`.
+**Jenkins**: `Security` stage uses `parallel {}`. Beta (`-beta` tag) and devel (cron and `main`) releases have stages of their own. `Release` stage uses `when { tag pattern: '^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+$', comparator: 'REGEXP' }`.
 
 CI MUST fail on all providers when tests, coverage gates, secret scans, dependency checks, or release validation fail. Never accept a weaker gate on one provider than another.
 
@@ -2790,7 +2816,7 @@ concurrency:
   cancel-in-progress: true
 ```
 
-Release workflows (`release.yml`) MUST use `cancel-in-progress: true` — a newer tag push supersedes the in-flight release build, so the superseded run should be cancelled rather than left to finish.
+Release workflows (`release.yml`, `beta.yml`, `devel.yml`) MUST use `cancel-in-progress: true` — a newer tag push supersedes the in-flight release build, so the superseded run should be cancelled rather than left to finish.
 
 Every `actions/upload-artifact` step MUST set a finite `retention-days`:
 
