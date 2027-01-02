@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO SERVER Specification - 0.0.202701021620
+# {PROJECT_NAME} GO SERVER Specification - 0.0.202701021638
 
 **Name**: {project_name}
 
@@ -25738,6 +25738,19 @@ Need additional compatible endpoints?"
 - "This appears to be a full protocol. Do you need complete specification compliance?"
 - "I found 25 endpoints in their API. Do you need all of them, or just create/init compatibility?"
 - "RFC 4918 Class 1 is the base and Class 2 adds locking (LOCK, UNLOCK). Does a client you support need locking?"
+
+### Services Built on the Server (DNS, SMTP, IMAP, FTP, rsync, ...)
+
+A project may run other services on top of the server, as `IDEA.md` declares them. Each one complies with the RFCs of its protocol ("RFC-Based Applications") and is configured through the server: nothing needs a hand-edited file.
+
+| Rule | Requirement |
+|------|-------------|
+| **Server-wide settings** | The service's settings and its server-wide resources are managed in the admin web UI, with the matching API and CLI, under `/server/{admin_path}/...` |
+| **Owner settings** | What an account owns or may set for itself is managed in the user's settings under `/users/...`, an organization's under `/orgs/{slug}/...`, a team's under `/orgs/{slug}/teams/...`. Only for the account types the project has |
+| **Same shape, own scope** | The owner routes offer the same operations as the admin routes, limited to that owner's resources. A user, organization or team NEVER uses an admin route: an admin adds a DNS zone under the admin routes, a user adds their own under the user routes |
+| **Admin resources are global** | A resource the admin adds belongs to the server. No user, organization or team can add (claim), change or remove it: after the admin adds `example.com`, none of them can add or modify `example.com` |
+| **One owner per name** | A domain, zone, mailbox, share or other name has exactly one owner across the admin and all accounts. A second claim answers `409` without saying who holds it |
+| **Every protocol, same ownership** | The web, API, CLI and every listener of the service (DNS update, SMTP, IMAP, FTP, rsync, ...) apply the same ownership and permission checks; a protocol login reaches only what that account owns or was granted |
 
 ## Root-Level Endpoints
 
