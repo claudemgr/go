@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202701021846
+# {PROJECT_NAME} GO APPLICATION Specification - 0.0.202701021853
 
 **Name**: {project_name}
 
@@ -2937,9 +2937,9 @@ Always write messages so a developer reading only the step name + message unders
 
 ## Release Pre-flight Validation
 
-The GitHub Releases API returns HTTP 422 `"tag_name is not a valid tag"` when the tag does not exist at API call time or is malformed. The correct fix is for the **release job to own the tag** — delete it if it exists, then recreate it at the current HEAD. This ensures the tag always exists and points to the right commit, and makes the workflow idempotent.
+The GitHub Releases API returns HTTP 422 `"tag_name is not a valid tag"` when the tag does not exist at API call time or is malformed, so the release job owns the tag. **Publishing a version again replaces it:** when a release for the tag already exists (a tag pushed or recreated again), the job deletes that release and its assets and builds and publishes it fresh, so it is always current; stable, beta and devel releases alike, on every provider. A tag that is missing or points elsewhere is deleted and recreated on the built commit; a tag already there is left alone, so the job never starts a second run. `release.yml` and `beta.yml` may carry `workflow_dispatch` to re-run an existing tag: the run is started with that tag selected as the ref and there is no tag input.
 
-The `release` job already has `contents: write` to push assets — this covers tag push as well.
+A release job writes the tag and the release, so its credential needs repository write as well as release write: `contents: write` on GitHub, a token with repository write on Gitea and Forgejo, a masked `GITLAB_TOKEN` project access token with the `api` scope on GitLab, and a credential with the same rights on Jenkins.
 
 ```yaml
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -2949,6 +2949,7 @@ The `release` job already has `contents: write` to push assets — this covers t
 
 - name: Ensure release tag
   env:
+    GH_TOKEN: ${{ github.token }}
     CONTEXT_REF: ${{ github.ref }}
   run: |
     ref="${CONTEXT_REF}"
@@ -2958,19 +2959,23 @@ The `release` job already has `contents: write` to push assets — this covers t
     fi
     tag="${ref#refs/tags/}"
     if ! [[ "$tag" =~ ^[vV]?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      echo "::error::Tag '$tag' is not a stable release tag (MAJOR.MINOR.PATCH, optional leading v or V)."
+      echo "::error::Tag '$tag' is not a stable release tag (MAJOR.MINOR.PATCH, optional leading v or V; a -beta tag belongs to beta.yml)."
       exit 1
     fi
     if printf '%s' "$tag" | grep -qP '[[:space:][:cntrl:]]'; then
       echo "::error::Tag '$tag' contains whitespace or control characters and is not a valid GitHub tag name."
       exit 1
     fi
-    # Delete existing tag (local + remote) then recreate at current HEAD
-    git tag -d "$tag" 2>/dev/null || true
-    git push origin ":refs/tags/$tag" 2>/dev/null || true
-    git tag "$tag"
-    git push origin "refs/tags/$tag"
-    echo "Tag '$tag' ensured at $(git rev-parse HEAD)"
+    # a release already published for this tag is replaced (GitHub; other providers use their release API)
+    if gh release view "$tag" >/dev/null 2>&1; then gh release delete "$tag" --yes; fi
+    # the tag is recreated when it is missing or points elsewhere; one already on this commit is left, so no second run starts
+    if [ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
+      git tag -d "$tag" 2>/dev/null || true
+      git push origin ":refs/tags/$tag" 2>/dev/null || true
+      git tag "$tag"
+      git push origin "refs/tags/$tag"
+    fi
+    echo "Tag '$tag' is on $(git rev-parse HEAD)"
 ```
 
 ## Release Integrity

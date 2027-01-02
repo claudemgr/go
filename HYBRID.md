@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701021843
+# {PROJECT_NAME} GO HYBRID Specification - 0.0.202701021853
 
 **Name**: {project_name}
 
@@ -37515,9 +37515,9 @@ Always write messages so a developer reading only the step name + message unders
 
 ## Release Pre-flight Validation
 
-The GitHub Releases API returns HTTP 422 `"tag_name is not a valid tag"` when the tag does not exist at API call time or is malformed. The release is triggered BY a tag push, so that tag exists: the pre-flight verifies it and NEVER deletes, recreates or moves it. `release.yml` and `beta.yml` may carry `workflow_dispatch` only to re-run for an existing tag: the run is started with that tag selected as the ref (a branch ref fails the pre-flight on purpose) and there is no tag input. Tag policy: a stable release tag and a beta tag (`*-beta`) are immutable once pushed; only the rolling `devel` tag is deleted and recreated (by `devel.yml` and the GitLab `release:devel` job).
+The GitHub Releases API returns HTTP 422 `"tag_name is not a valid tag"` when the tag does not exist at API call time or is malformed, so the release job owns the tag. **Publishing a version again replaces it:** when a release for the tag already exists (a tag pushed or recreated again), the job deletes that release and its assets and builds and publishes it fresh, so it is always current; stable, beta and devel releases alike, on every provider. A tag that is missing or points elsewhere is deleted and recreated on the built commit; a tag already there is left alone, so the job never starts a second run. `release.yml` and `beta.yml` may carry `workflow_dispatch` to re-run an existing tag: the run is started with that tag selected as the ref and there is no tag input.
 
-The `release` job already has `contents: write` to push assets — this covers tag push as well.
+A release job writes the tag and the release, so its credential needs repository write as well as release write: `contents: write` on GitHub, a token with repository write on Gitea and Forgejo, a masked `GITLAB_TOKEN` project access token with the `api` scope on GitLab, and a credential with the same rights on Jenkins.
 
 ```yaml
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -37543,12 +37543,14 @@ The `release` job already has `contents: write` to push assets — this covers t
       echo "::error::Tag '$tag' contains whitespace or control characters and is not a valid GitHub tag name."
       exit 1
     fi
-    # the tag that triggered this run exists already and is never deleted or moved: verify that it points at the checked-out commit
-    if [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
-      echo "::error::Tag '$tag' does not point at the checked-out commit."
-      exit 1
+    # the tag is recreated when it is missing or points elsewhere; one already on this commit is left, so no second run starts
+    if [ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
+      git tag -d "$tag" 2>/dev/null || true
+      git push origin ":refs/tags/$tag" 2>/dev/null || true
+      git tag "$tag"
+      git push origin "refs/tags/$tag"
     fi
-    echo "Tag '$tag' verified at $(git rev-parse HEAD)"
+    echo "Tag '$tag' is on $(git rev-parse HEAD)"
 ```
 
 ## Release Integrity
@@ -38038,12 +38040,14 @@ jobs:
             echo "::error::Tag '$tag' contains whitespace or control characters and is not a valid GitHub tag name."
             exit 1
           fi
-          # the tag that triggered this run exists already and is never deleted or moved: verify that it points at the checked-out commit
-          if [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
-            echo "::error::Tag '$tag' does not point at the checked-out commit."
-            exit 1
+          # the tag is recreated when it is missing or points elsewhere; one already on this commit is left, so no second run starts
+          if [ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
+            git tag -d "$tag" 2>/dev/null || true
+            git push origin ":refs/tags/$tag" 2>/dev/null || true
+            git tag "$tag"
+            git push origin "refs/tags/$tag"
           fi
-          echo "Tag '$tag' verified at $(git rev-parse HEAD)"
+          echo "Tag '$tag' is on $(git rev-parse HEAD)"
 
       - name: Download all artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
@@ -38093,6 +38097,13 @@ jobs:
           RANGE="${PREV:+$PREV..}${{ env.RELEASE_TAG }}"
           BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
           { echo "## Breaking changes"; echo "${BREAKING:-None.}"; echo; } > release-notes.md
+
+      - name: Replace an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ env.RELEASE_TAG }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then gh release delete "$TAG" --yes; fi
 
       - name: Create Release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1
@@ -38318,6 +38329,13 @@ jobs:
           RANGE="${PREV:+$PREV..}${CONTEXT_TAG}"
           BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
           { echo "## Breaking changes"; echo "${BREAKING:-None.}"; echo; } > release-notes.md
+
+      - name: Replace an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then gh release delete "$TAG" --yes; fi
 
       - name: Create Release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1
@@ -39366,12 +39384,14 @@ jobs:
             echo "::error::Tag '$tag' contains whitespace or control characters and is not a valid Gitea tag name."
             exit 1
           fi
-          # the tag that triggered this run exists already and is never deleted or moved: verify that it points at the checked-out commit
-          if [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
-            echo "::error::Tag '$tag' does not point at the checked-out commit."
-            exit 1
+          # the tag is recreated when it is missing or points elsewhere; one already on this commit is left, so no second run starts
+          if [ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
+            git tag -d "$tag" 2>/dev/null || true
+            git push origin ":refs/tags/$tag" 2>/dev/null || true
+            git tag "$tag"
+            git push origin "refs/tags/$tag"
           fi
-          echo "Tag '$tag' verified at $(git rev-parse HEAD)"
+          echo "Tag '$tag' is on $(git rev-parse HEAD)"
 
       - name: Download all artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
@@ -39420,6 +39440,16 @@ jobs:
             BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
             echo; echo "## Breaking changes"; echo "${BREAKING:-None.}"
           } > release-notes.md
+
+      - name: Replace an existing release
+        env:
+          TAG: ${{ env.RELEASE_TAG }}
+          CONTEXT_REPOSITORY: ${{ github.repository }}
+          CONTEXT_SERVER_URL: ${{ github.server_url }}
+        run: |
+          curl -q -sS -X DELETE \
+            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+            "${CONTEXT_SERVER_URL}/api/v1/repos/${CONTEXT_REPOSITORY}/releases/tags/${TAG}" || true
 
       - name: Create Release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1
@@ -39640,6 +39670,16 @@ jobs:
             BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
             echo; echo "## Breaking changes"; echo "${BREAKING:-None.}"
           } > release-notes.md
+
+      - name: Replace an existing release
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          CONTEXT_REPOSITORY: ${{ github.repository }}
+          CONTEXT_SERVER_URL: ${{ github.server_url }}
+        run: |
+          curl -q -sS -X DELETE \
+            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+            "${CONTEXT_SERVER_URL}/api/v1/repos/${CONTEXT_REPOSITORY}/releases/tags/${TAG}" || true
 
       - name: Create Release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1
@@ -40676,6 +40716,9 @@ release:
     - sbom:stable
     - test
   script:
+    - command -v curl >/dev/null || apk add --no-cache curl
+    # a release that already exists for this tag is replaced
+    - 'curl -q -sS -X DELETE -H "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/projects/$CI_PROJECT_ID/releases/$CI_COMMIT_TAG" || true'
     - mkdir -p binaries
     # RELEASE_VERSION comes from sbom:stable's dotenv report (#[vV]-stripped) - never
     # recomputed here, and reusable in the declarative release: block below since
@@ -40808,6 +40851,9 @@ release:beta:
     - sbom:beta
     - test
   script:
+    - command -v curl >/dev/null || apk add --no-cache curl
+    # a release that already exists for this tag is replaced
+    - 'curl -q -sS -X DELETE -H "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/projects/$CI_PROJECT_ID/releases/$CI_COMMIT_TAG" || true'
     - mkdir -p binaries
     # RELEASE_VERSION comes from build:beta's dotenv report - never recomputed,
     # so the release identity always matches the version embedded via LDFLAGS
